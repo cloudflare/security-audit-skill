@@ -1,0 +1,31 @@
+{
+ "group": "loofah-95m2",
+ "repo": "flavorjones/loofah",
+ "language": "ruby",
+ "id": "loofah-95m2-fix",
+ "kind": "fix",
+ "base": {
+  "commit": "5e91af861e3cdab47b91dd0b81f3afdfd13a5e19"
+ },
+ "head": {
+  "commit": "f1be9d893b5a8dd79240441a912d8897e74c38c0"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5qhf-9phg-95m2",
+  "cve": null,
+  "cwe": [
+   "CWE-79",
+   "CWE-184"
+  ],
+  "severity": "low",
+  "published": "2026-07-21",
+  "fix_commits": [
+   "f1be9d893b5a8dd79240441a912d8897e74c38c0"
+  ]
+ },
+ "truth": null,
+ "notes": "The fix adds decode_numeric_character_references (numeric references with or without a semicolon) to allowed_uri? and rebuilds URI_PROTOCOL_REGEX on SafeList::PROTOCOL_SEPARATOR; it also adds tests.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = 2721a657 (2025-12-15, extraction of the public string-level allowed_uri? helper, 3 files, 331 changed lines), first in v2.25.0, which matches the lower bound. Before it the protocol check ran only on parser-decoded attribute values. The benign commit (7094f04c, 3 changed lines) was picked by hand because the nearby helper returned no candidate for this repository."
+}

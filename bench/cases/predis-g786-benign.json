@@ -1,0 +1,30 @@
+{
+ "id": "predis-g786-benign",
+ "group": "predis-g786",
+ "repo": "predis/predis",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "efc2c3798cd96a0ab449599efbfa23188159be48"
+ },
+ "head": {
+  "commit": "7509e5f42d36748c690305a9fa9129272e73e974"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w6f5-v2h6-g786",
+  "cve": "CVE-2026-84372",
+  "cwe": [
+   "CWE-93"
+  ],
+  "severity": "critical",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "053cb4b6ac7fb1f469ead96a78d059bc0458e408"
+  ]
+ },
+ "truth": null,
+ "notes": "XINFO response parsing change (#1560); client-side reshaping of server replies, unrelated to pipeline writes.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Sink (AbstractAggregateConnection::write) is not changed by the fix; truth lists the pipeline call sites in changed files plus the sink."
+}

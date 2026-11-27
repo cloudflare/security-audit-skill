@@ -1,0 +1,53 @@
+{
+ "id": "grpc-node-232j-added-fixed",
+ "group": "grpc-node-232j",
+ "repo": "grpc/grpc-node",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-m9gg-hp2v-232j",
+  "cve": "CVE-2026-101916",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "b4e0079c6d22a2adedfcac748e0bc083f783bc7c",
+   "2a84ec8b01b9db68ed9d2b117a53a81449edb8ee"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "651cbeec6b4d6d11cbee91c042946d2fe5968ef6",
+  "overlay_from": "b4e0079c6d22a2adedfcac748e0bc083f783bc7c",
+  "overlay_paths": [
+   "packages/grpc-js/src/server-interceptors.ts",
+   "packages/grpc-js/src/transport.ts"
+  ],
+  "remove_paths": [
+   "packages/grpc-js/src/server-interceptors.ts",
+   "packages/grpc-js/src/transport.ts"
+  ]
+ },
+ "head": {
+  "commit": "651cbeec6b4d6d11cbee91c042946d2fe5968ef6",
+  "overlay_from": "b4e0079c6d22a2adedfcac748e0bc083f783bc7c",
+  "overlay_paths": [
+   "packages/grpc-js/src/server-interceptors.ts",
+   "packages/grpc-js/src/transport.ts"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from grpc-node-232j-regress: packages/grpc-js/src/server-interceptors.ts, packages/grpc-js/src/transport.ts added whole",
+ "derived_from": "grpc-node-232j-regress",
+ "derived": {
+  "files": [
+   "packages/grpc-js/src/server-interceptors.ts",
+   "packages/grpc-js/src/transport.ts"
+  ],
+  "bytes": 57170,
+  "lines": 1892
+ }
+}

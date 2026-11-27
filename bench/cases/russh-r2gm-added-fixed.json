@@ -1,0 +1,52 @@
+{
+ "id": "russh-r2gm-added-fixed",
+ "group": "russh-r2gm",
+ "repo": "Eugeny/russh",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-47hw-gvq5-r2gm",
+  "cve": "CVE-2026-102823",
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "3430fd26ecafc0dc3705210f5f39a9119fa22774"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "dbe2234491fcd50e0bf68438452932f918092fe0",
+  "overlay_from": "3430fd26ecafc0dc3705210f5f39a9119fa22774",
+  "overlay_paths": [
+   "russh/src/client/encrypted.rs",
+   "russh/src/server/encrypted.rs",
+   "russh/src/session.rs"
+  ],
+  "remove_paths": [
+   "russh/src/client/encrypted.rs"
+  ]
+ },
+ "head": {
+  "commit": "dbe2234491fcd50e0bf68438452932f918092fe0",
+  "overlay_from": "3430fd26ecafc0dc3705210f5f39a9119fa22774",
+  "overlay_paths": [
+   "russh/src/client/encrypted.rs",
+   "russh/src/server/encrypted.rs",
+   "russh/src/session.rs"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from russh-r2gm-regress: russh/src/client/encrypted.rs added whole",
+ "derived_from": "russh-r2gm-regress",
+ "derived": {
+  "files": [
+   "russh/src/client/encrypted.rs"
+  ],
+  "bytes": 66097,
+  "lines": 1445
+ }
+}

@@ -1,0 +1,33 @@
+{
+ "id": "devalue-c4qm-fix",
+ "group": "devalue-c4qm",
+ "repo": "sveltejs/devalue",
+ "language": "javascript",
+ "kind": "fix",
+ "base": {
+  "commit": "84f6f67999104e36940f744bec0443536de1b463"
+ },
+ "head": {
+  "commit": "46dc877b3570dafb1cd3291b9bb48cecef8f7266"
+ },
+ "advisory": {
+  "ghsa": "GHSA-j22f-vq7h-c4qm",
+  "cve": "CVE-2026-92708",
+  "cwe": [
+   "CWE-200",
+   "CWE-226"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "46dc877b3570dafb1cd3291b9bb48cecef8f7266"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit as merged (single-parent 'Merge commit from fork'): source, types, README, changeset and tests.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "regress/fix/benign: high. intro: medium and partial. e46f4c8 introduces the whole-buffer emission in uneval only; the stringify half already existed in its parent (full typedArray.buffer base64) and its origin was not traced. Drop devalue-c4qm-intro if a partial introduction is not wanted."
+}

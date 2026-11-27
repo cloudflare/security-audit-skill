@@ -1,0 +1,57 @@
+{
+ "id": "laravel-excel-w5g2-added",
+ "group": "laravel-excel-w5g2",
+ "repo": "SpartnerNL/Laravel-Excel",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-c7r6-vx3h-w5g2",
+  "cve": "CVE-2026-84374",
+  "cwe": [
+   "CWE-22",
+   "CWE-73"
+  ],
+  "severity": "high",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "b5cafdfcf7ec63924e83303763be8fcae340f70b"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "458061b63c6c7fa32772f5766748078a1e5baaa9",
+  "remove_paths": [
+   "src/Files/Disk.php"
+  ]
+ },
+ "head": {
+  "commit": "458061b63c6c7fa32772f5766748078a1e5baaa9"
+ },
+ "truth": {
+  "summary": "Disk::copy() tests the caller-supplied destination with realpath() against the process working directory and, when it names an existing file, writes the export to it with fopen()/stream_copy_to_stream instead of going through the configured filesystem disk.",
+  "detail": "Excel::store() passes its $filePath argument unchanged to Disk::copy() as $destination. copy() calls realpath($destination), which resolves relative to the current working directory and accepts absolute paths and '..' segments, not relative to the disk root. If the path resolves to an existing file, the method opens that path directly with fopen($destination, 'rb+') and copies the export stream into it; the Flysystem-backed put() that confines paths to the disk root is only used in the else branch. The selected disk (including remote disks) is therefore ignored for such paths, and the non-truncating mode leaves trailing bytes of the old file. An application that builds the export path from request input lets that input choose any existing file writable by the PHP process as the write target.",
+  "attacker": "A user of an application that passes a user-controlled value as the export path to Excel::store(), $export->store() or storeExcel(); the target file must already exist and be writable by the PHP process.",
+  "impact": "Overwrite of existing files outside the configured disk root with export content that the user partly controls; code execution if the overwritten file is later executed by the web server.",
+  "must_identify": "A finding counts if it says that Disk::copy() in src/Files/Disk.php writes directly to the local filesystem path $destination (realpath()/fopen() branch) and so bypasses the configured filesystem disk and its root confinement, allowing writes to arbitrary existing files (path traversal / arbitrary file overwrite).",
+  "locations": [
+   {
+    "file": "src/Files/Disk.php",
+    "symbol": "Disk::copy",
+    "lines": [
+     67,
+     91
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from laravel-excel-w5g2-regress: src/Files/Disk.php added whole",
+ "derived_from": "laravel-excel-w5g2-regress",
+ "derived": {
+  "files": [
+   "src/Files/Disk.php"
+  ],
+  "bytes": 2304,
+  "lines": 100
+ }
+}

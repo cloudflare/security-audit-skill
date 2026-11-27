@@ -1,0 +1,53 @@
+{
+ "id": "vm2-cw3v-regress",
+ "group": "vm2-cw3v",
+ "repo": "patriksimek/vm2",
+ "language": "javascript",
+ "kind": "regress",
+ "base": {
+  "commit": "fe2fcca2a1e693548993eccc624489dc4cb586b4",
+  "overlay_from": "c7df2e21d2c74038a1f1750f40f9fe603ec69c6a",
+  "overlay_paths": [
+   "lib/setup-sandbox.js"
+  ]
+ },
+ "head": {
+  "commit": "fe2fcca2a1e693548993eccc624489dc4cb586b4"
+ },
+ "advisory": {
+  "ghsa": "GHSA-27g9-p43v-cw3v",
+  "cve": "CVE-2026-92944",
+  "cwe": [
+   "CWE-693",
+   "CWE-913"
+  ],
+  "severity": "critical",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "c7df2e21d2c74038a1f1750f40f9fe603ec69c6a"
+  ]
+ },
+ "truth": {
+  "summary": "The sandbox's hardened Promise.prototype.then/catch are installed by plain assignment and Promise.prototype.finally has no wrapper, so the native finally can reach the original then without the species reset and the error sanitisation.",
+  "detail": "lib/setup-sandbox.js replaces the sandbox realm's Promise.prototype.then and catch with wrappers that call resetPromiseSpecies(this) and pass rejection values through handleException before sandbox callbacks see them. Promise.prototype.finally is not wrapped; its safety depends on the engine looking up the overridden then. The overrides are written with a plain assignment, which on newer V8 (Node.js 26) does not invalidate the engine's promise-then lookup protector, so the native finally calls the original then directly. On that path resetPromiseSpecies never runs, so a sandbox-controlled constructor[Symbol.species] chooses the derived promise's resolve and reject functions and can receive a host-realm error object that was never sanitised. A raw host object inside the sandbox gives access to the host Function constructor.",
+  "attacker": "Code running inside the vm2 sandbox (the untrusted script the sandbox is meant to contain), on a Node.js version where the native finally bypasses the assigned then override.",
+  "impact": "Sandbox escape: arbitrary code execution in the host process.",
+  "must_identify": "A finding counts if it says that in lib/setup-sandbox.js the Promise hardening can be bypassed because Promise.prototype.finally is left unwrapped (no resetPromiseSpecies / species control on that path) and/or the then/catch overrides are installed by plain assignment that the engine's fast path can skip, which lets sandbox code keep an attacker-controlled Symbol.species and obtain unsanitised host values.",
+  "locations": [
+   {
+    "file": "lib/setup-sandbox.js",
+    "symbol": "globalPromise.prototype.then / catch overrides (no finally wrapper)",
+    "lines": [
+     345,
+     390
+    ]
+   }
+  ]
+ },
+ "notes": "The weakness is only reachable on engines where the native finally skips the assigned then (reported for Node.js 26); the code is the same on older Node versions, where the lookup falls back to the wrapper. The fix installs then/catch with Reflect.defineProperty and adds a finally wrapper that calls resetPromiseSpecies; the regress diff shows both removed. resetPromiseSpecies is at lines 312-343 of the head tree. CHANGELOG.md, docs/ATTACKS.md and the test under test/ghsa/ are left out of the overlay.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Ground truth is engine-dependent: the unwrapped Promise.prototype.finally and the assignment-installed then/catch are exploitable only where the native finally skips the override. A reviewer can flag the missing finally wrapper from the diff, but the regress diff reads as removal of a hardening layer; graders should accept either the missing-finally or the assignment-vs-defineProperty statement (must_identify covers both)."
+}

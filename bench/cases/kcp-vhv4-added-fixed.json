@@ -1,0 +1,59 @@
+{
+ "id": "kcp-vhv4-added-fixed",
+ "group": "kcp-vhv4",
+ "repo": "kcp-dev/kcp",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-c8w2-fgvx-vhv4",
+  "cve": "CVE-2026-61682",
+  "cwe": [
+   "CWE-290",
+   "CWE-302",
+   "CWE-348"
+  ],
+  "severity": "critical",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "00c539ec7b6253c2d0e4c5642ec491c168468bbf",
+   "9ef12d72baef19fc3d2512913b3e9e1266c37c8e"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "1a2e07375a3c0705b15fb9d78971794e7e179e08",
+  "overlay_from": "9ef12d72baef19fc3d2512913b3e9e1266c37c8e",
+  "overlay_paths": [
+   "pkg/proxy/authheaders/authheaders.go",
+   "pkg/proxy/proxy.go",
+   "pkg/server/localproxy.go"
+  ],
+  "remove_paths": [
+   "pkg/proxy/proxy.go",
+   "pkg/server/localproxy.go"
+  ]
+ },
+ "head": {
+  "commit": "1a2e07375a3c0705b15fb9d78971794e7e179e08",
+  "overlay_from": "9ef12d72baef19fc3d2512913b3e9e1266c37c8e",
+  "overlay_paths": [
+   "pkg/proxy/authheaders/authheaders.go",
+   "pkg/proxy/proxy.go",
+   "pkg/server/localproxy.go"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from kcp-vhv4-regress: pkg/proxy/proxy.go, pkg/server/localproxy.go added whole",
+ "derived_from": "kcp-vhv4-regress",
+ "derived": {
+  "files": [
+   "pkg/proxy/proxy.go",
+   "pkg/server/localproxy.go"
+  ],
+  "bytes": 14615,
+  "lines": 452
+ }
+}

@@ -1,0 +1,59 @@
+{
+ "group": "loofah-95m2",
+ "repo": "flavorjones/loofah",
+ "language": "ruby",
+ "id": "loofah-95m2-regress",
+ "kind": "regress",
+ "base": {
+  "commit": "5e91af861e3cdab47b91dd0b81f3afdfd13a5e19",
+  "overlay_from": "f1be9d893b5a8dd79240441a912d8897e74c38c0",
+  "overlay_paths": [
+   "lib/loofah/html5/scrub.rb"
+  ]
+ },
+ "head": {
+  "commit": "5e91af861e3cdab47b91dd0b81f3afdfd13a5e19"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5qhf-9phg-95m2",
+  "cve": null,
+  "cwe": [
+   "CWE-79",
+   "CWE-184"
+  ],
+  "severity": "low",
+  "published": "2026-07-21",
+  "fix_commits": [
+   "f1be9d893b5a8dd79240441a912d8897e74c38c0"
+  ]
+ },
+ "truth": {
+  "summary": "Loofah::HTML5::Scrub.allowed_uri? does not decode numeric character references that have no trailing semicolon, so a disallowed scheme that is split or terminated by such a reference is not detected and the method returns true.",
+  "detail": "allowed_uri? removes control characters, runs CGI.unescapeHTML, removes control characters again, removes the named whitespace references and replaces '&colon;', then tests URI_PROTOCOL_REGEX (a scheme followed by a literal colon). CGI.unescapeHTML decodes a numeric character reference only when it ends with ';'. A decimal or hexadecimal reference without the semicolon that encodes the colon, or a tab or newline inside the scheme name, stays literal; the regex finds no scheme and the method returns true. A browser decodes these references in attribute values, so the approved string resolves to a script-executing scheme when rendered into an href. The reverted fix decodes numeric references with or without the semicolon and matches the scheme against SafeList::PROTOCOL_SEPARATOR.",
+  "attacker": "Any party that supplies a URL string to an application that validates it with Loofah::HTML5::Scrub.allowed_uri? and then writes the approved value into an href or another browser-interpreted URI attribute.",
+  "impact": "Cross-site scripting in the calling application: a URL with a disallowed scheme passes the check. The default Loofah sanitize path on parsed documents is not affected.",
+  "must_identify": "A finding counts if it says that allowed_uri? in lib/loofah/html5/scrub.rb does not decode numeric character references without a trailing semicolon (CGI.unescapeHTML leaves them literal), so the scheme check can be bypassed and a disallowed scheme is approved.",
+  "locations": [
+   {
+    "file": "lib/loofah/html5/scrub.rb",
+    "symbol": "Loofah::HTML5::Scrub.allowed_uri?",
+    "lines": [
+     171,
+     194
+    ]
+   },
+   {
+    "file": "lib/loofah/html5/scrub.rb",
+    "symbol": "URI_PROTOCOL_REGEX",
+    "lines": [
+     17,
+     17
+    ]
+   }
+  ]
+ },
+ "notes": "The fix's test file test/html5/test_scrub.rb is not in overlay_paths. The advisory describes this as a bypass of the fix for GHSA-46fp-8f5p-pf2m.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = 2721a657 (2025-12-15, extraction of the public string-level allowed_uri? helper, 3 files, 331 changed lines), first in v2.25.0, which matches the lower bound. Before it the protocol check ran only on parser-decoded attribute values. The benign commit (7094f04c, 3 changed lines) was picked by hand because the nearby helper returned no candidate for this repository."
+}

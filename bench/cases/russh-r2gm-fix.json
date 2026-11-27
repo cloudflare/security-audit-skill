@@ -1,0 +1,30 @@
+{
+ "id": "russh-r2gm-fix",
+ "group": "russh-r2gm",
+ "repo": "Eugeny/russh",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "dbe2234491fcd50e0bf68438452932f918092fe0"
+ },
+ "head": {
+  "commit": "3430fd26ecafc0dc3705210f5f39a9119fa22774"
+ },
+ "advisory": {
+  "ghsa": "GHSA-47hw-gvq5-r2gm",
+  "cve": "CVE-2026-102823",
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "3430fd26ecafc0dc3705210f5f39a9119fa22774"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit 'correctly handle unexpected channel IDs'; source only.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "P=dbe22344, F=3430fd26. Truth location is Session::client_read_authenticated in russh/src/client/encrypted.rs (a wide range, lines 476-750, because the missing check affects several message arms). Benign = 7f585b55 (empty name-list in KEXINIT, PR #710)."
+}

@@ -1,0 +1,35 @@
+{
+ "id": "kcp-vhv4-fix",
+ "group": "kcp-vhv4",
+ "repo": "kcp-dev/kcp",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "65ebd3edd268b29703fb48790f7e0497a08c1543"
+ },
+ "head": {
+  "commit": "9ef12d72baef19fc3d2512913b3e9e1266c37c8e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c8w2-fgvx-vhv4",
+  "cve": "CVE-2026-61682",
+  "cwe": [
+   "CWE-290",
+   "CWE-302",
+   "CWE-348"
+  ],
+  "severity": "critical",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "00c539ec7b6253c2d0e4c5642ec491c168468bbf",
+   "9ef12d72baef19fc3d2512913b3e9e1266c37c8e"
+  ]
+ },
+ "truth": null,
+ "notes": "The advisory lists 7437cdcfec8f927d1a9bf1b2dd1e075d038e27ca, which is a release-0.31 backport of the follow-up only. On main the fix is two non-consecutive commits: 00c539ec (strip inbound headers when a user is present; adds pkg/proxy/authheaders) and 9ef12d72 (also clear the headers when no user is in the context). Three unrelated merges lie between them; the three source paths do not change between 00c539ec and 65ebd3ed (parent of 9ef12d72). This case is the second commit (main-line counterpart of the advisory-listed commit): the tree is clean afterwards. The first commit 00c539ec is not used as the clean case because its head still forwards inbound identity headers when no user is in the context.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Advisory lists a release-0.31 backport of the follow-up only. Main-line fix = 00c539ec plus 9ef12d72 (not consecutive). Regress is a composite: head = parent of 00c539ec, overlay from 9ef12d72 on three source paths. Fix case = the second commit (clean afterwards). fix_commits holds the two main-line commits."
+}

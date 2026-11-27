@@ -1,0 +1,30 @@
+{
+ "id": "reactphp-http-5j54-benign",
+ "group": "reactphp-http-5j54",
+ "repo": "reactphp/http",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "706edec95d77b33b66d843ede3ef3f57c5bf912c"
+ },
+ "head": {
+  "commit": "638c5dddd6f4c51c4025844ca3fbebf26e9919a9"
+ },
+ "advisory": {
+  "ghsa": "GHSA-x424-64qh-5j54",
+  "cve": "CVE-2026-84997",
+  "cwe": [
+   "CWE-835"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "b6d4688790adf3797071fcf88a3fc4225f30486a"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary bug-fix commit '[1.x] Ensure connection close handler is cleaned up for each request' (2024-02-17) in src/Io/StreamingServer.php: it removes a per-request close listener to stop a small memory leak. The `nearby` helper follows first parents past the merge commits of this repository and lists only commits from 2012-2014, so the commit was picked from `git log --no-merges -- src` on the 1.x line.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro is a range of two consecutive commits of one feature (pull request #116): 1a1b0aa9ee7b55ff5ddf8ab699f0ba4afa5d5e20 (2017-02-13, adds ChunkedDecoder) and 61d7b69e394dd4ed2bc8413650499e0501af70d4 (wires it into Server); base 070e3f02, 4 files, 743 insertions. src/ChunkedDecoder.php did not exist in the base. The intro tree has one of the two non-progress states of the advisory (two non-CRLF bytes after a completed chunk); the trailer state came with a9505c6e (2020-07-14) and is described only in the regress case. Fix b6d46887 is on the 1.x release line (the line the advisory lists)."
+}

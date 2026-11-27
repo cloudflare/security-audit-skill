@@ -1,0 +1,34 @@
+{
+ "id": "chamilo-6g4m-benign",
+ "group": "chamilo-6g4m",
+ "repo": "chamilo/chamilo-lms",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "d26b664c3e35a993452998459d5457461919e3ca"
+ },
+ "head": {
+  "commit": "1f35f69bf5f232a15f334e10128df52d50e29fd1"
+ },
+ "advisory": {
+  "ghsa": "GHSA-g4c3-4g96-6g4m",
+  "cve": "CVE-2026-45140",
+  "cwe": [
+   "CWE-22",
+   "CWE-94",
+   "CWE-219",
+   "CWE-434"
+  ],
+  "severity": "critical",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0",
+   "4bdba1b9a8820bd70c0809317775d7f6eaa79844"
+  ]
+ },
+ "truth": null,
+ "notes": "Adds a console command (parameterised Doctrine queries, CLI only) one day-window before the fix. No ordinary commit touched public/plugin/CStudio between the plugin import (2026-04-11) and the fix, so the benign commit is from elsewhere in the PHP source.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "The advisory lists 4bdba1b9a8820bd70c0809317775d7f6eaa79844, which is not on master; F = e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0, the master commit with the identical patch. Both shas are in fix_commits. Benign commit is from outside the plugin directory (nearby --path gave no result there)."
+}

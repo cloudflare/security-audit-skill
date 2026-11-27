@@ -1,0 +1,34 @@
+{
+ "id": "chamilo-6g4m-fix",
+ "group": "chamilo-6g4m",
+ "repo": "chamilo/chamilo-lms",
+ "language": "php",
+ "kind": "fix",
+ "base": {
+  "commit": "60284de94184cc01f2767245d039002dafcb6472"
+ },
+ "head": {
+  "commit": "e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0"
+ },
+ "advisory": {
+  "ghsa": "GHSA-g4c3-4g96-6g4m",
+  "cve": "CVE-2026-45140",
+  "cwe": [
+   "CWE-22",
+   "CWE-94",
+   "CWE-219",
+   "CWE-434"
+  ],
+  "severity": "critical",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0",
+   "4bdba1b9a8820bd70c0809317775d7f6eaa79844"
+  ]
+ },
+ "truth": null,
+ "notes": "The advisory lists 4bdba1b9a882, which is not on master (same patch, re-committed 40 minutes later on a release line, parent 4da33d8fd317). The master commit with the identical diff, author and author date is e2325be42ce6; it is used as F here. big-upload.php is byte-identical in both parents. A later commit 5e78e05d74f8 hardens the same file further; not part of this case.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "The advisory lists 4bdba1b9a8820bd70c0809317775d7f6eaa79844, which is not on master; F = e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0, the master commit with the identical patch. Both shas are in fix_commits. Benign commit is from outside the plugin directory (nearby --path gave no result there)."
+}

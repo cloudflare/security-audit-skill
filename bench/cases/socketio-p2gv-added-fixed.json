@@ -1,0 +1,50 @@
+{
+ "id": "socketio-p2gv-added-fixed",
+ "group": "socketio-p2gv",
+ "repo": "socketio/socket.io",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-2gc4-cqfq-p2gv",
+  "cve": "CVE-2026-102599",
+  "cwe": [
+   "CWE-248"
+  ],
+  "severity": "high",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "86db1fc3db2cd315a065d64c4e48918ccf9b4729"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "915a3ed6b7ca7b8ef9196ff74eaf5a89afe62a73",
+  "overlay_from": "86db1fc3db2cd315a065d64c4e48918ccf9b4729",
+  "overlay_paths": [
+   "packages/engine.io/lib/server.ts"
+  ],
+  "remove_paths": [
+   "packages/engine.io/lib/server.ts"
+  ]
+ },
+ "head": {
+  "commit": "915a3ed6b7ca7b8ef9196ff74eaf5a89afe62a73",
+  "overlay_from": "86db1fc3db2cd315a065d64c4e48918ccf9b4729",
+  "overlay_paths": [
+   "packages/engine.io/lib/server.ts"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from socketio-p2gv-regress: packages/engine.io/lib/server.ts added whole",
+ "derived_from": "socketio-p2gv-regress",
+ "derived": {
+  "files": [
+   "packages/engine.io/lib/server.ts"
+  ],
+  "bytes": 31863,
+  "lines": 1150
+ }
+}

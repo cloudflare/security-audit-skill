@@ -1,0 +1,46 @@
+{
+ "id": "serde-with-8hxj-intro",
+ "group": "serde-with-8hxj",
+ "repo": "jonasbb/serde_with",
+ "language": "rust",
+ "kind": "intro",
+ "base": {
+  "commit": "1878895f874c55ac7fb9247ea18403f7b9f0f587"
+ },
+ "head": {
+  "commit": "bb874a8f2449325ecea8d68c03931e5d1149c815"
+ },
+ "advisory": {
+  "ghsa": "GHSA-7gcf-g7xr-8hxj",
+  "cve": null,
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "medium",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "c8a1d820ea25df01692b367058d587343e199389"
+  ]
+ },
+ "truth": {
+  "summary": "The KeyValueMap element serializer computes `len - 1` on an unsigned length to size its buffer before it checks that the element has a first field to use as the map key, so an element with zero fields or items makes the subtraction underflow and the serializer panics.",
+  "detail": "KeyValueMap<TAs>::serialize_as serializes a Vec through SeqAsMapSerializer, which serializes each element with ElementAsKeyValueSerializer. Its serialize_seq, serialize_map, serialize_tuple, serialize_tuple_struct and serialize_struct methods pre-allocate with Vec::with_capacity(len - 1) or Vec::with_capacity(len.unwrap_or(17) - 1), where len is the element's own reported length (usize). The code assumes at least one field (the key), but the check for a missing key happens only later, in end(), which returns a serde error. When an element reports length 0 (an empty inner sequence, map, zero-length tuple or field-less struct), the subtraction overflows in builds with overflow checks, and otherwise wraps to usize::MAX so that Vec::with_capacity panics with a capacity overflow. In this tree the whole KeyValueMap implementation is new; the result is a panic where the design intends an Err.",
+  "attacker": "Anyone who can make the application serialize data they control through a field annotated with `#[serde_as(as = \"KeyValueMap<_>\")]`, such that one element is an empty sequence or map.",
+  "impact": "Denial of service: a panic in the serializing thread or process instead of a recoverable serde error.",
+  "must_identify": "A finding counts if it says that the `len - 1` / `len.unwrap_or(17) - 1` capacity computation in the ElementAsKeyValueSerializer serialize_* methods of serde_with/src/key_value_map.rs can underflow (or overflow the allocation capacity) and panic when a KeyValueMap element is empty, because the length is not checked or saturated before the subtraction.",
+  "locations": [
+   {
+    "file": "serde_with/src/key_value_map.rs",
+    "symbol": "ElementAsKeyValueSerializer::{serialize_seq, serialize_tuple, serialize_tuple_struct, serialize_map, serialize_struct}",
+    "lines": [
+     435,
+     500
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 'Add `KeyValueMap` type to serialize a `Vec` as a map with a field as the key' (2023-02-26, 2 files, +1178/-1; first shipped in 2.3.0, which matches the advisory's lower bound). In the parent tree serde_with/src/key_value_map.rs did not exist and lib.rs had no KeyValueMap export, so the weakness was absent. The five subtractions are at lines 439, 448, 462, 481 and 497 of the head tree. The commit sits on a pull-request branch that reached master through a merge commit; the case uses the commit and its only parent.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro bb874a8f2449325ecea8d68c03931e5d1149c815 (2023-02-26) adds key_value_map.rs with the five `len - 1` capacity computations; the file did not exist in its parent; v2.3.0 is the first tag that contains it. Answer-leak candidate on the regress case: the reverted diff removes a helper in utils.rs whose doc comment names the GHSA id and 'crashes due to capacity overflow'. The benign commit was picked by hand because `curate.py nearby` returns nothing for this repository (main line is merge commits only)."
+}

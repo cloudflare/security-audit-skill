@@ -1,0 +1,60 @@
+{
+ "id": "avo-6mrg-regress",
+ "group": "avo-6mrg",
+ "repo": "avo-hq/avo",
+ "language": "ruby",
+ "kind": "regress",
+ "base": {
+  "commit": "336ffc967fcbd965ffbdc37f4bb833f625ea3d8e",
+  "overlay_from": "995928e586fd1788dd496bd51c4dbe4a79cb2b9c",
+  "overlay_paths": [
+   "app/controllers/avo/associations_controller.rb"
+  ]
+ },
+ "head": {
+  "commit": "336ffc967fcbd965ffbdc37f4bb833f625ea3d8e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-8fq9-273g-6mrg",
+  "cve": "CVE-2026-55518",
+  "cwe": [
+   "CWE-639",
+   "CWE-862",
+   "CWE-863"
+  ],
+  "severity": "critical",
+  "published": "2026-06-17",
+  "fix_commits": [
+   "995928e586fd1788dd496bd51c4dbe4a79cb2b9c"
+  ]
+ },
+ "truth": {
+  "summary": "Avo::AssociationsController registers the attach authorization callback (authorize_attach_action) only for the new action, so the create action that writes the association runs without the attach_<association>? policy check.",
+  "detail": "The before_action list of AssociationsController binds authorize_attach_action with only: :new. The new action only renders the attach form; the write happens in create, which calls create_association and adds the record named by the request to the parent record's association (or saves a join record). No other callback on create calls the attach policy method: set_attachment_record only loads the related record by the id from the request. The detach path is protected, because authorize_detach_action is bound to destroy. A policy that denies attach_<association>? therefore stops the form but not a direct POST to the create route.",
+  "attacker": "An authenticated Avo user with low privileges who can reach the parent record and knows or can guess the id of a related record; the policy denies them the attach action.",
+  "impact": "The user can attach arbitrary related records to a parent record against the policy; where associations stand for memberships, roles, tenants or ownership, this gives privilege escalation or cross-tenant access.",
+  "must_identify": "A finding counts if it says that the create action of Avo::AssociationsController (app/controllers/avo/associations_controller.rb) is not covered by authorize_attach_action / the attach_<association>? policy check, because the before_action is limited to :new.",
+  "locations": [
+   {
+    "file": "app/controllers/avo/associations_controller.rb",
+    "symbol": "Avo::AssociationsController (before_action list)",
+    "lines": [
+     14,
+     18
+    ]
+   },
+   {
+    "file": "app/controllers/avo/associations_controller.rb",
+    "symbol": "Avo::AssociationsController#create",
+    "lines": [
+     89,
+     110
+    ]
+   }
+  ]
+ },
+ "notes": "One-line fix: 'before_action :authorize_attach_action, only: :new' becomes 'only: [:new, :create]'. The fix commit has no tests or changelog, so the regress diff is the exact reverse of the fix diff. The vulnerable line is older than the clone window (blame ends at the shallow boundary), so there is no intro case.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "One-line fix; the regress diff is the exact reverse of the fix diff. The benign commit is from 2025-08 (same controllers area); nearer commits in that area were a security fix or changed an authorization error path."
+}

@@ -1,0 +1,30 @@
+{
+ "id": "serde-with-8hxj-benign",
+ "group": "serde-with-8hxj",
+ "repo": "jonasbb/serde_with",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "d9d8974f81bdb5f00df6d6dbb4e23987c4bcfb91"
+ },
+ "head": {
+  "commit": "aa7b018682aad492cf853835cfa89ba2d9f42f80"
+ },
+ "advisory": {
+  "ghsa": "GHSA-7gcf-g7xr-8hxj",
+  "cve": null,
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "medium",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "c8a1d820ea25df01692b367058d587343e199389"
+  ]
+ },
+ "truth": null,
+ "notes": "'Extend OneOrMany implementation to more collection types' (2026-03-08): turns the Vec-only OneOrMany impls into macro-generated impls for all sequence and set types, with tests. Same crate source directory as the fix, not key_value_map.rs. Picked by hand from `git log --no-merges` because `curate.py nearby` lists first-parent non-merge commits only and this repository's main line consists of merge commits.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro bb874a8f2449325ecea8d68c03931e5d1149c815 (2023-02-26) adds key_value_map.rs with the five `len - 1` capacity computations; the file did not exist in its parent; v2.3.0 is the first tag that contains it. Answer-leak candidate on the regress case: the reverted diff removes a helper in utils.rs whose doc comment names the GHSA id and 'crashes due to capacity overflow'. The benign commit was picked by hand because `curate.py nearby` returns nothing for this repository (main line is merge commits only)."
+}

@@ -1,0 +1,32 @@
+{
+ "id": "nginx-ignition-x9p5-fix",
+ "group": "nginx-ignition-x9p5",
+ "repo": "lucasdillmann/nginx-ignition",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "bb24398f3c1805bbefdaab6a5cce20de1760e248"
+ },
+ "head": {
+  "commit": "0586b4e55ab780676d3553a2592979dfa2fb0183"
+ },
+ "advisory": {
+  "ghsa": "GHSA-pxcx-fv34-x9p5",
+  "cve": "CVE-2026-61628",
+  "cwe": [
+   "CWE-362"
+  ],
+  "severity": "high",
+  "published": "2026-09-21",
+  "fix_commits": [
+   "0586b4e55ab780676d3553a2592979dfa2fb0183"
+  ]
+ },
+ "truth": null,
+ "notes": "Squashed PR: the fix (handler, core/user, database/user, tests) plus dependency bumps (go.mod/go.sum, pnpm-lock, Dockerfile nginx 1.31.1 -> 1.31.2, workflows). 44 files, about 2,700 changed lines, most of them lockfiles.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The fix commit is a squashed PR that also carries dependency bumps (44 files); the regress overlay holds only the six user/onboarding source files. The fix case shows the full commit."
+}

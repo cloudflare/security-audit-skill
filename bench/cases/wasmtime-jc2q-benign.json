@@ -1,0 +1,32 @@
+{
+ "id": "wasmtime-jc2q-benign",
+ "group": "wasmtime-jc2q",
+ "repo": "bytecodealliance/wasmtime",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "45220cedacd654b815980f0d55d094123f8da7f1"
+ },
+ "head": {
+  "commit": "a0a3431a88f189996af479071d5b89a62c57e4de"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2hw9-mc66-jc2q",
+  "cve": "CVE-2026-104855",
+  "cwe": [
+   "CWE-362"
+  ],
+  "severity": "low",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "3ebfbe5af4927c157d6fcaca42b8dbb6d17b73fb"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary bug fix in crates/cranelift stack-switching translation: replaces builder.ins().trap/trapz with env.trap/env.trapz so the signals-based-traps=n configuration is handled (#14072). One file, 10+/20-. Not related to the advisory.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 57fb7ff1 'Insert fuel/epoch checks in bulk copies/fills (#13393)'; it introduces only the memory.copy/memory.fill and GC array memset/memcpy part of the advisory. The table.grow and per-element-loop parts came from later commits (#13424 at 88 files, #13448, #13931) and have no intro case. Regress diff is large (450+/147-) and the weakness is a design-level one (preemption inside bulk ops), so a reviewer needs wasmtime embedder semantics to see it; severity low."
+}

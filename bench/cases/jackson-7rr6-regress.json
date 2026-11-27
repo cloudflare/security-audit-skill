@@ -1,0 +1,51 @@
+{
+ "id": "jackson-7rr6-regress",
+ "group": "jackson-7rr6",
+ "repo": "FasterXML/jackson-databind",
+ "language": "java",
+ "kind": "regress",
+ "base": {
+  "commit": "c628b357ed143d8492756d5c1458cfb9fbeb29ed",
+  "overlay_from": "2fc7bd9057dd051d7dea0e5fcad89822d0fa5ebd",
+  "overlay_paths": [
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java",
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/InetAddressValidator.java"
+  ]
+ },
+ "head": {
+  "commit": "c628b357ed143d8492756d5c1458cfb9fbeb29ed"
+ },
+ "advisory": {
+  "ghsa": "GHSA-vvgp-rfg2-7rr6",
+  "cve": "CVE-2026-77310",
+  "cwe": [
+   "CWE-918"
+  ],
+  "severity": "medium",
+  "published": "2026-09-28",
+  "fix_commits": [
+   "2fc7bd9057dd051d7dea0e5fcad89822d0fa5ebd"
+  ]
+ },
+ "truth": {
+  "summary": "FromStringDeserializer.Std._deserialize() passes the input string straight to InetAddress.getByName() for the STD_INET_ADDRESS case, which performs a DNS lookup for any host name in the input.",
+  "detail": "java.net.InetAddress is a registered string-like scalar type, so any JSON string bound to an InetAddress-typed property reaches the STD_INET_ADDRESS branch of FromStringDeserializer.Std._deserialize(). That branch calls InetAddress.getByName(value) with no validation. getByName() resolves host names through the system resolver, so resolution happens at deserialization time, before the application can validate the value. The missing control is a check that the string is an IPv4 or IPv6 literal (the fix adds InetAddressValidator.isInetAddress and rejects other input). The sibling InetSocketAddress branch already avoids resolution through createUnresolved().",
+  "attacker": "Any party that can supply JSON which the application deserializes into a type with an InetAddress-typed value; no special configuration is needed.",
+  "impact": "The server performs forward DNS lookups for attacker-chosen names: a DNS-based blind SSRF / out-of-band interaction primitive and a way to probe whether internal host names resolve.",
+  "must_identify": "A finding counts if it says that the InetAddress case of FromStringDeserializer.Std._deserialize() calls InetAddress.getByName() on unvalidated input and so triggers DNS resolution of attacker-controlled host names during deserialization (or that the IP-literal validation before getByName is removed).",
+  "locations": [
+   {
+    "file": "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java",
+    "symbol": "FromStringDeserializer.Std._deserialize",
+    "lines": [
+     353,
+     354
+    ]
+   }
+  ]
+ },
+ "notes": "Jackson lands fixes on the oldest maintained branch and merges forward (2.18 -> ... -> 2.x -> 3.x). 2fc7bd90 is the original fix commit on 2.18; on 3.x it exists only inside merge commits, so the 2.18 pair is used. release-notes/VERSION-2.x (classified 'source' by fixinfo) is a changelog and is not in the overlay. In the regress diff the whole InetAddressValidator.java helper is deleted together with the 5-line guard.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Fix 2fc7bd90 is the original commit on the 2.18 branch (project merges forward to 2.x and 3.x through merge commits), so the 2.18 pair is used. release-notes/VERSION-2.x is a changelog (fixinfo labels it source) and is not in the overlay. Regress diff = 5-line guard removed plus the whole InetAddressValidator.java helper deleted."
+}

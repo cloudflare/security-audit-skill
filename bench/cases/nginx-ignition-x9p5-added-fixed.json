@@ -1,0 +1,60 @@
+{
+ "id": "nginx-ignition-x9p5-added-fixed",
+ "group": "nginx-ignition-x9p5",
+ "repo": "lucasdillmann/nginx-ignition",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-pxcx-fv34-x9p5",
+  "cve": "CVE-2026-61628",
+  "cwe": [
+   "CWE-362"
+  ],
+  "severity": "high",
+  "published": "2026-09-21",
+  "fix_commits": [
+   "0586b4e55ab780676d3553a2592979dfa2fb0183"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "bb24398f3c1805bbefdaab6a5cce20de1760e248",
+  "overlay_from": "0586b4e55ab780676d3553a2592979dfa2fb0183",
+  "overlay_paths": [
+   "api/user/onboarding_finish_handler.go",
+   "core/user/commands.go",
+   "core/user/errors.go",
+   "core/user/repository.go",
+   "core/user/service.go",
+   "database/user/repository.go"
+  ],
+  "remove_paths": [
+   "api/user/onboarding_finish_handler.go"
+  ]
+ },
+ "head": {
+  "commit": "bb24398f3c1805bbefdaab6a5cce20de1760e248",
+  "overlay_from": "0586b4e55ab780676d3553a2592979dfa2fb0183",
+  "overlay_paths": [
+   "api/user/onboarding_finish_handler.go",
+   "core/user/commands.go",
+   "core/user/errors.go",
+   "core/user/repository.go",
+   "core/user/service.go",
+   "database/user/repository.go"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from nginx-ignition-x9p5-regress: api/user/onboarding_finish_handler.go added whole",
+ "derived_from": "nginx-ignition-x9p5-regress",
+ "derived": {
+  "files": [
+   "api/user/onboarding_finish_handler.go"
+  ],
+  "bytes": 2124,
+  "lines": 86
+ }
+}

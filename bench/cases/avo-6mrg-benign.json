@@ -1,0 +1,32 @@
+{
+ "id": "avo-6mrg-benign",
+ "group": "avo-6mrg",
+ "repo": "avo-hq/avo",
+ "language": "ruby",
+ "kind": "benign",
+ "base": {
+  "commit": "8c661e9c449649062004071c4c98dae0e5654700"
+ },
+ "head": {
+  "commit": "10c588e2f9ef14076781072301acabd47864b5e0"
+ },
+ "advisory": {
+  "ghsa": "GHSA-8fq9-273g-6mrg",
+  "cve": "CVE-2026-55518",
+  "cwe": [
+   "CWE-639",
+   "CWE-862",
+   "CWE-863"
+  ],
+  "severity": "critical",
+  "published": "2026-06-17",
+  "fix_commits": [
+   "995928e586fd1788dd496bd51c4dbe4a79cb2b9c"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary enhancement 'extend reload_records to support grid view (#3780)': app/controllers/avo/actions_controller.rb permits a view_type parameter, lib/avo/base_action.rb splits reload_records into row and grid variants, plus dummy app and spec changes. Same controllers area as the fix; no authorization logic changes. Nearer candidates were rejected: de12070d is a security fix, 9c3a62d8 changes an authorization error path.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "One-line fix; the regress diff is the exact reverse of the fix diff. The benign commit is from 2025-08 (same controllers area); nearer commits in that area were a security fix or changed an authorization error path."
+}

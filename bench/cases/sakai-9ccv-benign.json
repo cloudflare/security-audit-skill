@@ -1,0 +1,32 @@
+{
+ "id": "sakai-9ccv-benign",
+ "group": "sakai-9ccv",
+ "repo": "sakaiproject/sakai",
+ "language": "java",
+ "kind": "benign",
+ "base": {
+  "commit": "46cdfe9392388a661f07c6fa93e2e99a39b7037d"
+ },
+ "head": {
+  "commit": "f3ade73510fcc1ff6224e95bb9449c1b2e291437"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w2x5-gv52-9ccv",
+  "cve": "CVE-2026-54049",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-08-24",
+  "fix_commits": [
+   "2696b4b48cbef2e81512f52f84f7477adff78b27"
+  ]
+ },
+ "truth": null,
+ "notes": "SAK-51518 Conversations improve behavior when deleting tags (#13785): null-safe tag handling in ConversationsServiceImpl and the Conversations web components, plus a unique constraint on topic tags. Does not touch message handling. The pre-existing unsanitised message storage is present in untouched code of this tree but is not introduced or modified by the diff.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "F 2696b4b4 on master, P c9459cc0. One commit adds server-side HTML sanitisation in four services (conversations, tasks, rubrics, dashboard); the advisory text is about conversations, the truth lists all ten save methods that the fix changes. Confidence medium because the rendering side (where the stored markup is output without escaping) was not traced for each of the four services."
+}

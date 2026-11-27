@@ -1,0 +1,49 @@
+{
+ "id": "fasturi-j334-added-fixed",
+ "group": "fasturi-j334",
+ "repo": "fastify/fast-uri",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-jvvf-x445-j334",
+  "cve": "CVE-2026-86818",
+  "cwe": [
+   "CWE-172",
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "f40a88f33e684a46faec3f5b820bcbb1e85add64"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "a34ced25d015d12dfc2b0cf85ce01a4a0d12ecf6",
+  "overlay_from": "f40a88f33e684a46faec3f5b820bcbb1e85add64",
+  "overlay_paths": [
+   "lib/schemes.js"
+  ],
+  "remove_paths": [
+   "lib/schemes.js"
+  ]
+ },
+ "head": {
+  "commit": "a34ced25d015d12dfc2b0cf85ce01a4a0d12ecf6",
+  "overlay_from": "f40a88f33e684a46faec3f5b820bcbb1e85add64",
+  "overlay_paths": [
+   "lib/schemes.js"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from fasturi-j334-regress: lib/schemes.js added whole",
+ "derived_from": "fasturi-j334-regress",
+ "derived": {
+  "files": [
+   "lib/schemes.js"
+  ],
+  "bytes": 21908,
+  "lines": 674
+ }
+}

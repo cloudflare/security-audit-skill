@@ -1,0 +1,55 @@
+{
+ "id": "anubis-fcvg-added-fixed",
+ "group": "anubis-fcvg",
+ "repo": "TecharoHQ/anubis",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-6wcg-mqvh-fcvg",
+  "cve": "CVE-2026-62314",
+  "cwe": [
+   "CWE-284"
+  ],
+  "severity": "medium",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "0491f1fac2521430951b4e6898df4590cd95033d",
+   "276b537776b281b1c4e01421435bc03ade3d8fc4"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "d3a00da4488747491d10222a20727ee950a3f386",
+  "overlay_from": "0491f1fac2521430951b4e6898df4590cd95033d",
+  "overlay_paths": [
+   "cmd/anubis/main.go",
+   "lib/config.go",
+   "lib/policy/checker.go",
+   "lib/policy/policy.go"
+  ],
+  "remove_paths": [
+   "lib/policy/checker.go"
+  ]
+ },
+ "head": {
+  "commit": "d3a00da4488747491d10222a20727ee950a3f386",
+  "overlay_from": "0491f1fac2521430951b4e6898df4590cd95033d",
+  "overlay_paths": [
+   "cmd/anubis/main.go",
+   "lib/config.go",
+   "lib/policy/checker.go",
+   "lib/policy/policy.go"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from anubis-fcvg-regress: lib/policy/checker.go added whole",
+ "derived_from": "anubis-fcvg-regress",
+ "derived": {
+  "files": [
+   "lib/policy/checker.go"
+  ],
+  "bytes": 4048,
+  "lines": 175
+ }
+}

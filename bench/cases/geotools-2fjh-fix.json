@@ -1,0 +1,30 @@
+{
+ "group": "geotools-2fjh",
+ "repo": "geotools/geotools",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-mqjf-5f49-2fjh",
+  "cve": "CVE-2026-76904",
+  "cwe": [
+   "CWE-89"
+  ],
+  "severity": "critical",
+  "published": "2026-08-21",
+  "fix_commits": [
+   "d821c4d321dd91c22e31fcd5b1ce676645da5176"
+  ]
+ },
+ "id": "geotools-2fjh-fix",
+ "kind": "fix",
+ "base": {
+  "commit": "86de3d3dad82db14e523e24e07473c3a2165f1db"
+ },
+ "head": {
+  "commit": "d821c4d321dd91c22e31fcd5b1ce676645da5176"
+ },
+ "truth": null,
+ "notes": "Fix on main: constructEquality escapes the string value with escapeJsonLiteral; the commit also changes PostgisJsonPathExistsTest.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro 651ee8784230 (2024-06-06, [GEOT-7589]) adds the jsonb_path_exists branch and constructEquality without escaping; the parent had only the escaped buildJsonFromStrPointer branch. Found with git log -S after one deepen to 2024-05-01 (blame stops at the Java 17 bulk commit). Benign case is in the same module but another file."
+}

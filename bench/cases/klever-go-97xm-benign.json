@@ -1,0 +1,30 @@
+{
+ "id": "klever-go-97xm-benign",
+ "group": "klever-go-97xm",
+ "repo": "klever-io/klever-go",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "780910a2664cce3a20ecdd69ba74143747498a09"
+ },
+ "head": {
+  "commit": "319e361c8eac123337454a8f00337a8b31b44ed8"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4fwh-wrm6-97xm",
+  "cve": "CVE-2026-86065",
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-09-23",
+  "fix_commits": [
+   "b8af922e749ec1fa7451b2c6e7c9f634d8603be2"
+  ]
+ },
+ "truth": null,
+ "notes": "Feature commit in network/api and node metrics (redundancy metrics on /node/status and Prometheus). Most other recent commits under network/ are security fixes.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Single fix commit; overlay has 12 source/config paths, tests excluded. The regress diff removes about 520 lines (limits, connection limiter, ping/pong). CheckOrigin is unchanged by the fix and is not in the truth."
+}

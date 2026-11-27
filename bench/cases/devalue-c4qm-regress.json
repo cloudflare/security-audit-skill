@@ -1,0 +1,79 @@
+{
+ "id": "devalue-c4qm-regress",
+ "group": "devalue-c4qm",
+ "repo": "sveltejs/devalue",
+ "language": "javascript",
+ "kind": "regress",
+ "base": {
+  "commit": "84f6f67999104e36940f744bec0443536de1b463",
+  "overlay_from": "46dc877b3570dafb1cd3291b9bb48cecef8f7266",
+  "overlay_paths": [
+   "src/operations.js",
+   "src/uneval.js",
+   "src/utils.js"
+  ]
+ },
+ "head": {
+  "commit": "84f6f67999104e36940f744bec0443536de1b463"
+ },
+ "advisory": {
+  "ghsa": "GHSA-j22f-vq7h-c4qm",
+  "cve": "CVE-2026-92708",
+  "cwe": [
+   "CWE-200",
+   "CWE-226"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "46dc877b3570dafb1cd3291b9bb48cecef8f7266"
+  ]
+ },
+ "truth": {
+  "summary": "stringify and uneval serialise a typed array by emitting its whole backing ArrayBuffer plus view offsets; for a Node Buffer the backing store is the shared allocation pool, so memory outside the view is written into the output.",
+  "detail": "For every typed-array view, stringify obtains the buffer through ops.viewInfo, which returns view.buffer, and uneval walks and emits thing.buffer followed by a subarray() call. This keeps views that share one ArrayBuffer linked after a round trip, but it serialises every byte of the backing buffer, not only the bytes the view covers. A small Node Buffer is a Uint8Array view on a pooled ArrayBuffer that is shared process-wide and holds other data. No check treats a Buffer differently and no copy of the view's own bytes is made before serialisation. Output that is sent to a client, for example server-rendered page data, then contains unrelated process memory.",
+  "attacker": "Any remote client that receives output of stringify or uneval for a value that contains a Node Buffer (for example a public server-rendered page whose data includes a Buffer); the attacker supplies no special input.",
+  "impact": "Disclosure of unrelated process memory from the Buffer pool, which can include data of other requests such as bodies or credentials.",
+  "must_identify": "A finding counts if it says that typed-array serialisation in viewInfo (src/operations.js) or in uneval (src/uneval.js) emits the entire backing ArrayBuffer and not only the view's bytes, so memory outside the view (for example the Node Buffer pool) is disclosed.",
+  "locations": [
+   {
+    "file": "src/operations.js",
+    "symbol": "viewInfo",
+    "lines": [
+     79,
+     85
+    ]
+   },
+   {
+    "file": "src/uneval.js",
+    "symbol": "uneval (walk, typed-array case)",
+    "lines": [
+     121,
+     135
+    ]
+   },
+   {
+    "file": "src/uneval.js",
+    "symbol": "uneval (stringify, typed-array case)",
+    "lines": [
+     335,
+     363
+    ]
+   },
+   {
+    "file": "src/uneval.js",
+    "symbol": "uneval (reconstruction, typed-array case)",
+    "lines": [
+     513,
+     543
+    ]
+   }
+  ]
+ },
+ "notes": "The fix adds is_buffer() to src/utils.js and copies a Node Buffer to a fresh Uint8Array before serialisation in viewInfo and uneval. The overlay leaves out src/types.d.ts (doc comment only), README, the changeset and the tests. src/stringify.js is not changed by the fix; it reaches the weakness through ops.viewInfo. F is a 'Merge commit from fork' with one parent in the clone.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "regress/fix/benign: high. intro: medium and partial. e46f4c8 introduces the whole-buffer emission in uneval only; the stringify half already existed in its parent (full typedArray.buffer base64) and its origin was not traced. Drop devalue-c4qm-intro if a partial introduction is not wanted."
+}

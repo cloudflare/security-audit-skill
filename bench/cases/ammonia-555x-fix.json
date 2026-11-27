@@ -1,0 +1,32 @@
+{
+ "id": "ammonia-555x-fix",
+ "group": "ammonia-555x",
+ "repo": "rust-ammonia/ammonia",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "06b868a2951ad51065817b6137a1f31f07bc5582"
+ },
+ "head": {
+  "commit": "9e3335e2dd8ab07346ff7997f20662a3da4023f6"
+ },
+ "advisory": {
+  "ghsa": "GHSA-m6mh-2hw2-555x",
+  "cve": "CVE-2026-102342",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "9e3335e2dd8ab07346ff7997f20662a3da4023f6",
+   "9394bd81179e756cb911314deabd943f1a9c8989",
+   "d2ae1547f478bd84d158bc5e57f5d31437dc4d8d"
+  ]
+ },
+ "truth": null,
+ "notes": "Master-line fix commit as merged: src/lib.rs (fix and inline tests), Cargo.toml version bump, CHANGELOG.md.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Master-line fix 9e3335e used; 9394bd8 and d2ae154 are backports. Tests are inline in src/lib.rs, so the regress diff also removes about 500 lines of tests that name the weakness (animate/set with a script URL); a reviewer can read the answer from the removed tests. Benign commit 30c1ee9 picked by hand from git log."
+}

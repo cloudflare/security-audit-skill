@@ -1,0 +1,35 @@
+{
+ "id": "rails-5hrm-benign",
+ "group": "rails-5hrm",
+ "repo": "rails/rails",
+ "language": "ruby",
+ "kind": "benign",
+ "base": {
+  "commit": "1c7c7b5fc2d37f91235e4d9aa25a32c5036f1dfc"
+ },
+ "head": {
+  "commit": "bdc8350a03f80f407947341222cdfaf598a340d7"
+ },
+ "advisory": {
+  "ghsa": "GHSA-xr9x-r78c-5hrm",
+  "cve": "CVE-2026-66066",
+  "cwe": [
+   "CWE-1188"
+  ],
+  "severity": "critical",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "cd0a2588fcd0b140912d1518aab6f555f928c663",
+   "1c01bb587206ee6eb0e1179c2cef96a6a47acb1e",
+   "349e7a5d5b4b715af1e416db824f3c078a7d59e5",
+   "d79b7f4aa17dec8ce4960fef05733c8c0c7ef49a"
+  ]
+ },
+ "truth": null,
+ "notes": "'Forward blob metadata to MirrorService mirrors' (fixes #57270): MirrorService#mirror passes the blob's service_metadata to mirror uploads; Blob#service_metadata becomes public (:nodoc:). Functional bug fix in activestorage, not security related. Vips.block_untrusted(false) exists in both trees but is not part of this diff.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The advisory lists only the backports (8-0, 8-1, 7-2). The cases use the main-line fix cd0a2588 (P=1300b0e7), found from the commit subject; fix_commits lists it first, then the three backports. Intro I=1fc6efcd (2-line diff, named by the fix commit message) applies to the main line only: released branches were vulnerable for a different reason, and the parent of I is mitigated on the transformer path only. Statements about image_processing 2.0 behaviour come from commit messages, not from code in this repository. Benign = bdc8350a."
+}

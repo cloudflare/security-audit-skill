@@ -1,0 +1,32 @@
+{
+ "id": "avo-6mrg-fix",
+ "group": "avo-6mrg",
+ "repo": "avo-hq/avo",
+ "language": "ruby",
+ "kind": "fix",
+ "base": {
+  "commit": "336ffc967fcbd965ffbdc37f4bb833f625ea3d8e"
+ },
+ "head": {
+  "commit": "995928e586fd1788dd496bd51c4dbe4a79cb2b9c"
+ },
+ "advisory": {
+  "ghsa": "GHSA-8fq9-273g-6mrg",
+  "cve": "CVE-2026-55518",
+  "cwe": [
+   "CWE-639",
+   "CWE-862",
+   "CWE-863"
+  ],
+  "severity": "critical",
+  "published": "2026-06-17",
+  "fix_commits": [
+   "995928e586fd1788dd496bd51c4dbe4a79cb2b9c"
+  ]
+ },
+ "truth": null,
+ "notes": "The real fix commit (PR #4568), one changed line in app/controllers/avo/associations_controller.rb.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "One-line fix; the regress diff is the exact reverse of the fix diff. The benign commit is from 2025-08 (same controllers area); nearer commits in that area were a security fix or changed an authorization error path."
+}

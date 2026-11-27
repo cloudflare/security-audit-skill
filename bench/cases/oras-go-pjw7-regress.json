@@ -1,0 +1,67 @@
+{
+ "id": "oras-go-pjw7-regress",
+ "group": "oras-go-pjw7",
+ "repo": "oras-project/oras-go",
+ "language": "go",
+ "kind": "regress",
+ "base": {
+  "commit": "948a1dc4bd97da078a4f5f1a833d3e06d33793d6",
+  "overlay_from": "adab2f25ea95ef4e6e41f50db9266a6701399422",
+  "overlay_paths": [
+   "content/file/utils.go"
+  ]
+ },
+ "head": {
+  "commit": "948a1dc4bd97da078a4f5f1a833d3e06d33793d6"
+ },
+ "advisory": {
+  "ghsa": "GHSA-m37j-52j7-pjw7",
+  "cve": "CVE-2026-85731",
+  "cwe": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "adab2f25ea95ef4e6e41f50db9266a6701399422"
+  ]
+ },
+ "truth": {
+  "summary": "extractTarDirectory validates tar entry names and symlink targets only lexically (plus Lstat of parent directories) and writeFile opens the destination with os.OpenFile without rejecting an existing symlink, so a regular-file entry can be written through a symlink planted by an earlier entry to a path outside the extraction root.",
+  "detail": "file.Store.pushDir unpacks a gzip tar layer through extractTarGzip into extractTarDirectory when the descriptor carries the unpack annotation. For each entry, resolveRelToBase checks the cleaned name and Lstats only the parent directories of the entry; for an entry directly in the root the loop does not run and the entry path itself is never checked. ensureLinkPath checks a symlink target with filepath.Join, which cancels '..' textually and does not follow symlinks that are components of the target, so a target that passes the lexical check can resolve at the kernel to a location outside the root when it traverses an earlier extracted symlink. writeFile then opens the entry path with O_WRONLY|O_CREATE|O_TRUNC, which follows a terminal symlink. The symlink-resolving containment check checkSymlinkEscape exists in file.go but is only applied on the pushFile path, not during tar extraction.",
+  "attacker": "Whoever controls the content pulled into a file.Store, for example a registry or artifact publisher whose manifest marks a layer with the unpack and title annotations; no non-default option is needed (AllowPathTraversalOnWrite=false).",
+  "impact": "Creation or overwrite of arbitrary files outside the store working directory with attacker-chosen content, with the privileges of the process; this can lead to code execution.",
+  "must_identify": "A finding counts if it says that tar extraction in content/file/utils.go (extractTarDirectory / writeFile / ensureLinkPath) can write outside the extraction directory because symlinks created by earlier archive entries are followed: link targets are validated only lexically and/or regular files are opened through an existing symlink without a symlink-resolving containment check.",
+  "locations": [
+   {
+    "file": "content/file/utils.go",
+    "symbol": "extractTarDirectory",
+    "lines": [
+     159,
+     231
+    ]
+   },
+   {
+    "file": "content/file/utils.go",
+    "symbol": "writeFile",
+    "lines": [
+     283,
+     297
+    ]
+   },
+   {
+    "file": "content/file/utils.go",
+    "symbol": "ensureLinkPath",
+    "lines": [
+     269,
+     280
+    ]
+   }
+  ]
+ },
+ "notes": "Fix adds a checkSymlinkEscape() call in extractTarDirectory and removal of a pre-existing terminal symlink in writeFile; the regress diff removes both. ensureLinkPath and resolveRelToBase are unchanged by the fix (the lexical validation remains, the added checks compensate), so they are context only; ensureLinkPath is listed as a secondary location. Fix test content/file/file_unix_test.go is not overlaid.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "P=948a1dc4, F=adab2f25 (main). Truth locations are in content/file/utils.go (extractTarDirectory, writeFile, ensureLinkPath). Benign = d7b6f8ee (graph.Memory digest key, PR #1095)."
+}

@@ -1,0 +1,48 @@
+{
+ "id": "a2ui-f7wq-added-fixed",
+ "group": "a2ui-f7wq",
+ "repo": "a2ui-project/a2ui",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-72qq-p3r5-f7wq",
+  "cve": "CVE-2026-10032",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "71573078c4168b2dc166bb847c3a85715dadc675"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "b2b75e237037779d5251e3ad92fa41aa561434f8",
+  "overlay_from": "71573078c4168b2dc166bb847c3a85715dadc675",
+  "overlay_paths": [
+   "renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts"
+  ],
+  "remove_paths": [
+   "renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts"
+  ]
+ },
+ "head": {
+  "commit": "b2b75e237037779d5251e3ad92fa41aa561434f8",
+  "overlay_from": "71573078c4168b2dc166bb847c3a85715dadc675",
+  "overlay_paths": [
+   "renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from a2ui-f7wq-regress: renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts added whole",
+ "derived_from": "a2ui-f7wq-regress",
+ "derived": {
+  "files": [
+   "renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts"
+  ],
+  "bytes": 15384,
+  "lines": 493
+ }
+}

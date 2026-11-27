@@ -1,0 +1,30 @@
+{
+ "id": "russh-r2gm-benign",
+ "group": "russh-r2gm",
+ "repo": "Eugeny/russh",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "0e1b6fbf3dd1f486c7b2c0021adf83b9964dae18"
+ },
+ "head": {
+  "commit": "7f585b55f83a08af3cebca643e2594fb839c71cc"
+ },
+ "advisory": {
+  "ghsa": "GHSA-47hw-gvq5-r2gm",
+  "cve": "CVE-2026-102823",
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "3430fd26ecafc0dc3705210f5f39a9119fa22774"
+  ]
+ },
+ "truth": null,
+ "notes": "PR #710: NameList::from_encoded_string accepts a zero-length name-list as RFC 4251 section 5 allows, with unit tests in the same file. Protocol conformance fix, not security related. The unchecked client channel ids exist in both trees but are not part of this diff.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "P=dbe22344, F=3430fd26. Truth location is Session::client_read_authenticated in russh/src/client/encrypted.rs (a wide range, lines 476-750, because the missing check affects several message arms). Benign = 7f585b55 (empty name-list in KEXINIT, PR #710)."
+}

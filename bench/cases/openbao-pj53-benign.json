@@ -1,0 +1,31 @@
+{
+ "id": "openbao-pj53-benign",
+ "group": "openbao-pj53",
+ "repo": "openbao/openbao",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "b1db5fe2dfd847bcf14d57b872b7af2b14516123"
+ },
+ "head": {
+  "commit": "036d72f7bf1e8a5078021b545d3b5d88702c2aec"
+ },
+ "advisory": {
+  "ghsa": "GHSA-34fc-gh42-pj53",
+  "cve": "CVE-2026-63132",
+  "cwe": [
+   "CWE-208"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "763625a2072103ea9e9122f2a8408e0b988d287a",
+   "0f2d90c331f25d1c6cd108638da03f4c7bd949a8"
+  ]
+ },
+ "truth": null,
+ "notes": "Propagate JSON parse errors consistently (#3240). Moves parseJSONRequest to http/json.go and unifies EOF/error handling in the http package; touches http/logical.go, the file of the fix.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "The advisory lists 0f2d90c3 (#3472), a release-branch backport that is on no main-line branch. Cases use the main-line fix 763625a2 (#3388), which the advisory's patched pseudo-version names. Regress diff is 5 lines in http/logical.go. Benign candidate dbcc13990450 was rejected (changes which endpoints the cluster handler serves without auth)."
+}

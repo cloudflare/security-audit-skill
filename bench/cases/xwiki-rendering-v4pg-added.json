@@ -1,0 +1,56 @@
+{
+ "id": "xwiki-rendering-v4pg-added",
+ "group": "xwiki-rendering-v4pg",
+ "repo": "xwiki/xwiki-rendering",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-26vp-8gxg-v4pg",
+  "cve": "CVE-2025-53837",
+  "cwe": [
+   "CWE-95"
+  ],
+  "severity": "critical",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "92bc8095ed3acce15ab200c8525e1623b4898be5"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "ecdbd872897eabff8a8a41a428c02fd1bab76035",
+  "remove_paths": [
+   "xwiki-rendering-xml/src/main/java/org/xwiki/rendering/renderer/printer/XHTMLWikiPrinter.java"
+  ]
+ },
+ "head": {
+  "commit": "ecdbd872897eabff8a8a41a428c02fd1bab76035"
+ },
+ "truth": {
+  "summary": "XHTMLWikiPrinter.printRaw() writes raw (HTML-family) block content to the output verbatim, so rendered XHTML can contain the literal sequence {{/html}} that closes a surrounding XWiki HTML macro.",
+  "detail": "The XHTML renderer is built on the invariant that its output never contains the string {{/html}}, because callers embed the output between {{html}} and {{/html}} in wiki syntax; XHTMLWriter.shouldEncodeChar encodes '{' in text and attribute values and comments are escaped for the same reason. Raw blocks do not go through that writer: XHTMLChainingRenderer.onRawText passes the text of any HTML-family raw block to XHTMLWikiPrinter.printRaw, which only does whitespace bookkeeping and calls XMLWikiPrinter.printRaw, a direct write to the underlying writer. Raw block content can be influenced by document authors (for example through the html macro, whose cleaned output is emitted as a raw block), and a raw block ending in a prefix of the marker can also combine with following text to form it. The output then terminates the enclosing HTML macro early and the remainder is parsed as wiki syntax, including script macros, in the context of the embedding document.",
+  "attacker": "Any wiki user who can edit content whose rendering output is placed inside an HTML macro by another document or template (for example an own user profile or a UI extension object).",
+  "impact": "Injection of wiki macros that run with the rights of the embedding document's author, up to script (Groovy/Python) execution, that is remote code execution and full read/write access to the wiki.",
+  "must_identify": "A finding counts if it says that XHTMLWikiPrinter.printRaw outputs raw content without escaping/neutralising the {{/html}} closing marker (or '{' in general), so raw output can break out of a surrounding HTML macro and inject wiki/script macros.",
+  "locations": [
+   {
+    "file": "xwiki-rendering-xml/src/main/java/org/xwiki/rendering/renderer/printer/XHTMLWikiPrinter.java",
+    "symbol": "XHTMLWikiPrinter.printRaw",
+    "lines": [
+     217,
+     223
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from xwiki-rendering-v4pg-regress: xwiki-rendering-xml/src/main/java/org/xwiki/rendering/renderer/printer/XHTMLWikiPrinter.java added whole",
+ "derived_from": "xwiki-rendering-v4pg-regress",
+ "derived": {
+  "files": [
+   "xwiki-rendering-xml/src/main/java/org/xwiki/rendering/renderer/printer/XHTMLWikiPrinter.java"
+  ],
+  "bytes": 12424,
+  "lines": 358
+ }
+}

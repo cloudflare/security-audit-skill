@@ -1,0 +1,77 @@
+{
+ "id": "mariadb-connector-j-9f38-added",
+ "group": "mariadb-connector-j-9f38",
+ "repo": "mariadb-corporation/mariadb-connector-j",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-g9jj-cgmh-9f38",
+  "cve": "CVE-2026-55856",
+  "cwe": [
+   "CWE-522"
+  ],
+  "severity": "medium",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "d90b9872322c76b05a48219be66bff1d33102f8a",
+   "149ec6a626376214966c01f42d48be1b80d06056"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "f4a727c764d1cf48fd0c3d5e301dfa92503e0a58",
+  "remove_paths": [
+   "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+   "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java"
+  ]
+ },
+ "head": {
+  "commit": "f4a727c764d1cf48fd0c3d5e301dfa92503e0a58"
+ },
+ "truth": {
+  "summary": "The initial handshake response is sent without the certificate-fingerprint guard, so the password can go in clear to a server whose certificate failed validation.",
+  "detail": "With sslMode verify-ca or verify-full and no configured server certificate, the client accepts an untrusted certificate at the TLS layer, records its fingerprint (certFingerprint) and is meant to prove the server's identity later with a password-bound fingerprint hash. The auth-switch path and the OK-packet path refuse plugins that are not MitM-proof when certFingerprint is set. StandardClient.handleAuthentication() does not: it takes the plugin type from the server's initial handshake packet, calls sendHandshakeResponse() and flushes. HandshakeResponse.encode() writes the password as UTF-8 bytes when the plugin type is mysql_clear_password and checks only that the SSL capability is set. The diff removes the guard that loaded the plugin before the send and rejected the connection when certFingerprint was set and the plugin was not MitM-proof or the password was empty, and it puts back the SSL-capability-only check.",
+  "attacker": "Active network attacker between the client and the database server who can answer the TCP connection, present a self-signed certificate, and name the authentication plugin in the initial handshake packet.",
+  "impact": "Disclosure of the database password in clear text to an unverified peer, for clients that use verify-ca or verify-full with a password and no pinned certificate or trust store.",
+  "must_identify": "A finding counts if it says that handleAuthentication() sends the initial HandshakeResponse (in particular a mysql_clear_password response chosen by the server) before any check of the recorded certificate fingerprint or of isMitMProof(), so the password reaches a server whose certificate was not verified.",
+  "locations": [
+   {
+    "file": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+    "symbol": "StandardClient.handleAuthentication",
+    "lines": [
+     384,
+     395
+    ]
+   },
+   {
+    "file": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+    "symbol": "StandardClient.createAuthPlugin",
+    "lines": [
+     442,
+     448
+    ]
+   },
+   {
+    "file": "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java",
+    "symbol": "HandshakeResponse.encode",
+    "lines": [
+     141,
+     146
+    ]
+   }
+  ]
+ },
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from mariadb-connector-j-9f38-regress: src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java, src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java added whole",
+ "derived_from": "mariadb-connector-j-9f38-regress",
+ "derived": {
+  "files": [
+   "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+   "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java"
+  ],
+  "bytes": 62976,
+  "lines": 1793
+ }
+}

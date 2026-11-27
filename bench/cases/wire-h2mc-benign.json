@@ -1,0 +1,31 @@
+{
+ "id": "wire-h2mc-benign",
+ "group": "wire-h2mc",
+ "repo": "square/wire",
+ "language": "kotlin",
+ "kind": "benign",
+ "base": {
+  "commit": "1ae59b7df5926f89d00ae1dde2703694c5a42c54"
+ },
+ "head": {
+  "commit": "ee5848404bebfdb4ff827c06131799778f730045"
+ },
+ "advisory": {
+  "ghsa": "GHSA-9rm7-3qhh-h2mc",
+  "cve": "CVE-2026-63126",
+  "cwe": [
+   "CWE-190"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "25ebcabb9ab7f12d1d77af75ecbc51726fddc015",
+   "082d5d83cec57ef68f1dd7d3e3d1d641c1fb670f"
+  ]
+ },
+ "truth": null,
+ "notes": "Same module (wire-runtime ProtoAdapter.kt): adds a spec range check for Timestamp seconds/nanos on the encode side. Conformance change, no advisory. The nearby helper returned no ordinary commit under wire-runtime (the repository merges PR branches), so this one was taken from git log of wire-runtime/src.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "F = 25ebcabb9ab7f12d1d77af75ecbc51726fddc015 (master); 082d5d83cec57ef68f1dd7d3e3d1d641c1fb670f is the release-line backport and is listed in fix_commits only. The fix covers Kotlin and Swift runtimes; language is set to kotlin."
+}

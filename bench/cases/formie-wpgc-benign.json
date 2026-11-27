@@ -1,0 +1,32 @@
+{
+ "id": "formie-wpgc-benign",
+ "group": "formie-wpgc",
+ "repo": "verbb/formie",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "002c9a6b8d5ad0419f86278aa11e309ee1cb6df8"
+ },
+ "head": {
+  "commit": "72945bff07d3d4a2eb1f91f6a4f372f13869a618"
+ },
+ "advisory": {
+  "ghsa": "GHSA-584p-f93j-wpgc",
+  "cve": "CVE-2026-76087",
+  "cwe": [
+   "CWE-639",
+   "CWE-862"
+  ],
+  "severity": "high",
+  "published": "2026-09-23",
+  "fix_commits": [
+   "78a298ac3baf85ac283988dfce9cd42c9b958f16",
+   "323c2fe647a76fbccadf749728ee4ad9420efee1"
+  ]
+ },
+ "truth": null,
+ "notes": "Adds a cancelable beforeSubmissionRequestForm event to actionSubmit (same controller as the fix). Feature commit, no authorization change. The advisory's weakness is already present in both trees and is not touched by this diff.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "F = 78a298ac (craft-5 main line); 323c2fe6 is the craft-4 backport, both listed in fix_commits. Overlay = src/controllers/SubmissionsController.php. The fix commit also hardens the save-submission action (sibling changelog entry), recorded in notes."
+}

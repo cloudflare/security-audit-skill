@@ -1,0 +1,30 @@
+{
+ "id": "sqlite3-ruby-8826-fix",
+ "group": "sqlite3-ruby-8826",
+ "repo": "sparklemotion/sqlite3-ruby",
+ "language": "c",
+ "kind": "fix",
+ "base": {
+  "commit": "abcb0f60c777d29cc1c8ed37327cd164f90420f1"
+ },
+ "head": {
+  "commit": "cc5ac0cdf05af8148f4363410da0ba32508d9c97"
+ },
+ "advisory": {
+  "ghsa": "GHSA-mwm8-39rw-8826",
+  "cve": null,
+  "cwe": [
+   "CWE-416"
+  ],
+  "severity": "medium",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "cc5ac0cdf05af8148f4363410da0ba32508d9c97"
+  ]
+ },
+ "truth": null,
+ "notes": "Single fix commit with its test.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "language = c (C extension of a Ruby gem). The regress diff is 3 changed lines in rb_sqlite3_aggregator_step. Benign commit e26be38c is an older ancestor feature commit taken from git log, because the nearby list held only dependency bumps and memory-safety fixes."
+}

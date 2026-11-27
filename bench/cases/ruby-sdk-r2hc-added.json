@@ -1,0 +1,64 @@
+{
+ "id": "ruby-sdk-r2hc-added",
+ "group": "ruby-sdk-r2hc",
+ "repo": "modelcontextprotocol/ruby-sdk",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-h669-8m4g-r2hc",
+  "cve": "CVE-2026-67432",
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "772e0cb1f9db69312006926eee59a7287ad50166"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "0ede5fc14654db59e2f8ed23d2b1285e3c849287",
+  "remove_paths": [
+   "lib/mcp/server/transports/streamable_http_transport.rb"
+  ]
+ },
+ "head": {
+  "commit": "0ede5fc14654db59e2f8ed23d2b1285e3c849287"
+ },
+ "truth": {
+  "summary": "StreamableHTTPTransport#handle_post reads the complete POST body into memory with request.body.read and parses it with JSON.parse, with no limit on the body size.",
+  "detail": "handle_post validates only the Accept and Content-Type headers and then calls request.body.read, which loads the full request body into one String. The string goes to parse_request_body, which calls JSON.parse(body_string, symbolize_names: true) and builds the full object graph. There is no Content-Length check, no cap on the bytes read and no 413 response. The read and the parse run before the session id is validated, so the path is reachable without a session in stateful and in stateless mode. One large request makes the worker allocate memory in proportion to the body and the parsed structure.",
+  "attacker": "Unauthenticated remote client that can send an HTTP POST to the MCP endpoint served by StreamableHTTPTransport.",
+  "impact": "Denial of service through uncontrolled memory allocation in the server process.",
+  "must_identify": "A finding counts if it says that handle_post (or parse_request_body) in lib/mcp/server/transports/streamable_http_transport.rb reads and parses the request body without a size limit, which permits memory-exhaustion denial of service.",
+  "locations": [
+   {
+    "file": "lib/mcp/server/transports/streamable_http_transport.rb",
+    "symbol": "StreamableHTTPTransport#handle_post",
+    "lines": [
+     414,
+     426
+    ]
+   },
+   {
+    "file": "lib/mcp/server/transports/streamable_http_transport.rb",
+    "symbol": "StreamableHTTPTransport#parse_request_body",
+    "lines": [
+     648,
+     652
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from ruby-sdk-r2hc-regress: lib/mcp/server/transports/streamable_http_transport.rb added whole",
+ "derived_from": "ruby-sdk-r2hc-regress",
+ "derived": {
+  "files": [
+   "lib/mcp/server/transports/streamable_http_transport.rb"
+  ],
+  "bytes": 49070,
+  "lines": 1182
+ }
+}

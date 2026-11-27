@@ -1,0 +1,142 @@
+# Unit review mode in GitHub Actions: the audit of the default branch. It writes the report and the baseline. Copy
+# to .github/workflows/security-unit-review.yml and set the variables in `env:`.
+#
+# On each push to the default branch, the workflow reads only the units whose files changed after the last
+# baseline. On a schedule, and when a person starts it, it reads every unit and keeps the ids of the findings. The
+# first run has no baseline and reads every unit. UNIT-REVIEW.md gives the steps, and the optional second check,
+# which is not in this example.
+#
+# Use this workflow in a private or internal repository only. The report and the baseline list defects that are
+# not corrected yet, and each person who can read the repository can download the artifacts of a run. For a
+# public repository, send the two files to a private store in place of the artifact steps.
+#
+# SKILL_REPO / SKILL_REF   a pinned commit of the skill repository. When the repository of the skill is not
+#                          public, the second checkout step needs a token that can read it.
+# REVIEW_AGENT             a command line for one headless agent session. Make sure of each point with your
+#                          agent:
+#                            - it reads the prompt on stdin and prints the final reply of the agent on stdout
+#                              (the merge also accepts the JSON or stream-JSON output of an agent command line);
+#                            - the session runs in the current directory, which is the checkout;
+#                            - the session has file read, file search, and content search tools and no other
+#                              tool: no shell, no write, no network, no other skills;
+#                            - a session that fails gives an exit status that is not 0.
+#                          `bench/runner.py` in the repository of the skill (function `run_session`) builds
+#                          one command line of this type.
+# MODEL_API_KEY            the model credential: a repository secret. Use the name that your agent reads.
+name: security-unit-review
+on:
+  push:
+    branches: [main]            # set it: the default branch
+  schedule:
+    - cron: "17 3 * * 0"        # each week: every unit again
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read                 # the workflow reads the baseline artifact of its last run
+
+concurrency:
+  group: security-unit-review   # one audit at a time: each audit starts from the baseline of the one before
+  cancel-in-progress: false
+
+env:
+  SKILL_REPO: your-org/security-audit-skill
+  SKILL_REF: 0000000000000000000000000000000000000000   # pin a full commit sha
+  REVIEW_AGENT: your-agent-command                      # set it: see the header
+  UNIT_TIMEOUT: "1200"                                  # seconds for the session of one unit
+  UNIT_JOBS: "4"                                        # sessions at the same time: as many as the rate limit allows
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: repo
+    steps:
+      # The skill is not put into the checkout: the planner reads each file of the checkout that git does not ignore.
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SKILL_REPO }}
+          ref: ${{ env.SKILL_REF }}
+          path: skill
+          persist-credentials: false
+      - name: Get the last baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$GITHUB_WORKFLOW" --branch "$GITHUB_REF_NAME" \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || run_id=""
+          if [ -z "$run_id" ] || ! gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+              --name security-audit-baseline --dir "$RUNNER_TEMP/last"; then
+            echo "No baseline of an earlier audit is available: this audit reads every unit."
+          fi
+      - name: Plan
+        id: plan
+        run: |
+          OUT="$RUNNER_TEMP/audit"
+          mkdir -p "$OUT/results"
+          last="$RUNNER_TEMP/last/baseline.json"
+          plan() { node "$GITHUB_WORKSPACE/skill/skills/security-audit/unit-review/plan-units.cjs" --repo . --out "$OUT/plan" "$@"; }
+          set +e
+          if [ ! -s "$last" ]; then plan
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then plan --baseline "$last" --stale-only
+          else plan --baseline "$last"
+          fi
+          status=$?
+          set -e
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ -s "$last" ]; then echo "baseline=yes" >> "$GITHUB_OUTPUT"; fi
+          if [ "$status" -ne 0 ] && [ "$status" -ne 10 ]; then exit "$status"; fi
+      # One session for each packet. A session that fails or does not end in time leaves no output file: the merge
+      # then lists its unit under `Not reviewed`, and the next audit reads the unit again.
+      - name: Review the units
+        if: steps.plan.outputs.status == '0'
+        env:
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}   # the only secret that the agent gets
+        run: |
+          export OUT="$RUNNER_TEMP/audit"
+          ls "$OUT/plan/packets" | sed 's/\.md$//' | xargs -P "$UNIT_JOBS" -n 1 sh -c '
+            timeout "$UNIT_TIMEOUT" $REVIEW_AGENT < "$OUT/plan/packets/$1.md" > "$OUT/results/$1.txt" || rm -f "$OUT/results/$1.txt"' unit
+      # With a baseline and no stale unit (status 10 of the planner), the merge carries the findings over and
+      # writes the baseline of the new commit. Status 3 of the merge: a unit has no usable output. The run shows a
+      # warning, and the report and the baseline are kept.
+      - name: Merge
+        id: merge
+        if: steps.plan.outputs.status == '0' || steps.plan.outputs.baseline == 'yes'
+        run: |
+          OUT="$RUNNER_TEMP/audit"
+          last="$RUNNER_TEMP/last/baseline.json"
+          merge() {
+            node "$GITHUB_WORKSPACE/skill/skills/security-audit/unit-review/merge-units.cjs" --plan "$OUT/plan/plan.json" \
+              --results "$OUT/results" --out "$OUT/report" --repo . --sarif "$OUT/report/audit.sarif" "$@"
+          }
+          set +e
+          if [ -s "$last" ]; then merge --baseline "$last"; else merge; fi
+          status=$?
+          set -e
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -eq 3 ]; then
+            echo "::warning::At least one unit has no usable output. The report lists it under Not reviewed, and the next audit reads it again."
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.merge.outputs.status == '0' || steps.merge.outputs.status == '3'
+        with:
+          name: security-audit-baseline
+          path: ${{ runner.temp }}/audit/report/baseline.json
+          retention-days: 90      # longer than the time between two audits
+      - uses: actions/upload-artifact@v4
+        if: steps.merge.outputs.status == '0' || steps.merge.outputs.status == '3'
+        with:
+          name: security-audit-report
+          path: |
+            ${{ runner.temp }}/audit/report/report.md
+            ${{ runner.temp }}/audit/report/findings.json
+            ${{ runner.temp }}/audit/report/audit.sarif
+          retention-days: 90

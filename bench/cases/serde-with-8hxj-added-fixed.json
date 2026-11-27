@@ -1,0 +1,58 @@
+{
+ "id": "serde-with-8hxj-added-fixed",
+ "group": "serde-with-8hxj",
+ "repo": "jonasbb/serde_with",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-7gcf-g7xr-8hxj",
+  "cve": null,
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "medium",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "c8a1d820ea25df01692b367058d587343e199389"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "a348da35fe808852a1b7e6fa890b425ad001d3f1",
+  "overlay_from": "c8a1d820ea25df01692b367058d587343e199389",
+  "overlay_paths": [
+   "serde_with/src/content/de.rs",
+   "serde_with/src/content/ser.rs",
+   "serde_with/src/de/impls.rs",
+   "serde_with/src/enum_map.rs",
+   "serde_with/src/key_value_map.rs",
+   "serde_with/src/utils.rs"
+  ],
+  "remove_paths": [
+   "serde_with/src/key_value_map.rs"
+  ]
+ },
+ "head": {
+  "commit": "a348da35fe808852a1b7e6fa890b425ad001d3f1",
+  "overlay_from": "c8a1d820ea25df01692b367058d587343e199389",
+  "overlay_paths": [
+   "serde_with/src/content/de.rs",
+   "serde_with/src/content/ser.rs",
+   "serde_with/src/de/impls.rs",
+   "serde_with/src/enum_map.rs",
+   "serde_with/src/key_value_map.rs",
+   "serde_with/src/utils.rs"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from serde-with-8hxj-regress: serde_with/src/key_value_map.rs added whole",
+ "derived_from": "serde-with-8hxj-regress",
+ "derived": {
+  "files": [
+   "serde_with/src/key_value_map.rs"
+  ],
+  "bytes": 36389,
+  "lines": 1293
+ }
+}

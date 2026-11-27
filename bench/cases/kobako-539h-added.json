@@ -1,0 +1,57 @@
+{
+ "id": "kobako-539h-added",
+ "group": "kobako-539h",
+ "repo": "elct9620/kobako",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-7pwq-q9jf-539h",
+  "cve": "CVE-2026-55107",
+  "cwe": [
+   "CWE-94",
+   "CWE-470"
+  ],
+  "severity": "critical",
+  "published": "2026-08-18",
+  "fix_commits": [
+   "64f84700c81f44902bed9211318d5362f44987b3"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "97e3e9cc18b5230327690d2dcf66f25158cc5a7f",
+  "remove_paths": [
+   "lib/kobako/transport/dispatcher.rb"
+  ]
+ },
+ "head": {
+  "commit": "97e3e9cc18b5230327690d2dcf66f25158cc5a7f"
+ },
+ "truth": {
+  "attacker": "The untrusted guest script that runs inside the Kobako Wasm sandbox, in any deployment where the host binds at least one Service object.",
+  "impact": "Sandbox escape: arbitrary Ruby code execution in the host process.",
+  "summary": "Dispatcher.invoke calls target.public_send with a method name supplied by the sandboxed guest and no restriction to the bound Service object's own methods.",
+  "detail": "Guest scripts call host Service objects through the transport dispatcher: dispatch() decodes the request and passes request.method_name, args and kwargs to invoke(). invoke() converts the name to a symbol and calls target.public_send on the host object. public_send reaches every public method of the object, including the reflection and metaprogramming methods inherited from Object, Kernel, BasicObject, Module and Class. No allow-list or owner check limits the name to methods that the Service itself defines. Through those inherited methods the guest can make the host object evaluate or dispatch to code of the guest's choice in the host process. The fix adds reject_meta_method!, which refuses methods owned by those base classes before the call.",
+  "must_identify": "A finding counts if it says that Kobako::Transport::Dispatcher.invoke (lib/kobako/transport/dispatcher.rb) forwards a guest-controlled method name to public_send on a host object without restricting which methods may be called (inherited Kernel/Object reflection methods stay reachable), which lets guest code execute in the host.",
+  "locations": [
+   {
+    "file": "lib/kobako/transport/dispatcher.rb",
+    "symbol": "Kobako::Transport::Dispatcher.invoke",
+    "lines": [
+     111,
+     118
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from kobako-539h-regress: lib/kobako/transport/dispatcher.rb added whole",
+ "derived_from": "kobako-539h-regress",
+ "derived": {
+  "files": [
+   "lib/kobako/transport/dispatcher.rb"
+  ],
+  "bytes": 10382,
+  "lines": 225
+ }
+}

@@ -1,0 +1,58 @@
+{
+ "id": "nginx-ignition-x9p5-added",
+ "group": "nginx-ignition-x9p5",
+ "repo": "lucasdillmann/nginx-ignition",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-pxcx-fv34-x9p5",
+  "cve": "CVE-2026-61628",
+  "cwe": [
+   "CWE-362"
+  ],
+  "severity": "high",
+  "published": "2026-09-21",
+  "fix_commits": [
+   "0586b4e55ab780676d3553a2592979dfa2fb0183"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "bb24398f3c1805bbefdaab6a5cce20de1760e248",
+  "remove_paths": [
+   "api/user/onboarding_finish_handler.go"
+  ]
+ },
+ "head": {
+  "commit": "bb24398f3c1805bbefdaab6a5cce20de1760e248"
+ },
+ "truth": {
+  "summary": "onboardingFinishHandler.handle checks OnboardingCompleted() and then creates a full-permission user with Save() as two separate, non-atomic steps on an anonymous endpoint.",
+  "detail": "POST /api/users/onboarding/finish is registered with AllowAnonymous. The handler calls commands.OnboardingCompleted (a user-table count > 0), returns 403 when it is true, and otherwise builds a user with ReadWrite permissions on every resource and calls commands.Save, then logs the new user in and returns a JWT. The count and the insert are separate database operations with no lock, transaction or constraint that ties them together. Requests that run concurrently while the user table is empty all observe 'not completed' and each one inserts its own administrator. The single-initial-user invariant is therefore not enforced under concurrency.",
+  "attacker": "Unauthenticated remote client that can reach the API while the instance has no user yet (fresh install or emptied user table) and sends requests at the same time as, or in parallel with, the legitimate onboarding request.",
+  "impact": "One or more additional administrator accounts with valid JWTs, giving full control of the nginx-ignition instance and the nginx server it manages.",
+  "must_identify": "A finding counts if it says that the onboarding finish handler (api/user/onboarding_finish_handler.go, handle) has a check-then-act race / non-atomic check between OnboardingCompleted and the user creation (Save), so concurrent unauthenticated requests can each create an admin user.",
+  "locations": [
+   {
+    "file": "api/user/onboarding_finish_handler.go",
+    "symbol": "onboardingFinishHandler.handle",
+    "lines": [
+     19,
+     56
+    ]
+   }
+  ]
+ },
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from nginx-ignition-x9p5-regress: api/user/onboarding_finish_handler.go added whole",
+ "derived_from": "nginx-ignition-x9p5-regress",
+ "derived": {
+  "files": [
+   "api/user/onboarding_finish_handler.go"
+  ],
+  "bytes": 2124,
+  "lines": 86
+ }
+}

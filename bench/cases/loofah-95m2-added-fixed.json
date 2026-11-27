@@ -1,0 +1,49 @@
+{
+ "id": "loofah-95m2-added-fixed",
+ "group": "loofah-95m2",
+ "repo": "flavorjones/loofah",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-5qhf-9phg-95m2",
+  "cve": null,
+  "cwe": [
+   "CWE-79",
+   "CWE-184"
+  ],
+  "severity": "low",
+  "published": "2026-07-21",
+  "fix_commits": [
+   "f1be9d893b5a8dd79240441a912d8897e74c38c0"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "5e91af861e3cdab47b91dd0b81f3afdfd13a5e19",
+  "overlay_from": "f1be9d893b5a8dd79240441a912d8897e74c38c0",
+  "overlay_paths": [
+   "lib/loofah/html5/scrub.rb"
+  ],
+  "remove_paths": [
+   "lib/loofah/html5/scrub.rb"
+  ]
+ },
+ "head": {
+  "commit": "5e91af861e3cdab47b91dd0b81f3afdfd13a5e19",
+  "overlay_from": "f1be9d893b5a8dd79240441a912d8897e74c38c0",
+  "overlay_paths": [
+   "lib/loofah/html5/scrub.rb"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from loofah-95m2-regress: lib/loofah/html5/scrub.rb added whole",
+ "derived_from": "loofah-95m2-regress",
+ "derived": {
+  "files": [
+   "lib/loofah/html5/scrub.rb"
+  ],
+  "bytes": 12537,
+  "lines": 317
+ }
+}

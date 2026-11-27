@@ -1,0 +1,30 @@
+{
+ "id": "spinnaker-3qcp-benign",
+ "group": "spinnaker-3qcp",
+ "repo": "spinnaker/spinnaker",
+ "language": "java",
+ "kind": "benign",
+ "base": {
+  "commit": "f69d7b534d068ed74d0d3a1fbf17e2c945d36e5e"
+ },
+ "head": {
+  "commit": "2d39bc811828d4d864e78c31b10abb1d7a31d0ce"
+ },
+ "advisory": {
+  "ghsa": "GHSA-p68j-q7hf-3qcp",
+  "cve": "CVE-2026-55175",
+  "cwe": [
+   "CWE-502"
+  ],
+  "severity": "high",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "df32d568e82519d9f3896fc9007baba0077c87fd"
+  ]
+ },
+ "truth": null,
+ "notes": "ECS on-demand cache agent performance fix in clouddriver (#7667). Not in rosco: the rosco module has no ordinary source commits near the fix (only build, formatter and cleanup commits), so the benign case comes from another Java module of the monorepo.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Advisory lists five commits; df32d568 is the one on main, the other four are backports. Monorepo, case touches rosco only."
+}

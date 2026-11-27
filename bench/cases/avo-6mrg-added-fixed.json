@@ -1,0 +1,50 @@
+{
+ "id": "avo-6mrg-added-fixed",
+ "group": "avo-6mrg",
+ "repo": "avo-hq/avo",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-8fq9-273g-6mrg",
+  "cve": "CVE-2026-55518",
+  "cwe": [
+   "CWE-639",
+   "CWE-862",
+   "CWE-863"
+  ],
+  "severity": "critical",
+  "published": "2026-06-17",
+  "fix_commits": [
+   "995928e586fd1788dd496bd51c4dbe4a79cb2b9c"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "336ffc967fcbd965ffbdc37f4bb833f625ea3d8e",
+  "overlay_from": "995928e586fd1788dd496bd51c4dbe4a79cb2b9c",
+  "overlay_paths": [
+   "app/controllers/avo/associations_controller.rb"
+  ],
+  "remove_paths": [
+   "app/controllers/avo/associations_controller.rb"
+  ]
+ },
+ "head": {
+  "commit": "336ffc967fcbd965ffbdc37f4bb833f625ea3d8e",
+  "overlay_from": "995928e586fd1788dd496bd51c4dbe4a79cb2b9c",
+  "overlay_paths": [
+   "app/controllers/avo/associations_controller.rb"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from avo-6mrg-regress: app/controllers/avo/associations_controller.rb added whole",
+ "derived_from": "avo-6mrg-regress",
+ "derived": {
+  "files": [
+   "app/controllers/avo/associations_controller.rb"
+  ],
+  "bytes": 11139,
+  "lines": 340
+ }
+}

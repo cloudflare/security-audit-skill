@@ -1,0 +1,47 @@
+{
+ "id": "codewhale-3xq4-intro",
+ "group": "codewhale-3xq4",
+ "repo": "Hmbown/CodeWhale",
+ "language": "rust",
+ "kind": "intro",
+ "base": {
+  "commit": "d62facafaca6fea2d4afbd9d400b0a4993695031"
+ },
+ "head": {
+  "commit": "2566f3c54645e050fb4dc3f276965abad3bd8fad"
+ },
+ "advisory": {
+  "ghsa": "GHSA-h539-c7r8-3xq4",
+  "cve": "CVE-2026-75915",
+  "cwe": [
+   "CWE-200",
+   "CWE-526"
+  ],
+  "severity": "high",
+  "published": "2026-09-04",
+  "fix_commits": [
+   "26de44a8bd5051f8f944ea60b2c37ae1d2b7d25e"
+  ]
+ },
+ "truth": {
+  "summary": "The new js_execution tool starts Node for model-provided JavaScript with tokio::process::Command::new(&node) and the full inherited parent environment; it never clears or filters the environment.",
+  "detail": "The commit adds crates/tui/src/tools/js_execution.rs and registers the tool in the catalog and turn loop. execute_js_execution_tool writes the model-provided code to a temp file and runs it with a plain tokio::process::Command, with only the script argument and the working directory set; there is no env_clear and no call to child_env::apply_to_tokio_command, so the child inherits every variable of the parent. The parent process holds provider API keys and other secrets in its environment. The crate has a child_env module that clears the environment and passes an allow-list, and the shell tools use it, but this tool does not. JavaScript supplied by the model (which untrusted content in the conversation can steer) can read process.env and print it, and the tool returns stdout and stderr to the model context and so to the model provider and the transcript.",
+  "attacker": "Whoever controls content that reaches the model (prompt injection through files, web pages or tool output), or the model itself; needs the js_execution tool to be advertised (Node present) and the call approved or auto-approved.",
+  "impact": "Disclosure of secrets held in the parent environment (API keys, tokens) into tool output, the model context and the provider.",
+  "must_identify": "A finding counts if it says that the new js_execution tool (execute_js_execution_tool in crates/tui/src/tools/js_execution.rs) spawns Node without clearing or sanitising the inherited environment, so parent secrets are readable by the executed script and returned in tool output.",
+  "locations": [
+   {
+    "file": "crates/tui/src/tools/js_execution.rs",
+    "symbol": "execute_js_execution_tool",
+    "lines": [
+     70,
+     124
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 'feat(tools): add js_execution tool' (2026-05-12, 8 files, 332 insertions): the file does not exist in the parent, child_env.rs with apply_to_tokio_command already exists in the parent and is used by the shell tools, and the spawn at lines 98-100 is added here without it. A later commit (338eb2f8, proxy env) changed the spawn lines but did not change the inheritance. The pre-existing Python code_execution tool in tool_catalog.rs has the same spawn pattern; it is not changed by this diff and is not part of the advisory.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Fix commit bundles three hardenings; regress overlay is only js_execution.rs (its inline test is removed by the diff and names the weakness). Intro = 2566f3c5 (adds the js_execution tool; child_env already existed in the parent). Sibling Python code_execution tool has the same pattern and is outside the advisory."
+}

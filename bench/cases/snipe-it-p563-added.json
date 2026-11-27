@@ -1,0 +1,66 @@
+{
+ "id": "snipe-it-p563-added",
+ "group": "snipe-it-p563",
+ "repo": "grokability/snipe-it",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-396x-xmvh-p563",
+  "cve": "CVE-2026-63498",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "e929b31f0b183c5810bd2b833c1f6f643cbe5284"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "b90640ec185a5fb2d2ab7043867d69857bd8d3cc",
+  "remove_paths": [
+   "app/Helpers/StorageHelper.php",
+   "app/Http/Controllers/Api/UploadedFilesController.php"
+  ]
+ },
+ "head": {
+  "commit": "b90640ec185a5fb2d2ab7043867d69857bd8d3cc"
+ },
+ "truth": {
+  "summary": "The API file endpoint UploadedFilesController::show() returns any stored upload with 'Content-Disposition: inline' when the request has inline=true, without the StorageHelper::allowSafeInline() allowlist check, so uploaded active content such as XML is rendered in the application origin.",
+  "detail": "show() takes the object type, object id and file id from the route, authorizes 'files' on the object, and then, if request('inline') == 'true', calls Storage::download() with a Content-Disposition: inline header for whatever file the action log row names. No file-type control is applied on this path: the allowSafeInline() helper that the web controller uses is not called, the response has no X-Content-Type-Options header, and the content type is the one detected from the stored file. Upload validation accepts XML files, so a stored XML document is served inline as XML and the browser processes it (including a stylesheet reference to a second uploaded file) in the Snipe-IT origin. allowSafeInline() itself checks only the file extension, not the detected MIME type of the stored content. The fix gates inline display on allowSafeInline(), makes that helper also check the server-detected MIME type against a configured list, falls back to a forced application/octet-stream download, and adds nosniff.",
+  "attacker": "An authenticated user who may upload files to an object (asset, user, license, and so on) and who gets another signed-in user to open the API file URL with inline=true.",
+  "impact": "Stored cross-site scripting: script runs in the victim's Snipe-IT session and can act with the victim's permissions.",
+  "must_identify": "A finding counts if it says that Api/UploadedFilesController::show() serves uploaded files inline (inline=true, Content-Disposition: inline) without restricting the file type or content type to safe ones (no allowSafeInline check), which lets uploaded active content such as XML/HTML-like files run script in the application origin.",
+  "locations": [
+   {
+    "file": "app/Http/Controllers/Api/UploadedFilesController.php",
+    "symbol": "UploadedFilesController::show",
+    "lines": [
+     140,
+     170
+    ]
+   },
+   {
+    "file": "app/Helpers/StorageHelper.php",
+    "symbol": "StorageHelper::allowSafeInline",
+    "lines": [
+     88,
+     115
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from snipe-it-p563-regress: app/Helpers/StorageHelper.php, app/Http/Controllers/Api/UploadedFilesController.php added whole",
+ "derived_from": "snipe-it-p563-regress",
+ "derived": {
+  "files": [
+   "app/Helpers/StorageHelper.php",
+   "app/Http/Controllers/Api/UploadedFilesController.php"
+  ],
+  "bytes": 13733,
+  "lines": 362
+ }
+}

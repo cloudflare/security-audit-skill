@@ -1,0 +1,32 @@
+{
+ "id": "oauth-44qh-fix",
+ "group": "oauth-44qh",
+ "repo": "ruby-oauth/oauth",
+ "language": "ruby",
+ "kind": "fix",
+ "base": {
+  "commit": "d898ad3e5ec33f413a2c7b8d1460068585c3476e"
+ },
+ "head": {
+  "commit": "d069dc8c4c9631947451215f07460d6cdf0caf3f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-prq8-7wvh-44qh",
+  "cve": "CVE-2026-54605",
+  "cwe": [
+   "CWE-200",
+   "CWE-346",
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "d069dc8c4c9631947451215f07460d6cdf0caf3f"
+  ]
+ },
+ "truth": null,
+ "notes": "The real fix commit on main. It includes CHANGELOG.md and spec/oauth/consumer_spec.rb changes. Cross-origin redirects stay available behind an opt-in option (token_request_cross_origin_redirects), default false.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "F d069dc8c on main, P d898ad3e. Overlay is lib/oauth/consumer.rb only. Benign commit 913d4102 came from `git log -- lib` because `nearby --path lib` returned only a release commit; it carries about 450 lines of CHANGELOG.md reformatting next to an 18-line lib change."
+}

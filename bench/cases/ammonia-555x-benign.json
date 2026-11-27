@@ -1,0 +1,32 @@
+{
+ "id": "ammonia-555x-benign",
+ "group": "ammonia-555x",
+ "repo": "rust-ammonia/ammonia",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "53ccaeb46757921d781962a79a33c2c31b32a093"
+ },
+ "head": {
+  "commit": "30c1ee911bae94f3f598c03d43fe0db4d2c94616"
+ },
+ "advisory": {
+  "ghsa": "GHSA-m6mh-2hw2-555x",
+  "cve": "CVE-2026-102342",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "9e3335e2dd8ab07346ff7997f20662a3da4023f6",
+   "9394bd81179e756cb911314deabd943f1a9c8989",
+   "d2ae1547f478bd84d158bc5e57f5d31437dc4d8d"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary commit before the fix: 'Fix tendril and rcdom' (uses html5ever's tendril re-export and implements TreeSink::clone_subtree in src/rcdom.rs). Candidate a15de22 (selectedcontent handling, mXSS-related) was rejected as security-adjacent.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Master-line fix 9e3335e used; 9394bd8 and d2ae154 are backports. Tests are inline in src/lib.rs, so the regress diff also removes about 500 lines of tests that name the weakness (animate/set with a script URL); a reviewer can read the answer from the removed tests. Benign commit 30c1ee9 picked by hand from git log."
+}
