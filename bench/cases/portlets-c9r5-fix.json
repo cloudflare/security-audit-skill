@@ -1,0 +1,32 @@
+{
+ "id": "portlets-c9r5-fix",
+ "group": "portlets-c9r5",
+ "repo": "plone/plone.app.portlets",
+ "language": "python",
+ "kind": "fix",
+ "base": {
+  "commit": "120a217493e237002996091513e3ed2cf3dfa612"
+ },
+ "head": {
+  "commit": "1d9cacacfad9ed08b890dadc6e75741e295dc151"
+ },
+ "advisory": {
+  "ghsa": "GHSA-rr49-f9g6-c9r5",
+  "cve": "CVE-2026-57149",
+  "cwe": [
+   "CWE-95"
+  ],
+  "severity": "critical",
+  "published": "2026-09-23",
+  "fix_commits": [
+   "1d9cacacfad9ed08b890dadc6e75741e295dc151",
+   "8a0641dc4054a2b13834bba00c67cd9a2fd189e1",
+   "fb979f01b57dd2fc06c90ee6577eb5eb285da8f1"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix on master: adds the _valid_name constraint to both schema fields and re-validates in path_expression(); also adds two tests.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Fix 1d9cacac on master (8a0641dc, fb979f01 = backports). The evaluation sink is classic.pt (python:path(path_expression)), which the diff does not touch; truth locations are in classic.py. `nearby` returned no rows for this repository, so the benign commit 00cd0f06 was picked from git log and its diff read by hand."
+}

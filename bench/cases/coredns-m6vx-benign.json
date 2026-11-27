@@ -1,0 +1,30 @@
+{
+ "id": "coredns-m6vx-benign",
+ "group": "coredns-m6vx",
+ "repo": "coredns/coredns",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "0bcb17df06074663f3e9b761709655f31a7b363d"
+ },
+ "head": {
+  "commit": "6b93363b948967f72d916ad862a00585206c642c"
+ },
+ "advisory": {
+  "ghsa": "GHSA-9gm5-9rfh-m6vx",
+  "cve": "CVE-2026-86003",
+  "cwe": [
+   "CWE-441"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "530b0a5ff2ad68cc0421f10dd93568945cc671c9"
+  ]
+ },
+ "truth": null,
+ "notes": "feat(core): expose TLS ConnectionState (SNI) for DoQ (#8129). Adds a conn reference to DoQWriter and a ConnectionState accessor forwarded through request.ScrubWriter; touches serveQUICStream but not the unpack path. Note the base tree of this commit still has the (then unfixed) plain Unpack in untouched lines; the diff itself does not add or change it.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "F 530b0a5f on master, P d5e54040. The fix commit message describes a QDCOUNT memory-exhaustion problem and the advisory describes forwarding of non-QUERY opcodes; both come from the same missing dns.DefaultMsgAcceptFunc check, which the truth names. Overlay covers 4 source files (plugin/pkg/dnsutil/message.go is new in F)."
+}

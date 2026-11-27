@@ -1,0 +1,59 @@
+{
+ "id": "serialize-javascript-v5hg-regress",
+ "group": "serialize-javascript-v5hg",
+ "repo": "yahoo/serialize-javascript",
+ "language": "javascript",
+ "kind": "regress",
+ "base": {
+  "commit": "8c8caa7066a52106fa719c6abb5dc69858c9f799",
+  "overlay_from": "2bdbaaff9cb8a4639135eb24cfcd383d3fefb534",
+  "overlay_paths": [
+   "index.js"
+  ]
+ },
+ "head": {
+  "commit": "8c8caa7066a52106fa719c6abb5dc69858c9f799"
+ },
+ "advisory": {
+  "ghsa": "GHSA-gfhx-hw2g-v5hg",
+  "cve": "CVE-2026-97711",
+  "cwe": [
+   "CWE-79",
+   "CWE-80"
+  ],
+  "severity": "low",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "2bdbaaff9cb8a4639135eb24cfcd383d3fefb534"
+  ]
+ },
+ "truth": {
+  "summary": "escapeFunctionBody neutralizes only the leading `<` of a SCRIPT_CLOSE_REGEXP match that starts in plain code, while the `[^>]*` wildcard in that regex lets one match run from a `</script` prefix across a later `<` up to the next `>`, so a complete script end tag inside the matched span is copied to the output unescaped.",
+  "detail": "serialize() emits function values as their source text (fn.toString()) after escapeFunctionBody. SCRIPT_CLOSE_REGEXP is `/<\\/script[^>]*>|<\\/script(?=[\\t\\n\\f\\r \\/>])/gi`; its first alternative consumes every character other than `>` after `</script`, including a second `<`. For a match whose start offset is outside the string/comment spans, the replace callback returns `'< ' + scriptCloseMatch.slice(1)`: the first `<` is separated and the rest of the match is returned verbatim. String.replace does not rescan text that a match consumed, so when a `</script` sequence in code position is followed later (for example inside a string literal or comment, which the start-offset test does not look at) by a real `</script>` before any other `>`, the second tag is part of the same match and reaches the output unchanged. The missing control is a bound on the match (stop at the next `<`) or escaping of every `</script` inside the matched span.",
+  "attacker": "A party who controls part of the source text of a function that the application passes to serialize() and whose output the application embeds in an inline <script> element; no other privilege is needed.",
+  "impact": "The HTML parser closes the script element at the surviving end tag and parses the text after it as markup, which gives script execution in the page that embeds the serialized output (cross-site scripting).",
+  "must_identify": "A finding counts if it says that escapeFunctionBody / SCRIPT_CLOSE_REGEXP in index.js leaves a `</script>` end tag unescaped in serialized function source because the plain-code branch escapes only the first `<` of a match while the `[^>]*` pattern can span a second `</script` (or, equivalently, that the regex match is too greedy and hides a nested end tag from the escaping).",
+  "locations": [
+   {
+    "file": "index.js",
+    "symbol": "escapeFunctionBody",
+    "lines": [
+     79,
+     95
+    ]
+   },
+   {
+    "file": "index.js",
+    "symbol": "SCRIPT_CLOSE_REGEXP",
+    "lines": [
+     27,
+     27
+    ]
+   }
+  ]
+ },
+ "notes": "Fix reverted on the main line. F is a single-parent squash ('Merge commit from fork'). In addition to the regex change `[^>]*` -> `[^<>]*` (this advisory), F adds a `typeof serializedFn !== 'string'` check in serializeFunc and removes the `g` flag from IS_NATIVE_CODE_REGEXP; the base tree has those two hardening changes too, and they are not part of the truth. F's test file is left out of both trees.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = ffda9f11 (2026-08-29, 'fix: fix XSS bypass via split `</script` payload across function bodies', 2 files, 119+/12-): rewrote escapeFunctionBody so that a match in plain code has only its first `<` separated, with the `[^>]*` wildcard kept; I^ (7.1.0) unicode-escaped the whole match. I is itself a security fix for another bypass. Fix F = 2bdbaaff (2026-09-23, single-parent squash) bounds the regex with `[^<>]*` and also carries two separate hardening changes in serializeFunc. P (7.1.1 release) differs from I only in package files. Benign = e7709f22 (2025-10-04, UID generation without randombytes); clone deepened to 2022-01-01 for its parent."
+}

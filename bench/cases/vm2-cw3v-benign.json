@@ -1,0 +1,33 @@
+{
+ "id": "vm2-cw3v-benign",
+ "group": "vm2-cw3v",
+ "repo": "patriksimek/vm2",
+ "language": "javascript",
+ "kind": "benign",
+ "base": {
+  "commit": "a5b31cd9c01b37139aa9c71df1c691a6d1b440f9"
+ },
+ "head": {
+  "commit": "54b54b74a382577f0bcd0538c5bf99acdcd7f53b"
+ },
+ "advisory": {
+  "ghsa": "GHSA-27g9-p43v-cw3v",
+  "cve": "CVE-2026-92944",
+  "cwe": [
+   "CWE-693",
+   "CWE-913"
+  ],
+  "severity": "critical",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "c7df2e21d2c74038a1f1750f40f9fe603ec69c6a"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary fix in lib/compiler.js (clearer diagnosis of an unusable TypeScript install) with README and test changes; not sandbox-boundary code.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Ground truth is engine-dependent: the unwrapped Promise.prototype.finally and the assignment-installed then/catch are exploitable only where the native finally skips the override. A reviewer can flag the missing finally wrapper from the diff, but the regress diff reads as removal of a hardening layer; graders should accept either the missing-finally or the assignment-vs-defineProperty statement (must_identify covers both)."
+}

@@ -1,0 +1,55 @@
+{
+ "id": "mariadb-connector-j-9f38-added-fixed",
+ "group": "mariadb-connector-j-9f38",
+ "repo": "mariadb-corporation/mariadb-connector-j",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-g9jj-cgmh-9f38",
+  "cve": "CVE-2026-55856",
+  "cwe": [
+   "CWE-522"
+  ],
+  "severity": "medium",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "d90b9872322c76b05a48219be66bff1d33102f8a",
+   "149ec6a626376214966c01f42d48be1b80d06056"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "f4a727c764d1cf48fd0c3d5e301dfa92503e0a58",
+  "overlay_from": "d90b9872322c76b05a48219be66bff1d33102f8a",
+  "overlay_paths": [
+   "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+   "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java"
+  ],
+  "remove_paths": [
+   "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+   "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java"
+  ]
+ },
+ "head": {
+  "commit": "f4a727c764d1cf48fd0c3d5e301dfa92503e0a58",
+  "overlay_from": "d90b9872322c76b05a48219be66bff1d33102f8a",
+  "overlay_paths": [
+   "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+   "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from mariadb-connector-j-9f38-regress: src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java, src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java added whole",
+ "derived_from": "mariadb-connector-j-9f38-regress",
+ "derived": {
+  "files": [
+   "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+   "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java"
+  ],
+  "bytes": 62976,
+  "lines": 1793
+ }
+}

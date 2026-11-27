@@ -1,0 +1,30 @@
+{
+ "id": "xwiki-rendering-v4pg-fix",
+ "group": "xwiki-rendering-v4pg",
+ "repo": "xwiki/xwiki-rendering",
+ "language": "java",
+ "kind": "fix",
+ "base": {
+  "commit": "ecdbd872897eabff8a8a41a428c02fd1bab76035"
+ },
+ "head": {
+  "commit": "92bc8095ed3acce15ab200c8525e1623b4898be5"
+ },
+ "advisory": {
+  "ghsa": "GHSA-26vp-8gxg-v4pg",
+  "cve": "CVE-2025-53837",
+  "cwe": [
+   "CWE-95"
+  ],
+  "severity": "critical",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "92bc8095ed3acce15ab200c8525e1623b4898be5"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix escapes {{/html}} and any trailing prefix of it in printRaw. Includes tests and the test-only pom.xml change.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay = XHTMLWikiPrinter.java only; pom.xml change (test dependency + jacoco threshold) left out of the overlay."
+}

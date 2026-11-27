@@ -1,0 +1,30 @@
+{
+ "id": "moquette-fmwx-benign",
+ "group": "moquette-fmwx",
+ "repo": "moquette-io/moquette",
+ "language": "java",
+ "kind": "benign",
+ "base": {
+  "commit": "26498631e92d50440b4e3ed42fa546253cc4090c"
+ },
+ "head": {
+  "commit": "7a22a034e2e0c94094e353e80805b675a5940599"
+ },
+ "advisory": {
+  "ghsa": "GHSA-9jjc-fw8x-fmwx",
+  "cve": "CVE-2026-85058",
+  "cwe": [
+   "CWE-862"
+  ],
+  "severity": "high",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "e23df019f6a11e22c7d2047d4f86d07095466c97"
+  ]
+ },
+ "truth": null,
+ "notes": "Interceptor API change (unsubscribe notification carries the Subscription); touches PostOffice.java and the interception package.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Main-line commit e23df019 used; f5a323fe is the 0.18 backport. The regress diff is a 4-line removal of the canWrite check in PostOffice.publishWill."
+}

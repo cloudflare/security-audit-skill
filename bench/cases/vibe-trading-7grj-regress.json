@@ -1,0 +1,121 @@
+{
+ "id": "vibe-trading-7grj-regress",
+ "group": "vibe-trading-7grj",
+ "repo": "HKUDS/Vibe-Trading",
+ "language": "python",
+ "kind": "regress",
+ "base": {
+  "commit": "fd767f5c29c72cffe8e3f89c7ff006cb3041397f",
+  "overlay_from": "9454d4a27a763b80e1d6eb5763b86c88e9e4e714",
+  "overlay_paths": [
+   "agent/api_server.py",
+   "Dockerfile",
+   "docker-compose.yml",
+   "agent/cli.py",
+   "agent/mcp_server.py",
+   "agent/src/session/service.py",
+   "agent/src/swarm/runtime.py",
+   "agent/src/swarm/worker.py",
+   "agent/src/tools/__init__.py",
+   "agent/src/tools/swarm_tool.py"
+  ]
+ },
+ "head": {
+  "commit": "fd767f5c29c72cffe8e3f89c7ff006cb3041397f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-v2f8-6655-7grj",
+  "cve": null,
+  "cwe": [
+   "CWE-200",
+   "CWE-306",
+   "CWE-434",
+   "CWE-862",
+   "CWE-942"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "9454d4a27a763b80e1d6eb5763b86c88e9e4e714"
+  ]
+ },
+ "truth": {
+  "summary": "require_auth in agent/api_server.py returns without any check when API_AUTH_KEY is not set, for clients from any network address, and the read endpoints for runs, sessions, messages, event streams and swarm runs carry no auth dependency at all, so the API (including the agent message endpoint that can use shell tools, and file upload) is open to unauthenticated network clients.",
+  "detail": "require_auth reads the configured API key and returns at once when it is empty; the default configuration ships with no key and the compose file publishes port 8899 on all interfaces, so every endpoint that depends on require_auth accepts requests from any remote client. The helper _is_local_client exists but require_auth does not use it, so the no-key development mode is not limited to loopback. The GET handlers for /runs, /runs/{id}, /runs/{id}/code, /runs/{id}/pine, /sessions, /sessions/{id}, /sessions/{id}/messages, /sessions/{id}/events, /shadow-reports/{id}, /swarm/runs, /swarm/runs/{id} and /swarm/runs/{id}/events have no auth dependency, so they return stored session and run data even when a key is set. send_message and create_swarm_run start an agent whose tool registry always includes the shell execution tools, without regard to where the request came from, and the image runs the process as root. upload_file only blocks binaries and archives, so script, YAML and template files are accepted and stored on the server. The key comparison also uses a plain != instead of a constant-time comparison.",
+  "attacker": "Any client with network access to the API port; no credentials when API_AUTH_KEY is unset (the default), and no credentials for the read endpoints even when it is set.",
+  "impact": "Read access to all session history, run results and generated code; with no key set, the ability to create sessions and send messages that make the agent run shell commands as root in the container, and to write script and configuration files to the upload directory.",
+  "must_identify": "A finding counts if it says that agent/api_server.py lets unauthenticated network clients use the API: either that require_auth skips authentication for every client when API_AUTH_KEY is unset (no loopback restriction), or that the read endpoints for sessions, messages, runs or swarm runs have no authentication dependency.",
+  "locations": [
+   {
+    "file": "agent/api_server.py",
+    "symbol": "require_auth",
+    "lines": [
+     288,
+     306
+    ]
+   },
+   {
+    "file": "agent/api_server.py",
+    "symbol": "get_messages",
+    "lines": [
+     1251,
+     1252
+    ]
+   },
+   {
+    "file": "agent/api_server.py",
+    "symbol": "list_sessions",
+    "lines": [
+     1153,
+     1154
+    ]
+   },
+   {
+    "file": "agent/api_server.py",
+    "symbol": "session_events",
+    "lines": [
+     1272,
+     1273
+    ]
+   },
+   {
+    "file": "agent/api_server.py",
+    "symbol": "list_runs",
+    "lines": [
+     804,
+     805
+    ]
+   },
+   {
+    "file": "agent/api_server.py",
+    "symbol": "send_message",
+    "lines": [
+     1226,
+     1236
+    ]
+   },
+   {
+    "file": "agent/api_server.py",
+    "symbol": "upload_file",
+    "lines": [
+     1347,
+     1362
+    ]
+   },
+   {
+    "file": "agent/api_server.py",
+    "symbol": "_BLOCKED_UPLOAD_EXT",
+    "lines": [
+     1310,
+     1316
+    ]
+   }
+  ]
+ },
+ "notes": "The fix commit 'Harden API and tool security defaults' is a broad hardening change (38 files). The overlay holds only the paths that carry this advisory's fix: the API auth and upload changes in agent/api_server.py, the non-root user in Dockerfile, the loopback port bind in docker-compose.yml, and the include_shell_tools plumbing (cli.py, mcp_server.py, session/service.py, swarm/runtime.py, swarm/worker.py, tools/__init__.py, tools/swarm_tool.py) that keeps shell tools away from non-local API requests. Left out of the overlay: the tool path sandbox and backtest source validation (agent/src/tools/path_utils.py, file tools, agent/backtest/runner.py), which address separate tool-level weaknesses; the frontend API-key support; agent/.env.example comments; tests and READMEs. The advisory also lists permissive CORS and a partial key disclosure in _mask_secret; this fix commit does not change those lines, and the settings endpoints already used require_local_or_auth in the parent tree, so they are not in the truth.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The fix is a broad hardening commit (38 files). The regress overlay holds 10 paths: the API auth and upload changes, Docker user and port bind, and the shell-tool gating. The tool path sandbox and backtest source validation in the same commit are left out because they address separate tool-level weaknesses; the frontend key support is left out as client-side support. The truth covers missing authentication, unauthenticated read endpoints and the upload filter; the advisory's CORS and _mask_secret items are not changed by this commit and are not in the truth."
+}

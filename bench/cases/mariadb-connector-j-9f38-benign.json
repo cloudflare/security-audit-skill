@@ -1,0 +1,33 @@
+{
+ "id": "mariadb-connector-j-9f38-benign",
+ "group": "mariadb-connector-j-9f38",
+ "repo": "mariadb-corporation/mariadb-connector-j",
+ "language": "java",
+ "kind": "benign",
+ "base": {
+  "commit": "1189b9306112bdcb12a1e13338c559e96a2d2ef7"
+ },
+ "head": {
+  "commit": "fa3cfa2d2508932ddea143e92e4aa7af91d6f131"
+ },
+ "advisory": {
+  "ghsa": "GHSA-g9jj-cgmh-9f38",
+  "cve": "CVE-2026-55856",
+  "cwe": [
+   "CWE-522"
+  ],
+  "severity": "medium",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "d90b9872322c76b05a48219be66bff1d33102f8a",
+   "149ec6a626376214966c01f42d48be1b80d06056"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary bug-fix commit '[CONJ-1303] Statement.cancel() fails to kill running query during result streaming' (2026-01-23) in Statement.java and client/result/Result.java with tests. It does not touch the TLS or authentication code. The pre-existing initial-handshake weakness is in the tree but outside this diff. The commit was picked from `git log --no-merges -- src/main/java` on the develop line because the default branch of the clone is `main`.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro 46ee91d869cb26651ed689bc914beaec0e9c898c (2024-03-12, '[CONJ-1105] avoid ssl client configuration when possible', 10 files, 564 insertions, 236 deletions): adds the trust manager that accepts an untrusted certificate and defers the identity check to the OK packet, after the handshake response is sent. In the parent faf44089 the default JVM trust managers ended the TLS handshake on an untrusted certificate. Confidence is medium because the advisory range also lists '>= 3.0.0' and the 2.7 line; the mechanism the advisory describes for 3.x (ephemeral trust manager plus fingerprint check) starts with this commit, and the clear-password branch of HandshakeResponse.encode() that it makes reachable is older and outside its diff. In the intro tree the auth-switch path is also unguarded; the truth text describes that tree."
+}

@@ -1,0 +1,110 @@
+# Unit review mode in GitLab CI: the audit of the default branch. It writes the report and the baseline. Copy into
+# .gitlab-ci.yml and set each value that has the mark "set it". With the jobs of
+# diff-review/examples/gitlab-ci.yml in the same file, keep one copy of the top-level `variables:` and of
+# `.get-skill`.
+#
+# On each push to the default branch, the job reads only the units whose files changed after the last baseline. On
+# a schedule, it reads every unit and keeps the ids of the findings. The first run has no baseline and reads every
+# unit. UNIT-REVIEW.md gives the steps, and the optional second check, which is not in this example.
+#
+# SKILL_REPO_URL  the repository of the skill, and SKILL_REF, a full commit id of it. The job gets that commit
+# SKILL_REF       into a directory outside the checkout. An image layer or a CI component with the skill does the
+#                 same work: set SKILL_DIR in `variables:` then, and remove the `*get-skill` line.
+# REVIEW_AGENT    a command line for one headless agent session. Make sure of each point with your agent:
+#                   - it reads the prompt on stdin and prints the final reply of the agent on stdout (the merge
+#                     also accepts the JSON or stream-JSON output of an agent command line);
+#                   - the session runs in the current directory, which is the checkout;
+#                   - the session has file read, file search, and content search tools and no other tool: no
+#                     shell, no write, no network, no other skills;
+#                   - a session that fails gives an exit status that is not 0.
+#                 `bench/runner.py` in the repository of the skill (function `run_session`) builds one command
+#                 line of this type.
+# MODEL_API_KEY   the model credential: a masked CI/CD variable with the name that your agent reads. It is the
+#                 only secret that the job gets.
+#
+# The image of the job has git, curl, Node.js (the tests of the skill run on version 20), `timeout`, `xargs`, and
+# the agent command.
+# The report and the baseline list defects that are not corrected yet: `artifacts:access` lets only the members
+# with the Developer role or above read them. Use this job in a project where those members are allowed to read
+# an open security report.
+
+variables:
+  SKILL_REPO_URL: https://gitlab.example.com/your-group/security-audit-skill.git   # set it
+  SKILL_REF: "0000000000000000000000000000000000000000"                          # set it: a full commit id
+  REVIEW_AGENT: your-agent-command                                                 # set it: see the header
+
+.get-skill: &get-skill
+  - |
+    SKILL_HOME="$(mktemp -d)"
+    git -C "$SKILL_HOME" init --quiet
+    git -C "$SKILL_HOME" fetch --quiet --depth 1 "$SKILL_REPO_URL" "$SKILL_REF"
+    git -C "$SKILL_HOME" checkout --quiet FETCH_HEAD
+    if [ "$(git -C "$SKILL_HOME" rev-parse HEAD)" != "$SKILL_REF" ]; then echo "SKILL_REF is not a full commit id."; exit 1; fi
+    SKILL_DIR="$SKILL_HOME/skills/security-audit"
+
+security-unit-review:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  resource_group: security-unit-review   # one audit at a time: each audit starts from the baseline of the one before
+  timeout: 3 hours
+  allow_failure:
+    exit_codes: 3             # a unit has no usable output: the job shows a warning, and the report and the baseline are kept
+  variables:
+    UNIT_TIMEOUT: "1200"      # seconds for the session of one unit
+    UNIT_JOBS: "4"            # sessions at the same time: as many as the rate limit of the model allows
+  script:
+    - *get-skill
+    # The work is done outside the checkout: the planner reads each file of the checkout that git does not ignore.
+    # The last baseline is the artifact of this job in the latest successful pipeline of the default branch. When
+    # that pipeline did not run this job, no baseline is found and the audit reads every unit. If your GitLab does
+    # not accept the job token for this request, use a masked token with the `read_api` scope.
+    - |
+      OUT="$(mktemp -d)"
+      mkdir -p "$OUT/results"
+      last="$OUT/last-baseline.json"
+      if ! curl --fail --silent --show-error --location --header "JOB-TOKEN: $CI_JOB_TOKEN" --output "$last" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$CI_DEFAULT_BRANCH/raw/security-audit-report/baseline.json?job=$CI_JOB_NAME"; then
+        echo "No baseline of an earlier audit is available: this audit reads every unit."
+        rm -f "$last"
+      fi
+      plan() { node "$SKILL_DIR/unit-review/plan-units.cjs" --repo . --out "$OUT/plan" "$@"; }
+      set +e
+      if [ ! -s "$last" ]; then plan
+      elif [ "$CI_PIPELINE_SOURCE" = "schedule" ]; then plan --baseline "$last"
+      else plan --baseline "$last" --stale-only
+      fi
+      planned=$?
+      set -e
+      if [ "$planned" -ne 0 ] && [ "$planned" -ne 10 ]; then exit "$planned"; fi
+      if [ "$planned" -eq 10 ] && [ ! -s "$last" ]; then echo "No file to review."; exit 0; fi
+    # One session for each packet. A session that fails or does not end in time leaves no output file: the merge
+    # then lists its unit under `Not reviewed`, and the next audit reads the unit again.
+    - |
+      if [ "$planned" -eq 0 ]; then
+        export OUT UNIT_TIMEOUT REVIEW_AGENT
+        ls "$OUT/plan/packets" | sed 's/\.md$//' | xargs -P "$UNIT_JOBS" -n 1 sh -c '
+          timeout "$UNIT_TIMEOUT" $REVIEW_AGENT < "$OUT/plan/packets/$1.md" > "$OUT/results/$1.txt" || rm -f "$OUT/results/$1.txt"' unit
+      fi
+    # With a baseline and no stale unit (status 10 of the planner), the merge carries the findings over and writes
+    # the baseline of the new commit.
+    - |
+      merge() {
+        node "$SKILL_DIR/unit-review/merge-units.cjs" --plan "$OUT/plan/plan.json" --results "$OUT/results" \
+          --out "$OUT/report" --repo . --sarif "$OUT/report/audit.sarif" "$@"
+      }
+      set +e
+      if [ -s "$last" ]; then merge --baseline "$last"; else merge; fi
+      merged=$?
+      set -e
+      if [ "$merged" -eq 0 ] || [ "$merged" -eq 3 ]; then
+        mkdir -p security-audit-report
+        cp "$OUT/report/findings.json" "$OUT/report/report.md" "$OUT/report/baseline.json" "$OUT/report/audit.sarif" security-audit-report/
+      fi
+      exit "$merged"
+  artifacts:
+    when: always
+    access: developer
+    expire_in: 90 days        # longer than the time between two audits
+    paths: [security-audit-report/]

@@ -1,0 +1,57 @@
+{
+ "id": "fofoauth-3h5m-added",
+ "group": "fofoauth-3h5m",
+ "repo": "FriendsOfFlarum/oauth",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-g7vj-c29h-3h5m",
+  "cve": "CVE-2026-92161",
+  "cwe": [
+   "CWE-345"
+  ],
+  "severity": "critical",
+  "published": "2026-09-25",
+  "fix_commits": [
+   "bb4bf376832e6bb68c579715d2a4b5a92c4a2567",
+   "baca3466b3b7be51c70a7e0ba966901aefeb344a"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "a40e562eeb32bda8484362db5b0883a400e55208",
+  "remove_paths": [
+   "src/Providers/Discord.php"
+  ]
+ },
+ "head": {
+  "commit": "a40e562eeb32bda8484362db5b0883a400e55208"
+ },
+ "truth": {
+  "summary": "Discord::suggestions() passes the e-mail address returned by the OAuth provider to Registration::provideTrustedEmail() without checking the provider's `verified` flag.",
+  "detail": "The Discord resource owner payload carries a `verified` boolean, and Discord can return an e-mail address that the account holder never confirmed. Discord::suggestions() only runs verifyEmail() (a non-empty check) and then calls provideTrustedEmail($email) unconditionally. Flarum core treats a trusted e-mail as proof of ownership: when it matches an existing user, the external identity is linked to that user and the caller is logged in. The missing control is a check of the provider's verification flag before the address is marked trusted; unverified addresses should only be suggested. The same diff makes the GitLab, Google and LinkedIn providers trust the address unconditionally as well (confirmed_at / isEmailTrustworthy() / email_verified checks removed).",
+  "attacker": "Unauthenticated remote user who controls a Discord account whose (unverified) e-mail address equals the address of an existing forum user; Discord sign-in must be enabled on the forum.",
+  "impact": "Account takeover of any forum user with a known e-mail address, including administrators.",
+  "must_identify": "A finding counts if it says that src/Providers/Discord.php suggestions() (or the OAuth providers changed in this diff, Discord included) marks the provider-supplied e-mail as trusted via provideTrustedEmail() without checking that the provider reports it as verified, so an unverified address can be matched to an existing account.",
+  "locations": [
+   {
+    "file": "src/Providers/Discord.php",
+    "symbol": "Discord::suggestions",
+    "lines": [
+     58,
+     73
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from fofoauth-3h5m-regress: src/Providers/Discord.php added whole",
+ "derived_from": "fofoauth-3h5m-regress",
+ "derived": {
+  "files": [
+   "src/Providers/Discord.php"
+  ],
+  "bytes": 2172,
+  "lines": 85
+ }
+}

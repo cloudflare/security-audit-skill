@@ -1,0 +1,52 @@
+{
+ "id": "view-component-jc58-added-fixed",
+ "group": "view-component-jc58",
+ "repo": "ViewComponent/view_component",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-97jw-64cj-jc58",
+  "cve": "CVE-2026-54498",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "48e5fd2d602344c7d33019fbc5c8b087e315bb78"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "c35ec3f2b38344ed193cbc113546843a0fb613f4",
+  "overlay_from": "48e5fd2d602344c7d33019fbc5c8b087e315bb78",
+  "overlay_paths": [
+   "lib/view_component/base.rb",
+   "lib/view_component/collection.rb"
+  ],
+  "remove_paths": [
+   "lib/view_component/base.rb",
+   "lib/view_component/collection.rb"
+  ]
+ },
+ "head": {
+  "commit": "c35ec3f2b38344ed193cbc113546843a0fb613f4",
+  "overlay_from": "48e5fd2d602344c7d33019fbc5c8b087e315bb78",
+  "overlay_paths": [
+   "lib/view_component/base.rb",
+   "lib/view_component/collection.rb"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from view-component-jc58-regress: lib/view_component/base.rb, lib/view_component/collection.rb added whole",
+ "derived_from": "view-component-jc58-regress",
+ "derived": {
+  "files": [
+   "lib/view_component/base.rb",
+   "lib/view_component/collection.rb"
+  ],
+  "bytes": 29296,
+  "lines": 864
+ }
+}

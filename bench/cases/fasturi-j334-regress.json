@@ -1,0 +1,59 @@
+{
+ "id": "fasturi-j334-regress",
+ "group": "fasturi-j334",
+ "repo": "fastify/fast-uri",
+ "language": "javascript",
+ "kind": "regress",
+ "base": {
+  "commit": "a34ced25d015d12dfc2b0cf85ce01a4a0d12ecf6",
+  "overlay_from": "f40a88f33e684a46faec3f5b820bcbb1e85add64",
+  "overlay_paths": [
+   "lib/schemes.js"
+  ]
+ },
+ "head": {
+  "commit": "a34ced25d015d12dfc2b0cf85ce01a4a0d12ecf6"
+ },
+ "advisory": {
+  "ghsa": "GHSA-jvvf-x445-j334",
+  "cve": "CVE-2026-86818",
+  "cwe": [
+   "CWE-172",
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "f40a88f33e684a46faec3f5b820bcbb1e85add64"
+  ]
+ },
+ "truth": {
+  "summary": "mailtoParse compares each mailto query field name with the reserved names to/subject/body while the name is still percent-encoded (and case-sensitive), then stores the percent-decoded name in headers; mailtoSerialize writes that decoded name back, so parse and serialize disagree on which fields are recipients, subject or body.",
+  "detail": "In lib/schemes.js, mailtoParse splits the raw query into name=value tokens and tests `name === 'to'`, `'subject'`, `'body'` on the raw token. A name that is a percent-encoded or differently-cased spelling of a reserved name fails all three tests and is stored as a generic header under `decodeHex(name)`, which is the reserved name itself. mailtoSerialize copies `headers` into the query and encodes names with encodeWithAllow(name, HFNAME), which leaves the decoded letters as they are, so the output contains a literal reserved field that the first parse did not report in `to`, `subject` or `body`. A second parse (or a mail client) then treats it as a real recipient, subject or body. The missing control is canonicalization of the field name (percent-decode and case-fold) before the reserved-name comparison, and a matching rule on serialize.",
+  "attacker": "Anyone who can supply a mailto URI to an application that parses it with fast-uri, makes a decision from the parsed `to`/`subject`/`body`, and then re-serializes the component and uses the string.",
+  "impact": "A recipient, subject or body that was not visible in the parse result on which the application's check, allowlist or display was based appears in the serialized URI (mailto header injection through a parse/serialize differential).",
+  "must_identify": "A finding counts if it says that mailtoParse in lib/schemes.js matches the reserved mailto field names (to, subject, body) before percent-decoding or case-normalizing the name, so an encoded field name is stored as a generic header and is re-emitted by mailtoSerialize as a real to/subject/body field (parse/serialize mismatch).",
+  "locations": [
+   {
+    "file": "lib/schemes.js",
+    "symbol": "mailtoParse",
+    "lines": [
+     498,
+     514
+    ]
+   },
+   {
+    "file": "lib/schemes.js",
+    "symbol": "mailtoSerialize",
+    "lines": [
+     573,
+     588
+    ]
+   }
+  ]
+ },
+ "notes": "The fix commit is a merge commit ('Merge commit from fork') on main; P is its first parent. The fix changes only lib/schemes.js plus one new test file, which is left out of both trees. The fix also makes mailtoSerialize fold to/subject/body spellings found in `headers` and always encodes '%' in header names.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 5098746093c6351df11493db38f8cee390c514bd (2026-08-03, 'feat(schemes): add mailto scheme for uri-js feature parity (#195)', v4.1.3~18): the commit that added mailtoParse/mailtoSerialize; 14 files, 870 added lines. Fix F is a public merge commit; P is its first parent."
+}

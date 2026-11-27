@@ -1,0 +1,32 @@
+{
+ "id": "xray-w73c-fix",
+ "group": "xray-w73c",
+ "repo": "XTLS/Xray-core",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "0bafca94868a4ec38cd3dba0f2ba7ec6f44bbf18"
+ },
+ "head": {
+  "commit": "64fada32b5b9e6ae064a038fa0e4e2b766499bd5"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5wf9-h793-w73c",
+  "cve": null,
+  "cwe": [
+   "CWE-297"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "64fada32b5b9e6ae064a038fa0e4e2b766499bd5"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit for the advisory (PR #6472): passes the destination to GetTLSConfig in the gRPC and Hysteria dialers and rejects an empty ServerName when a CA is pinned.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro 760223ad70f8 (2026-01-16), 1 file, +33/-15: forces InsecureSkipVerify when a pin is set and makes the pinned-CA branch of verifyPeerCert the only verification. The advisory's lower bound is v26.1.13. That tag contains 4bdf6e5c92fa, which added the 'DNSName: r.Config.ServerName' verification code, but there the branch ran only when crypto/tls had produced no verified chain (allowInsecure) and its result was ignored. 760223ad (first released in v26.1.18) is the commit that makes this branch the only verification for a pin-only configuration."
+}

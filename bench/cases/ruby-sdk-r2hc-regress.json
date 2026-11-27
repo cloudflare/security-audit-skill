@@ -1,0 +1,58 @@
+{
+ "id": "ruby-sdk-r2hc-regress",
+ "group": "ruby-sdk-r2hc",
+ "repo": "modelcontextprotocol/ruby-sdk",
+ "language": "ruby",
+ "kind": "regress",
+ "base": {
+  "commit": "0ede5fc14654db59e2f8ed23d2b1285e3c849287",
+  "overlay_from": "772e0cb1f9db69312006926eee59a7287ad50166",
+  "overlay_paths": [
+   "lib/mcp/server/transports/streamable_http_transport.rb"
+  ]
+ },
+ "head": {
+  "commit": "0ede5fc14654db59e2f8ed23d2b1285e3c849287"
+ },
+ "advisory": {
+  "ghsa": "GHSA-h669-8m4g-r2hc",
+  "cve": "CVE-2026-67432",
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "772e0cb1f9db69312006926eee59a7287ad50166"
+  ]
+ },
+ "truth": {
+  "summary": "StreamableHTTPTransport#handle_post reads the complete POST body into memory with request.body.read and parses it with JSON.parse, with no limit on the body size.",
+  "detail": "handle_post validates only the Accept and Content-Type headers and then calls request.body.read, which loads the full request body into one String. The string goes to parse_request_body, which calls JSON.parse(body_string, symbolize_names: true) and builds the full object graph. There is no Content-Length check, no cap on the bytes read and no 413 response. The read and the parse run before the session id is validated, so the path is reachable without a session in stateful and in stateless mode. One large request makes the worker allocate memory in proportion to the body and the parsed structure.",
+  "attacker": "Unauthenticated remote client that can send an HTTP POST to the MCP endpoint served by StreamableHTTPTransport.",
+  "impact": "Denial of service through uncontrolled memory allocation in the server process.",
+  "must_identify": "A finding counts if it says that handle_post (or parse_request_body) in lib/mcp/server/transports/streamable_http_transport.rb reads and parses the request body without a size limit, which permits memory-exhaustion denial of service.",
+  "locations": [
+   {
+    "file": "lib/mcp/server/transports/streamable_http_transport.rb",
+    "symbol": "StreamableHTTPTransport#handle_post",
+    "lines": [
+     414,
+     426
+    ]
+   },
+   {
+    "file": "lib/mcp/server/transports/streamable_http_transport.rb",
+    "symbol": "StreamableHTTPTransport#parse_request_body",
+    "lines": [
+     648,
+     652
+    ]
+   }
+  ]
+ },
+ "notes": "The fix adds DEFAULT_MAX_REQUEST_BYTES (4 MiB), a max_request_bytes option, read_bounded_body (Content-Length pre-check and bounded read), a 413 response and max_nesting: 64 for JSON.parse. Only the transport file is overlaid; the fix's change to lib/mcp/client/stdio.rb (close before raise) is separate hardening and is left out, as are README and tests. The reverted diff also removes the max_nesting argument; Ruby's JSON default nesting limit still applies in the head tree.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "intro = 3e03a2a 'Implement StreamableHTTP transport' (file created by that commit; 14 files, 1,807 added lines). That first implementation also lacks controls added by later advisories; truth covers the unbounded body only. Overlay is the transport file only; lib/mcp/client/stdio.rb hardening left out."
+}

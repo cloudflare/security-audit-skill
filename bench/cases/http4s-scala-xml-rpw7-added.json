@@ -1,0 +1,72 @@
+{
+ "id": "http4s-scala-xml-rpw7-added",
+ "group": "http4s-scala-xml-rpw7",
+ "repo": "http4s/http4s-scala-xml",
+ "language": "scala",
+ "advisory": {
+  "ghsa": "GHSA-cjx3-73hr-rpw7",
+  "cve": "CVE-2026-61741",
+  "cwe": [
+   "CWE-611"
+  ],
+  "severity": "critical",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "326f965a2c45fc2ddbc22545dcf551b0f719f4c8"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "ea636413df183cd08c2ffec23171ab7f0414245e",
+  "remove_paths": [
+   "scala-xml/src/main/scala/org/http4s/scalaxml/package.scala"
+  ]
+ },
+ "head": {
+  "commit": "ea636413df183cd08c2ffec23171ab7f0414245e"
+ },
+ "truth": {
+  "summary": "The package object supplies the XML entity decoders with SAXParserFactory.newInstance and no security configuration, so request bodies are parsed with DOCTYPE declarations, external entities and external DTDs enabled.",
+  "detail": "ElemInstances.xmlDecoder and the deprecated ElemInstances.xml decode a message body by creating a parser from saxFactory and calling XML.loadXML on the body stream. The package object org.http4s.scalaxml defines saxFactory as a plain SAXParserFactory.newInstance. With JDK defaults that parser processes DOCTYPE declarations, resolves external general and parameter entities and loads external DTDs. No feature is set to disable these (secure processing, disallow-doctype-decl, external-general-entities, external-parameter-entities, load-external-dtd, XInclude). Any service that decodes an untrusted body with these decoders therefore resolves entities chosen by the sender.",
+  "attacker": "Remote client that can send an XML body to an endpoint that decodes it with the library's EntityDecoder[F, Elem]; no authentication is needed beyond reaching such an endpoint.",
+  "impact": "XML external entity processing: disclosure of files readable by the service, server-side requests to internal hosts, and denial of service through entity expansion.",
+  "must_identify": "A finding counts if it says that the saxFactory in the scalaxml package object (used by the XML EntityDecoders in ElemInstances) is an unhardened SAXParserFactory, so untrusted XML bodies are parsed with DTDs or external entities enabled (XXE).",
+  "locations": [
+   {
+    "file": "scala-xml/src/main/scala/org/http4s/scalaxml/package.scala",
+    "symbol": "scalaxml.saxFactory",
+    "lines": [
+     21,
+     23
+    ]
+   },
+   {
+    "file": "scala-xml/src/main/scala/org/http4s/scalaxml/ElemInstances.scala",
+    "symbol": "ElemInstances.xmlDecoder",
+    "lines": [
+     76,
+     95
+    ]
+   },
+   {
+    "file": "scala-xml/src/main/scala/org/http4s/scalaxml/ElemInstances.scala",
+    "symbol": "ElemInstances.xml",
+    "lines": [
+     57,
+     74
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from http4s-scala-xml-rpw7-regress: scala-xml/src/main/scala/org/http4s/scalaxml/package.scala added whole",
+ "derived_from": "http4s-scala-xml-rpw7-regress",
+ "derived": {
+  "files": [
+   "scala-xml/src/main/scala/org/http4s/scalaxml/package.scala"
+  ],
+  "bytes": 1487,
+  "lines": 38
+ }
+}

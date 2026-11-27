@@ -17,10 +17,39 @@ const {
 const validatorPath = path.join(__dirname, "validate-coverage-ledger.cjs");
 const CLI_TIMEOUT_MS = 5000;
 const HOSTILE_CLI_TIMEOUT_MS = 15000;
-const HAS_SAFE_INPUT_OPEN = Number.isInteger(fs.constants.O_NOFOLLOW) &&
-  fs.constants.O_NOFOLLOW !== 0 &&
-  Number.isInteger(fs.constants.O_NONBLOCK) &&
-  fs.constants.O_NONBLOCK !== 0;
+// Preload source that hides O_NOFOLLOW and O_NONBLOCK from the validator, as on
+// a platform that does not define them.
+const HIDE_OPEN_FLAGS_PRELOAD = `
+const Module = require("node:module");
+const realFs = require("node:fs");
+const constants = Object.assign({}, realFs.constants);
+delete constants.O_NOFOLLOW;
+delete constants.O_NONBLOCK;
+const limitedFs = Object.create(realFs);
+Object.defineProperty(limitedFs, "constants", { value: Object.freeze(constants), enumerable: true });
+const load = Module._load;
+Module._load = function (request, ...rest) {
+  return request === "fs" || request === "node:fs" ? limitedFs : load.call(this, request, ...rest);
+};
+`;
+
+// Artifact files that localCheck() names by default. The validator resolves
+// artifact paths against this directory in direct validateDocument() calls.
+const ARTIFACT_FILES = {
+  "agents/hunter-1/artifacts/result.txt": "The fixture accepted the request.\n",
+  "agents/verifier-1/artifacts/result.txt": "The fixture accepted the request.\n",
+};
+const ARTIFACT_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "validate-coverage-ledger-artifacts-"));
+writeFiles(ARTIFACT_ROOT, ARTIFACT_FILES);
+test.after(() => fs.rmSync(ARTIFACT_ROOT, { recursive: true, force: true }));
+
+function writeFiles(directory, files) {
+  for (const [name, contents] of Object.entries(files)) {
+    const target = path.join(directory, ...name.split("/"));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, contents);
+  }
+}
 
 function unit(overrides = {}) {
   const canonicalRefs = overrides.canonical_refs || {
@@ -39,7 +68,7 @@ function unit(overrides = {}) {
     starting_paths: ["src/router.ts", "src/authz.ts"],
     ordinary_attack_class_block: "ATTACK-CLASSES.md#Access control",
     selected_companion_blocks: [],
-    excluded_blocks: [{ block: "WEB-PROTOCOL-AND-AUTH.md#Cache behavior", reason: "The route is not cached." }],
+    excluded_blocks: [{ block: "WEB-PROTOCOL-AND-AUTH.md#Cache deception and private-response caching", reason: "The route is not cached." }],
     prior_status: "new",
     attempts: [],
     wave: 1,
@@ -54,14 +83,15 @@ function unit(overrides = {}) {
 }
 
 function errorsFor(value) {
-  return validateDocument(value);
+  return validateDocument(value, ARTIFACT_ROOT);
 }
 
 function runCli(contents, options = {}) {
-  const { nodeArgs = [], timeout = CLI_TIMEOUT_MS } = options;
+  const { files = {}, nodeArgs = [], timeout = CLI_TIMEOUT_MS } = options;
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "validate-coverage-ledger-"));
   const ledgerPath = path.join(directory, "coverage-ledger.json");
   try {
+    writeFiles(directory, files);
     fs.writeFileSync(ledgerPath, contents);
     return spawnSync(process.execPath, [...nodeArgs, validatorPath, ledgerPath], {
       encoding: "utf8",
@@ -70,6 +100,67 @@ function runCli(contents, options = {}) {
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+}
+
+function runValidator(args, options = {}) {
+  const { nodeArgs = [], timeout = CLI_TIMEOUT_MS } = options;
+  return spawnSync(process.execPath, [...nodeArgs, validatorPath, ...args], {
+    encoding: "utf8",
+    timeout,
+  });
+}
+
+function withTemporaryDirectory(prefix, callback) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  try {
+    return callback(directory);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function symlinkOrSkip(t, target, linkPath) {
+  try {
+    fs.symlinkSync(target, linkPath);
+    return true;
+  } catch (error) {
+    t.skip(`this platform cannot create a symlink: ${error.code}`);
+    return false;
+  }
+}
+
+function fifoOrSkip(t, fifoPath) {
+  if (process.platform === "win32") {
+    t.skip("this platform has no FIFO files");
+    return false;
+  }
+  const created = spawnSync("mkfifo", [fifoPath], { encoding: "utf8", timeout: CLI_TIMEOUT_MS });
+  if (created.error || created.status !== 0) {
+    t.skip("this platform cannot create a FIFO");
+    return false;
+  }
+  return true;
+}
+
+function writeHideOpenFlagsPreload(directory) {
+  const preloadPath = path.join(directory, "hide-open-flags.cjs");
+  fs.writeFileSync(preloadPath, HIDE_OPEN_FLAGS_PRELOAD);
+  const probe = spawnSync(process.execPath, [
+    "--require", preloadPath, "-e",
+    "const { constants } = require('node:fs'); console.log(typeof constants.O_NOFOLLOW, typeof constants.O_NONBLOCK, typeof constants.O_RDONLY);",
+  ], { encoding: "utf8", timeout: CLI_TIMEOUT_MS });
+  assert.equal(probe.stdout, "undefined undefined number\n", cliOutput(probe));
+  return ["--require", preloadPath];
+}
+
+function coveredByLocalCheck(overrides = {}) {
+  return unit({
+    status: "covered",
+    agent_id: "hunter-1",
+    reviewed_paths: ["src/router.ts"],
+    local_checks: [localCheck()],
+    ...overrides,
+  });
 }
 
 function cliOutput(result) {
@@ -143,7 +234,7 @@ test("accepts an empty ledger and complete units", () => {
   assert.deepEqual(errorsFor([covered]), []);
 });
 
-test("accepts a complete ledger through the CLI", { skip: !HAS_SAFE_INPUT_OPEN }, () => {
+test("accepts a complete ledger through the CLI", () => {
   const result = runCli(JSON.stringify([unit()]));
   assert.equal(result.status, 0, cliOutput(result));
   assert.match(result.stdout, /PASS: 1 coverage units valid/);
@@ -160,10 +251,10 @@ test("text preflight ignores structural characters and escapes inside strings", 
   const contents = JSON.stringify([value]);
   assert.doesNotThrow(() => preflightJsonText(contents));
   assert.deepEqual(JSON.parse(contents), [value]);
-  if (HAS_SAFE_INPUT_OPEN) {
-    const result = runCli(contents);
-    assert.equal(result.status, 0, cliOutput(result));
-  }
+  // The block name is not in the skill files, so the cross check (not the preflight) rejects it.
+  const result = runCli(contents);
+  assert.equal(result.status, 1, cliOutput(result));
+  assert.match(result.stderr, /block "COMPANION\.md#Literal \[brackets\] \{braces\}" is not a heading/);
 });
 
 test("text preflight enforces structural cardinality limits", () => {
@@ -250,12 +341,12 @@ test("requires lexicographic order", () => {
 
 test("validates assignment block maps", () => {
   const overlap = unit({
-    selected_companion_blocks: ["AI-AND-LLM.md#Tool calls"],
-    excluded_blocks: [{ block: "AI-AND-LLM.md#Tool calls", reason: "Claimed irrelevant." }],
+    selected_companion_blocks: ["AI-AND-LLM.md#Tool-argument injection into a downstream sink"],
+    excluded_blocks: [{ block: "AI-AND-LLM.md#Tool-argument injection into a downstream sink", reason: "Claimed irrelevant." }],
   });
   assert(errorsFor([overlap]).some((error) => error.includes("also selected")));
 
-  const noReason = unit({ excluded_blocks: [{ block: "AI-AND-LLM.md#Tool calls", reason: "" }] });
+  const noReason = unit({ excluded_blocks: [{ block: "AI-AND-LLM.md#Tool-argument injection into a downstream sink", reason: "" }] });
   assert(errorsFor([noReason]).some((error) => error.includes("reason")));
 });
 
@@ -563,7 +654,7 @@ test("quotes input-derived controls in direct validation errors", () => {
   assertNoInjectedControlBytes(output);
 });
 
-test("quotes input-derived controls in CLI validation errors", { skip: !HAS_SAFE_INPUT_OPEN }, () => {
+test("quotes input-derived controls in CLI validation errors", () => {
   const value = unit({
     status: `invalid-${TERMINAL_CONTROL_PAYLOAD}`,
     result_fingerprints: ["force-state-error"],
@@ -576,7 +667,7 @@ test("quotes input-derived controls in CLI validation errors", { skip: !HAS_SAFE
   assertNoInjectedControlBytes(result.stderr);
 });
 
-test("returns a generic syntax error without parser-supplied controls", { skip: !HAS_SAFE_INPUT_OPEN }, () => {
+test("returns a generic syntax error without parser-supplied controls", () => {
   const malformed = Buffer.concat([
     Buffer.from("["),
     Buffer.from(TERMINAL_CONTROL_PAYLOAD),
@@ -605,7 +696,7 @@ test("does not reflect controls from a failed CLI input path", () => {
   }
 });
 
-test("rejects invalid UTF-8 through the CLI", { skip: !HAS_SAFE_INPUT_OPEN }, () => {
+test("rejects invalid UTF-8 through the CLI", () => {
   const encoded = Buffer.from(JSON.stringify([unit()]));
   const marker = Buffer.from("Update-user route");
   const markerOffset = encoded.indexOf(marker);
@@ -623,12 +714,11 @@ test("rejects invalid UTF-8 through the CLI", { skip: !HAS_SAFE_INPUT_OPEN }, ()
   assert.doesNotMatch(output, /TypeError|stack|at validate-coverage-ledger/i);
 });
 
-test("rejects a FIFO through the CLI without blocking", { skip: process.platform === "win32" || !HAS_SAFE_INPUT_OPEN }, () => {
+test("rejects a FIFO through the CLI without blocking", (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "validate-coverage-ledger-fifo-"));
   const fifoPath = path.join(directory, "coverage-ledger.json");
   try {
-    const created = spawnSync("mkfifo", [fifoPath], { encoding: "utf8", timeout: CLI_TIMEOUT_MS });
-    assert.equal(created.status, 0, cliOutput(created));
+    if (!fifoOrSkip(t, fifoPath)) return;
 
     const result = spawnSync(process.execPath, [validatorPath, fifoPath], {
       encoding: "utf8",
@@ -644,13 +734,13 @@ test("rejects a FIFO through the CLI without blocking", { skip: process.platform
   }
 });
 
-test("rejects a symlink through the CLI", { skip: process.platform === "win32" || !HAS_SAFE_INPUT_OPEN }, () => {
+test("rejects a symlink through the CLI", (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "validate-coverage-ledger-symlink-"));
   const targetPath = path.join(directory, "target.json");
   const symlinkPath = path.join(directory, "coverage-ledger.json");
   try {
     fs.writeFileSync(targetPath, JSON.stringify([unit()]));
-    fs.symlinkSync(targetPath, symlinkPath);
+    if (!symlinkOrSkip(t, targetPath, symlinkPath)) return;
     const result = spawnSync(process.execPath, [validatorPath, symlinkPath], {
       encoding: "utf8",
       timeout: CLI_TIMEOUT_MS,
@@ -665,11 +755,225 @@ test("rejects a symlink through the CLI", { skip: process.platform === "win32" |
   }
 });
 
+test("CLI rejects an argument list that is not one input path", () => {
+  withTemporaryDirectory("validate-coverage-ledger-args-", (directory) => {
+    const validPath = path.join(directory, "valid.json");
+    const invalidPath = path.join(directory, "invalid.json");
+    fs.writeFileSync(validPath, JSON.stringify([unit()]));
+    fs.writeFileSync(invalidPath, JSON.stringify([null]));
+
+    const single = runValidator([validPath]);
+    assert.equal(single.status, 0, cliOutput(single));
+
+    for (const args of [
+      [],
+      [""],
+      [validPath, invalidPath],
+      [validPath, validPath],
+      ["--unknown", validPath],
+      [validPath, "--unknown"],
+      ["--no-artifact-check", validPath],
+      ["--artifact-root", directory, validPath],
+      ["--", validPath],
+      ["-h"],
+    ]) {
+      const result = runValidator(args);
+      assert.equal(result.status, 1, `${JSON.stringify(args)}: ${cliOutput(result)}`);
+      assert.match(result.stderr, /^Usage: node validate-coverage-ledger\.cjs <path-to-coverage-ledger\.json>\n/, JSON.stringify(args));
+      assert.equal(result.stdout, "", JSON.stringify(args));
+    }
+  });
+});
+
+test("accepts a local check artifact that is an existing regular file", () => {
+  assert.deepEqual(errorsFor([coveredByLocalCheck()]), []);
+
+  const result = runCli(JSON.stringify([coveredByLocalCheck()]), { files: ARTIFACT_FILES });
+  assert.equal(result.status, 0, cliOutput(result));
+  assert.match(result.stdout, /PASS: 1 coverage units valid/);
+
+  const archived = unit({
+    attempts: [archivedAttempt({ local_checks: [localCheck()] })],
+    wave: 2,
+    status: "in_progress",
+    agent_id: "hunter-2",
+  });
+  assert.deepEqual(errorsFor([archived]), []);
+});
+
+test("rejects a local check artifact that has no file", () => {
+  const missing = coveredByLocalCheck({
+    local_checks: [localCheck("hunter-1", { artifact: "agents/hunter-1/artifacts/absent.txt" })],
+  });
+  assert.deepEqual(errorsFor([missing]), [
+    '$[0].local_checks[0].artifact: artifact file "agents/hunter-1/artifacts/absent.txt" does not exist in the ledger directory',
+  ]);
+
+  const missingOwnerDirectory = coveredByLocalCheck({
+    agent_id: "hunter-9",
+    local_checks: [localCheck("hunter-9")],
+  });
+  assert.deepEqual(errorsFor([missingOwnerDirectory]), [
+    '$[0].local_checks[0].artifact: artifact file "agents/hunter-9/artifacts/result.txt" does not exist in the ledger directory',
+  ]);
+
+  const belowFile = coveredByLocalCheck({
+    local_checks: [localCheck("hunter-1", { artifact: "agents/hunter-1/artifacts/result.txt/inner.txt" })],
+  });
+  assert.deepEqual(errorsFor([belowFile]), [
+    '$[0].local_checks[0].artifact: artifact file "agents/hunter-1/artifacts/result.txt/inner.txt" does not exist in the ledger directory',
+  ]);
+
+  const archived = unit({
+    attempts: [archivedAttempt({
+      local_checks: [localCheck("hunter-1", { artifact: "agents/hunter-1/artifacts/absent.txt" })],
+    })],
+    wave: 2,
+    status: "in_progress",
+    agent_id: "hunter-2",
+  });
+  assert.deepEqual(errorsFor([archived]), [
+    '$[0].attempts[0].local_checks[0].artifact: artifact file "agents/hunter-1/artifacts/absent.txt" does not exist in the ledger directory',
+  ]);
+
+  // The CLI resolves the path against the directory of the ledger file.
+  const result = runCli(JSON.stringify([coveredByLocalCheck()]));
+  const output = cliOutput(result);
+  assert.equal(result.status, 1, output);
+  assert.match(result.stderr, /ERROR: \$\[0\]\.local_checks\[0\]\.artifact: artifact file "agents\/hunter-1\/artifacts\/result\.txt" does not exist in the ledger directory/);
+  assert.match(result.stderr, /FAIL: 1 validation error\(s\)/);
+  assert.doesNotMatch(output, /PASS|stack|at validate-coverage-ledger/i);
+
+  const otherOwner = runCli(JSON.stringify([coveredByLocalCheck()]), {
+    files: { "agents/hunter-2/artifacts/result.txt": "other owner\n" },
+  });
+  assert.equal(otherOwner.status, 1, cliOutput(otherOwner));
+});
+
+test("rejects a local check artifact that is not a regular file", (t) => {
+  withTemporaryDirectory("validate-coverage-ledger-artifact-", (directory) => {
+    const artifacts = path.join(directory, "agents", "hunter-1", "artifacts");
+    fs.mkdirSync(path.join(artifacts, "result.txt"), { recursive: true });
+    assert.deepEqual(validateDocument([coveredByLocalCheck()], directory), [
+      '$[0].local_checks[0].artifact: artifact file "agents/hunter-1/artifacts/result.txt" must be a regular file',
+    ]);
+
+    const fifoCheck = coveredByLocalCheck({
+      local_checks: [localCheck("hunter-1", { artifact: "agents/hunter-1/artifacts/pipe.txt" })],
+    });
+    if (!fifoOrSkip(t, path.join(artifacts, "pipe.txt"))) return;
+    assert.deepEqual(validateDocument([fifoCheck], directory), [
+      '$[0].local_checks[0].artifact: artifact file "agents/hunter-1/artifacts/pipe.txt" must be a regular file',
+    ]);
+  });
+});
+
+test("rejects a local check artifact that is or passes through a symlink", (t) => {
+  withTemporaryDirectory("validate-coverage-ledger-artifact-", (directory) => {
+    const root = path.join(directory, "output");
+    const outside = path.join(directory, "outside");
+    writeFiles(outside, { "result.txt": "outside\n", "artifacts/result.txt": "outside\n" });
+    writeFiles(root, { "agents/hunter-1/artifacts/real.txt": "inside\n" });
+    const artifacts = path.join(root, "agents", "hunter-1", "artifacts");
+    if (!symlinkOrSkip(t, path.join(outside, "result.txt"), path.join(artifacts, "result.txt"))) return;
+    fs.symlinkSync("real.txt", path.join(artifacts, "alias.txt"));
+    fs.mkdirSync(path.join(root, "agents", "hunter-2"));
+    fs.symlinkSync(path.join(outside, "artifacts"), path.join(root, "agents", "hunter-2", "artifacts"));
+
+    for (const [agentId, artifact] of [
+      ["hunter-1", "agents/hunter-1/artifacts/result.txt"],
+      ["hunter-1", "agents/hunter-1/artifacts/alias.txt"],
+      ["hunter-2", "agents/hunter-2/artifacts/result.txt"],
+    ]) {
+      const value = coveredByLocalCheck({ agent_id: agentId, local_checks: [localCheck(agentId, { artifact })] });
+      assert.deepEqual(validateDocument([value], root), [
+        `$[0].local_checks[0].artifact: artifact file "${artifact}" must not be or pass through a symlink`,
+      ]);
+    }
+
+    const real = coveredByLocalCheck({
+      local_checks: [localCheck("hunter-1", { artifact: "agents/hunter-1/artifacts/real.txt" })],
+    });
+    assert.deepEqual(validateDocument([real], root), []);
+  });
+});
+
+test("fails closed when no ledger directory is given", () => {
+  for (const artifactRoot of [undefined, null, "", 7]) {
+    assert.deepEqual(validateDocument([coveredByLocalCheck()], artifactRoot), [
+      '$[0].local_checks[0].artifact: artifact file "agents/hunter-1/artifacts/result.txt" cannot be checked without the ledger directory',
+    ]);
+  }
+  assert.deepEqual(validateDocument([unit()]), []);
+  assert.notEqual(validateDocument([coveredByLocalCheck()], path.join(ARTIFACT_ROOT, "absent")).length, 0);
+});
+
+test("reads input without O_NOFOLLOW and O_NONBLOCK", () => {
+  withTemporaryDirectory("validate-coverage-ledger-fallback-", (directory) => {
+    const nodeArgs = writeHideOpenFlagsPreload(directory);
+
+    const accepted = runCli(JSON.stringify([coveredByLocalCheck()]), { nodeArgs, files: ARTIFACT_FILES });
+    assert.equal(accepted.status, 0, cliOutput(accepted));
+    assert.match(accepted.stdout, /PASS: 1 coverage units valid/);
+
+    const missingArtifact = runCli(JSON.stringify([coveredByLocalCheck()]), { nodeArgs });
+    assert.equal(missingArtifact.status, 1, cliOutput(missingArtifact));
+    assert.match(missingArtifact.stderr, /does not exist in the ledger directory/);
+
+    const invalid = runCli(JSON.stringify([null]), { nodeArgs });
+    assert.equal(invalid.status, 1, cliOutput(invalid));
+    assert.match(invalid.stderr, /FAIL: \d+ validation error\(s\)/);
+
+    const oversized = runCli(Buffer.alloc(LIMITS.inputBytes + 1, 0x20), { nodeArgs });
+    assert.equal(oversized.status, 1, cliOutput(oversized));
+    assert.match(oversized.stderr, new RegExp(`input exceeds ${LIMITS.inputBytes} byte limit`));
+
+    const missing = runValidator([path.join(directory, "absent.json")], { nodeArgs });
+    assert.equal(missing.status, 1, cliOutput(missing));
+    assert.match(missing.stderr, /^Failed to read coverage ledger: /);
+    assert.doesNotMatch(cliOutput(missing), /PASS/);
+
+    const directoryInput = runValidator([directory], { nodeArgs });
+    assert.equal(directoryInput.status, 1, cliOutput(directoryInput));
+    assert.match(directoryInput.stderr, /input must be a regular file/);
+  });
+});
+
+test("rejects a symlink without O_NOFOLLOW and O_NONBLOCK", (t) => {
+  withTemporaryDirectory("validate-coverage-ledger-fallback-", (directory) => {
+    const nodeArgs = writeHideOpenFlagsPreload(directory);
+    const targetPath = path.join(directory, "target.json");
+    const symlinkPath = path.join(directory, "coverage-ledger.json");
+    fs.writeFileSync(targetPath, JSON.stringify([unit()]));
+    if (!symlinkOrSkip(t, targetPath, symlinkPath)) return;
+
+    const result = runValidator([symlinkPath], { nodeArgs });
+    const output = cliOutput(result);
+    assert.equal(result.status, 1, output);
+    assert.match(output, /input must not be a symlink/);
+    assert.doesNotMatch(output, /PASS|stack|at validate-coverage-ledger/i);
+  });
+});
+
+test("rejects a FIFO without O_NOFOLLOW and O_NONBLOCK", (t) => {
+  withTemporaryDirectory("validate-coverage-ledger-fallback-", (directory) => {
+    const nodeArgs = writeHideOpenFlagsPreload(directory);
+    const fifoPath = path.join(directory, "coverage-ledger.json");
+    if (!fifoOrSkip(t, fifoPath)) return;
+
+    const result = runValidator([fifoPath], { nodeArgs });
+    const output = cliOutput(result);
+    assert.notEqual(result.error && result.error.code, "ETIMEDOUT", output);
+    assert.equal(result.status, 1, output);
+    assert.match(output, /input must be a regular file/);
+    assert.doesNotMatch(output, /PASS|stack|at validate-coverage-ledger/i);
+  });
+});
+
 test("rejects deeply nested input without recursion failure", () => {
   let nested = 0;
   for (let depth = 0; depth < 20000; depth++) nested = [nested];
   assert(errorsFor(nested).some((error) => error.includes("exceeds nesting depth limit 64")));
-  if (!HAS_SAFE_INPUT_OPEN) return;
 
   const result = runCli(`${"[".repeat(20000)}0${"]".repeat(20000)}`);
   const output = cliOutput(result);
@@ -679,7 +983,7 @@ test("rejects deeply nested input without recursion failure", () => {
   assert.doesNotMatch(output, /RangeError|Maximum call stack|stack|at validate-coverage-ledger/i);
 });
 
-test("rejects multi-megabyte nesting under a constrained Node heap", { skip: !HAS_SAFE_INPUT_OPEN }, () => {
+test("rejects multi-megabyte nesting under a constrained Node heap", () => {
   const openContainers = "[".repeat(2000000);
   const cases = [
     openContainers,
@@ -700,7 +1004,6 @@ test("rejects multi-megabyte nesting under a constrained Node heap", { skip: !HA
 
 test("caps malformed 10000-unit validation output", () => {
   assert.equal(errorsFor(Array.from({ length: LIMITS.units }, () => null)).length, LIMITS.validationErrors);
-  if (!HAS_SAFE_INPUT_OPEN) return;
 
   const result = runCli(JSON.stringify(Array.from({ length: LIMITS.units }, () => null)));
   const output = cliOutput(result);
@@ -733,8 +1036,29 @@ test("accepts a canonical ID derived from near-maximum multibyte references", ()
   assert(value.coverage_id.length <= 65536, `coverage_id length ${value.coverage_id.length}`);
   assert.deepEqual(errorsFor([value]), []);
 
-  if (HAS_SAFE_INPUT_OPEN) {
-    const result = runCli(JSON.stringify([value]));
-    assert.equal(result.status, 0, cliOutput(result));
-  }
+  const result = runCli(JSON.stringify([value]));
+  assert.equal(result.status, 0, cliOutput(result));
+});
+
+test("cross checks: block names, paths in the checkout, parent ownership, and findings fingerprints", () => {
+  const { crossChecks } = require("./validate-coverage-ledger.cjs");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const p = require("node:path");
+  const repo = fs.mkdtempSync(p.join(os.tmpdir(), "ledger-repo-"));
+  fs.mkdirSync(p.join(repo, "src"));
+  fs.writeFileSync(p.join(repo, "src", "a.ts"), "x");
+  const findings = p.join(repo, "findings.json");
+  fs.writeFileSync(findings, JSON.stringify([{ fingerprint: "a/one" }, { fingerprint: "a/old" }]));
+  const unit = {
+    ordinary_attack_class_block: null, selected_companion_blocks: ["WEB-PROTOCOL-AND-AUTH.md#Step-up binding and bypass", "WEB-PROTOCOL-AND-AUTH.md#No such block"],
+    excluded_blocks: [], starting_paths: ["src/a.ts", "src/missing.ts"], reviewed_paths: [], agent_id: "parent", local_checks: [{ agent_id: "h1" }],
+    result_fingerprints: ["a/one", "a/two"], attempts: [{ result_fingerprints: ["a/old"] }],
+  };
+  const errors = crossChecks([unit], { skill: __dirname, repo, findings, parent: "parent" });
+  assert.equal(errors.length, 4, errors.join("\n"));
+  assert.ok(errors.some((e) => /No such block/.test(e)));
+  assert.ok(errors.some((e) => /missing\.ts/.test(e)));
+  assert.ok(errors.some((e) => /parent owns this unit/.test(e)));
+  assert.ok(errors.some((e) => /a\/two/.test(e)));
 });

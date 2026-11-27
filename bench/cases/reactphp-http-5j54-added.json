@@ -1,0 +1,56 @@
+{
+ "id": "reactphp-http-5j54-added",
+ "group": "reactphp-http-5j54",
+ "repo": "reactphp/http",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-x424-64qh-5j54",
+  "cve": "CVE-2026-84997",
+  "cwe": [
+   "CWE-835"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "b6d4688790adf3797071fcf88a3fc4225f30486a"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "b489e05422260b7d41a67e97593420e1f7a89c02",
+  "remove_paths": [
+   "src/Io/ChunkedDecoder.php"
+  ]
+ },
+ "head": {
+  "commit": "b489e05422260b7d41a67e97593420e1f7a89c02"
+ },
+ "truth": {
+  "summary": "ChunkedDecoder::handleData() loops while its buffer is not empty, but two input states neither consume bytes, raise an error, nor return, so the loop never ends.",
+  "detail": "ChunkedDecoder decodes chunked request bodies for HttpServer and chunked response bodies for Browser. handleData() runs `while ($this->buffer !== '')` and relies on each pass to shorten the buffer or return. State one: after the zero-size last chunk, trailer data is skipped with substr($this->buffer, $positionCrlf); when the trailer has no CRLF yet, strpos() returns false, substr() treats it as offset 0, the buffer is unchanged, and no guard applies because the error guard needs a non-zero chunk size and the wait guard needs fewer than two bytes. State two: after a non-zero chunk is fully transferred, the error guard needs strlen > 2 and the wait guard needs strlen < 2, so exactly two bytes that are not CRLF pass both and nothing is consumed. The diff removes the early return for the incomplete trailer and changes the error guard from >= 2 back to > 2.",
+  "attacker": "Unauthenticated remote HTTP client that sends a chunked request body to a server, or a remote server that answers a Browser request with a chunked response.",
+  "impact": "Denial of service: the single-threaded process uses a full CPU core and stops handling all other connections until it is killed.",
+  "must_identify": "A finding counts if it says that ChunkedDecoder::handleData() in src/Io/ChunkedDecoder.php can loop forever on a malformed chunked body, either because trailer data without CRLF after the last chunk is not consumed (strpos false used as offset) or because exactly two non-CRLF bytes after a completed chunk pass both the > 2 error guard and the < 2 wait guard.",
+  "locations": [
+   {
+    "file": "src/Io/ChunkedDecoder.php",
+    "symbol": "ChunkedDecoder::handleData",
+    "lines": [
+     146,
+     172
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from reactphp-http-5j54-regress: src/Io/ChunkedDecoder.php added whole",
+ "derived_from": "reactphp-http-5j54-regress",
+ "derived": {
+  "files": [
+   "src/Io/ChunkedDecoder.php"
+  ],
+  "bytes": 5547,
+  "lines": 179
+ }
+}

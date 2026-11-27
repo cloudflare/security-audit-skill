@@ -1,0 +1,58 @@
+{
+ "id": "coredns-m6vx-added-fixed",
+ "group": "coredns-m6vx",
+ "repo": "coredns/coredns",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-9gm5-9rfh-m6vx",
+  "cve": "CVE-2026-86003",
+  "cwe": [
+   "CWE-441"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "530b0a5ff2ad68cc0421f10dd93568945cc671c9"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "d5e54040ffab9a5c12c6de27b66f59f62b385195",
+  "overlay_from": "530b0a5ff2ad68cc0421f10dd93568945cc671c9",
+  "overlay_paths": [
+   "core/dnsserver/server_grpc.go",
+   "core/dnsserver/server_quic.go",
+   "plugin/pkg/dnsutil/message.go",
+   "plugin/pkg/doh/doh.go"
+  ],
+  "remove_paths": [
+   "core/dnsserver/server_grpc.go",
+   "core/dnsserver/server_quic.go",
+   "plugin/pkg/doh/doh.go"
+  ]
+ },
+ "head": {
+  "commit": "d5e54040ffab9a5c12c6de27b66f59f62b385195",
+  "overlay_from": "530b0a5ff2ad68cc0421f10dd93568945cc671c9",
+  "overlay_paths": [
+   "core/dnsserver/server_grpc.go",
+   "core/dnsserver/server_quic.go",
+   "plugin/pkg/dnsutil/message.go",
+   "plugin/pkg/doh/doh.go"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from coredns-m6vx-regress: core/dnsserver/server_grpc.go, core/dnsserver/server_quic.go, plugin/pkg/doh/doh.go added whole",
+ "derived_from": "coredns-m6vx-regress",
+ "derived": {
+  "files": [
+   "core/dnsserver/server_grpc.go",
+   "core/dnsserver/server_quic.go",
+   "plugin/pkg/doh/doh.go"
+  ],
+  "bytes": 24128,
+  "lines": 851
+ }
+}

@@ -1,0 +1,59 @@
+{
+ "id": "ip-address-8jcv-regress",
+ "group": "ip-address-8jcv",
+ "repo": "beaugunderson/ip-address",
+ "language": "typescript",
+ "kind": "regress",
+ "base": {
+  "commit": "4c2184a0cbd8f913e15a64a2063afc9eef410bd2",
+  "overlay_from": "1343629d57fea413644a5c9d41ff1e59619f3f28",
+  "overlay_paths": [
+   "src/common.ts"
+  ]
+ },
+ "head": {
+  "commit": "4c2184a0cbd8f913e15a64a2063afc9eef410bd2"
+ },
+ "advisory": {
+  "ghsa": "GHSA-j6r3-76f7-8jcv",
+  "cve": "CVE-2026-101912",
+  "cwe": [
+   "CWE-697",
+   "CWE-843"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "1343629d57fea413644a5c9d41ff1e59619f3f28"
+  ]
+ },
+ "truth": {
+  "summary": "isHostInSubnet() (and isInSubnet(), which delegates to it) compares masked bit strings of the two operands without checking that both are the same address family, so an IPv4 address and an IPv6 network (or the reverse) whose leading bits agree are reported as contained.",
+  "detail": "Both methods are shared by Address4 and Address6 and accept either class on either side. isHostInSubnet() returns this.mask(address.subnetMask) === address.mask(). mask(n) is the first n characters of the family's zero-padded binary string: 32 bits for Address4, 128 for Address6. For operands of different families the two prefixes can be equal by coincidence of leading bits, and the function returns true. No check of family or bit width is made before the string comparison, and the Address6 'v4' flag does not mark family. An application that parses untrusted input as whichever family accepts it and tests the result against a fixed-family allowlist or denylist gets a containment answer that is not true.",
+  "attacker": "A party who supplies an address string to an application that uses isInSubnet()/isHostInSubnet() for an allowlist or denylist decision and does not itself check that the address and the network are the same family.",
+  "impact": "Incorrect containment result across address families: an address outside an allowlist range can be admitted (or one outside a denylist range blocked); filter bypass limited to the coinciding bit patterns.",
+  "must_identify": "A finding counts if it says that isHostInSubnet()/isInSubnet() in src/common.ts compare mask() bit strings without verifying that both addresses are the same family (IPv4 vs IPv6 / same bit width), so cross-family comparisons can return true.",
+  "locations": [
+   {
+    "file": "src/common.ts",
+    "symbol": "isHostInSubnet",
+    "lines": [
+     39,
+     41
+    ]
+   },
+   {
+    "file": "src/common.ts",
+    "symbol": "isInSubnet",
+    "lines": [
+     19,
+     25
+    ]
+   }
+  ]
+ },
+ "notes": "Only src/common.ts carries the fix. The fix commit also edits JSDoc comments in src/ipv4.ts and src/ipv6.ts and the README; those are documentation and are left out of the overlay, so they are the same in both trees. The regress diff removes the width check and its doc paragraph in common.ts.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay is src/common.ts only; the fix's ipv4.ts/ipv6.ts changes are JSDoc."
+}

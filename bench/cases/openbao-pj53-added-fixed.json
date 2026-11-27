@@ -1,0 +1,49 @@
+{
+ "id": "openbao-pj53-added-fixed",
+ "group": "openbao-pj53",
+ "repo": "openbao/openbao",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-34fc-gh42-pj53",
+  "cve": "CVE-2026-63132",
+  "cwe": [
+   "CWE-208"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "763625a2072103ea9e9122f2a8408e0b988d287a",
+   "0f2d90c331f25d1c6cd108638da03f4c7bd949a8"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "fd7bff77c7a1fbcdea298bedf24abc268d0ad997",
+  "overlay_from": "763625a2072103ea9e9122f2a8408e0b988d287a",
+  "overlay_paths": [
+   "http/logical.go"
+  ],
+  "remove_paths": [
+   "http/logical.go"
+  ]
+ },
+ "head": {
+  "commit": "fd7bff77c7a1fbcdea298bedf24abc268d0ad997",
+  "overlay_from": "763625a2072103ea9e9122f2a8408e0b988d287a",
+  "overlay_paths": [
+   "http/logical.go"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from openbao-pj53-regress: http/logical.go added whole",
+ "derived_from": "openbao-pj53-regress",
+ "derived": {
+  "files": [
+   "http/logical.go"
+  ],
+  "bytes": 16345,
+  "lines": 612
+ }
+}

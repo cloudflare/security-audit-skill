@@ -1,0 +1,31 @@
+{
+ "group": "skilo-65p7",
+ "repo": "manuelmauro/skilo",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-6xx4-9wp6-65p7",
+  "cve": null,
+  "cwe": [
+   "CWE-59",
+   "CWE-61"
+  ],
+  "severity": "medium",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "c14bdc2eddcf26633ab1dcc0b2d5c0ff42c72a3e"
+  ]
+ },
+ "id": "skilo-65p7-fix",
+ "kind": "fix",
+ "base": {
+  "commit": "1b53b23a54387d1ac7c916e2e32a6882d347034f"
+ },
+ "head": {
+  "commit": "c14bdc2eddcf26633ab1dcc0b2d5c0ff42c72a3e"
+ },
+ "truth": null,
+ "notes": "Head is the merge commit of pull request 11; the diff against its first parent is the fix: copy_dir_all returns SkiloError::SymlinkInSkill for a symlink entry, plus tests in the same file and a README section.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro 639873c8fe18 (2026-01-19) is the feature commit for `skilo add` and adds copy_dir_all; src/commands/add.rs did not exist in the parent. 1,562 added lines in 15 files (415 are Cargo.lock). The fix puts unit tests in the source file, so the regress diff removes them too."
+}

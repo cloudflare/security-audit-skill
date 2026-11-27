@@ -1,0 +1,77 @@
+{
+ "id": "predis-g786-regress",
+ "group": "predis-g786",
+ "repo": "predis/predis",
+ "language": "php",
+ "kind": "regress",
+ "base": {
+  "commit": "0f4bc7653c2e046850a03c2aa11873c15a97e2a2",
+  "overlay_from": "053cb4b6ac7fb1f469ead96a78d059bc0458e408",
+  "overlay_paths": [
+   "src/Pipeline/Atomic.php",
+   "src/Pipeline/ConnectionErrorProof.php",
+   "src/Pipeline/FireAndForget.php",
+   "src/Pipeline/Pipeline.php"
+  ]
+ },
+ "head": {
+  "commit": "0f4bc7653c2e046850a03c2aa11873c15a97e2a2"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w6f5-v2h6-g786",
+  "cve": "CVE-2026-84372",
+  "cwe": [
+   "CWE-93"
+  ],
+  "severity": "critical",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "053cb4b6ac7fb1f469ead96a78d059bc0458e408"
+  ]
+ },
+ "truth": {
+  "summary": "Pipelines serialize all queued commands into one RESP buffer and hand it to the aggregate connection's write(), which re-splits the buffer on CRLF instead of honouring RESP length prefixes, so CRLF inside a key or value becomes a command boundary.",
+  "detail": "Pipeline::executePipeline, FireAndForget::executePipeline and ConnectionErrorProof::executeCluster concatenate serializeCommand() output for every queued command and call $connection->write($buffer). On cluster and replication connections that resolves to AbstractAggregateConnection::write(), which runs explode(\"\\r\\n\") over the buffer, groups the pieces by the '*<n>' count, rebuilds each group with Command::deserializeCommand() and routes it to a node chosen for the rebuilt command. Bulk-string lengths are ignored, so argument bytes that contain CRLF shift the grouping and are interpreted as separate commands. On a cluster the pieces go to different node sockets, and a piece made of argument data reaches a node as a well-formed command the application never issued. On replication the misaligned piece makes deserializeCommand() throw an uncaught UnexpectedValueException. The missing control is per-command routing of the original command objects (getConnectionByCommand on each command) instead of re-parsing serialized bytes.",
+  "attacker": "Remote party who controls any argument (key or value) of a command that the application sends through pipeline() on a cluster or replication connection; no Redis credentials needed.",
+  "impact": "Redis command injection on cluster nodes (data deletion, overwrite, read of same-slot keys) and a repeatable denial of service on replication connections.",
+  "must_identify": "A finding counts if it says that the pipeline classes (Pipeline/FireAndForget/ConnectionErrorProof executePipeline/executeCluster) now send one concatenated serialized buffer through the aggregate connection's write(), which splits on CRLF rather than RESP lengths, so CRLF in command arguments can inject or corrupt commands on cluster/replication connections.",
+  "locations": [
+   {
+    "file": "src/Pipeline/Pipeline.php",
+    "symbol": "Pipeline::executePipeline",
+    "lines": [
+     132,
+     140
+    ]
+   },
+   {
+    "file": "src/Pipeline/FireAndForget.php",
+    "symbol": "FireAndForget::executePipeline",
+    "lines": [
+     26,
+     34
+    ]
+   },
+   {
+    "file": "src/Pipeline/ConnectionErrorProof.php",
+    "symbol": "ConnectionErrorProof::executeCluster",
+    "lines": [
+     90,
+     101
+    ]
+   },
+   {
+    "file": "src/Connection/AbstractAggregateConnection.php",
+    "symbol": "AbstractAggregateConnection::write",
+    "lines": [
+     78,
+     94
+    ]
+   }
+  ]
+ },
+ "notes": "The sink AbstractAggregateConnection::write() is not changed by the fix and is still present after it; the fix only stops the pipeline classes from calling it with a concatenated buffer. The diff therefore shows the pipeline classes only; the sink location is listed for graders. Atomic.php is in the fix but Atomic rejects aggregate connections, so its hunk is not a vulnerable path.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Sink (AbstractAggregateConnection::write) is not changed by the fix; truth lists the pipeline call sites in changed files plus the sink."
+}

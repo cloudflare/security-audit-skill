@@ -1,0 +1,59 @@
+{
+ "id": "busboy-24jw-regress",
+ "group": "busboy-24jw",
+ "repo": "fastify/busboy",
+ "language": "javascript",
+ "kind": "regress",
+ "base": {
+  "commit": "957a24b66d5915e6d0a6ac988c9dbcee86373e9b",
+  "overlay_from": "632a237e7fb6b3b7a30e0de8fab2ee72ca5bf722",
+  "overlay_paths": [
+   "deps/streamsearch/sbmh.js"
+  ]
+ },
+ "head": {
+  "commit": "957a24b66d5915e6d0a6ac988c9dbcee86373e9b"
+ },
+ "advisory": {
+  "ghsa": "GHSA-xjh9-v7x6-24jw",
+  "cve": "CVE-2026-19484",
+  "cwe": [
+   "CWE-835",
+   "CWE-1322"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "632a237e7fb6b3b7a30e0de8fab2ee72ca5bf722"
+  ]
+ },
+ "truth": {
+  "summary": "The Boyer-Moore-Horspool skip table of the streaming search is a Uint8Array filled with the needle length, but the constructor accepts needles of up to 256 bytes, so a 256-byte needle stores a default skip of 0 and the search loop does not advance.",
+  "detail": "SBMH() in deps/streamsearch/sbmh.js rejects only needles longer than 256 bytes and then builds the occurrence table with new Uint8Array(256).fill(needleLength). An 8-bit element cannot hold 256, so for a 256-byte needle every default entry wraps to 0 (bytes that occur in the needle before its last position still get 1..255). In _sbmh_feed(), when the lookbehind buffer is not empty, the loop reads the byte that aligns with the last needle byte and on a mismatch does pos += this._occ[ch]; at this commit the byte is read directly from the data chunk. With a skip of 0 the position does not change and the loop never ends. Dicer builds the needle as '\\r\\n--' plus the multipart boundary from the request Content-Type and primes the search with CRLF on the first write, so the lookbehind path runs on the first body chunk. A boundary of 252 bytes gives a 256-byte needle. The missing control is a skip table wide enough for the accepted needle length (or a lower length limit).",
+  "attacker": "Unauthenticated remote client that sends one multipart/form-data request to an application that parses bodies with @fastify/busboy (directly or through @fastify/multipart); it controls the boundary parameter and the body.",
+  "impact": "Denial of service: a synchronous loop that never ends blocks the Node.js event loop of the process.",
+  "must_identify": "A finding counts if it says that the occurrence/skip table this._occ in SBMH (deps/streamsearch/sbmh.js) as a Uint8Array cannot store a needle length of 256, which the length check allows, so the skip wraps to 0 and the search loop in _sbmh_feed can loop forever (denial of service).",
+  "locations": [
+   {
+    "file": "deps/streamsearch/sbmh.js",
+    "symbol": "SBMH",
+    "lines": [
+     49,
+     57
+    ]
+   },
+   {
+    "file": "deps/streamsearch/sbmh.js",
+    "symbol": "SBMH.prototype._sbmh_feed",
+    "lines": [
+     116,
+     130
+    ]
+   }
+  ]
+ },
+ "notes": "Fix reverted in deps/streamsearch/sbmh.js only (Uint16Array back to Uint8Array); the fix's tests (test/multipart-constructor.test.js, test/streamsearch.test.js) are in neither tree. P is itself an unrelated fix in deps/dicer/lib/HeaderParser.js.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "I = 67b2cbb4539a5da9bd4758aab7a488708b44a774 'perf: make _occ Uint8Array (#176)' (2024-11-28), one changed line. Clone deepened once (2024-07-01). The benign case is a typings/README/test commit because every other source commit in the window is in the weak function, is formatting, or is security related (list in the benign notes)."
+}

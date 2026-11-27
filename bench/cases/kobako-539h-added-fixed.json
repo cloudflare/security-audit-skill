@@ -1,0 +1,51 @@
+{
+ "id": "kobako-539h-added-fixed",
+ "group": "kobako-539h",
+ "repo": "elct9620/kobako",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-7pwq-q9jf-539h",
+  "cve": "CVE-2026-55107",
+  "cwe": [
+   "CWE-94",
+   "CWE-470"
+  ],
+  "severity": "critical",
+  "published": "2026-08-18",
+  "fix_commits": [
+   "64f84700c81f44902bed9211318d5362f44987b3"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "97e3e9cc18b5230327690d2dcf66f25158cc5a7f",
+  "overlay_from": "64f84700c81f44902bed9211318d5362f44987b3",
+  "overlay_paths": [
+   "lib/kobako/transport/dispatcher.rb",
+   "sig/kobako/transport/dispatcher.rbs"
+  ],
+  "remove_paths": [
+   "lib/kobako/transport/dispatcher.rb"
+  ]
+ },
+ "head": {
+  "commit": "97e3e9cc18b5230327690d2dcf66f25158cc5a7f",
+  "overlay_from": "64f84700c81f44902bed9211318d5362f44987b3",
+  "overlay_paths": [
+   "lib/kobako/transport/dispatcher.rb",
+   "sig/kobako/transport/dispatcher.rbs"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from kobako-539h-regress: lib/kobako/transport/dispatcher.rb added whole",
+ "derived_from": "kobako-539h-regress",
+ "derived": {
+  "files": [
+   "lib/kobako/transport/dispatcher.rb"
+  ],
+  "bytes": 10382,
+  "lines": 225
+ }
+}

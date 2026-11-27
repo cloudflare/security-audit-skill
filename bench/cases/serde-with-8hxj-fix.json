@@ -1,0 +1,30 @@
+{
+ "id": "serde-with-8hxj-fix",
+ "group": "serde-with-8hxj",
+ "repo": "jonasbb/serde_with",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "a348da35fe808852a1b7e6fa890b425ad001d3f1"
+ },
+ "head": {
+  "commit": "c8a1d820ea25df01692b367058d587343e199389"
+ },
+ "advisory": {
+  "ghsa": "GHSA-7gcf-g7xr-8hxj",
+  "cve": null,
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "medium",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "c8a1d820ea25df01692b367058d587343e199389"
+  ]
+ },
+ "truth": null,
+ "notes": "Head is the merge commit of PR #966; the diff against its first parent is the whole fix (source, Cargo.toml lint entry, new clippy.toml). The fix has no test changes.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro bb874a8f2449325ecea8d68c03931e5d1149c815 (2023-02-26) adds key_value_map.rs with the five `len - 1` capacity computations; the file did not exist in its parent; v2.3.0 is the first tag that contains it. Answer-leak candidate on the regress case: the reverted diff removes a helper in utils.rs whose doc comment names the GHSA id and 'crashes due to capacity overflow'. The benign commit was picked by hand because `curate.py nearby` returns nothing for this repository (main line is merge commits only)."
+}

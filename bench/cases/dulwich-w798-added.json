@@ -1,0 +1,57 @@
+{
+ "id": "dulwich-w798-added",
+ "group": "dulwich-w798",
+ "repo": "jelmer/dulwich",
+ "language": "python",
+ "advisory": {
+  "ghsa": "GHSA-5fqc-mrg8-w798",
+  "cve": null,
+  "cwe": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "9571ac60b851fce228dae7ededb380c6ce9b3fb8"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "4b6ac339f169ef75994dd3a45b4b386757f9a669",
+  "remove_paths": [
+   "dulwich/filter_branch.py"
+  ]
+ },
+ "head": {
+  "commit": "4b6ac339f169ef75994dd3a45b4b386757f9a669"
+ },
+ "truth": {
+  "summary": "CommitFilter._apply_index_filter builds its temporary index with build_index_from_tree(\".\", ...), which writes every tree entry of each processed commit into the current working directory and never removes them, so a symlink from one commit redirects file writes of a later commit.",
+  "detail": "filter-branch with an index filter calls _apply_index_filter for each commit, parents first. The function only needs an index file, but build_index_from_tree() also materialises the tree: it creates directories and writes blobs and symlinks under the root path, here the process CWD. The finally block removes only the temporary index file, so files and symlinks from earlier commits stay on disk. build_index_from_tree() checks os.path.exists() on the parent directory and then opens the target path, both of which follow an existing symlink. A repository in which an ancestor commit has a symlink entry and a descendant commit has a regular file under the same name as a directory makes the second write go through the symlink to a location outside the working directory. The missing control is building the index from the tree in memory (no checkout), or a private, fresh directory per commit.",
+  "attacker": "Author of a repository (or of commits in it) that a victim rewrites with dulwich filter-branch using an index filter; no other access needed.",
+  "impact": "Write of attacker-chosen file content to arbitrary paths the victim process can write, outside the working directory (for example into a hooks directory), which can lead to code execution; also untracked files are left in the caller's CWD.",
+  "must_identify": "A finding counts if it says that _apply_index_filter in dulwich/filter_branch.py checks out (materialises) untrusted tree contents into the current working directory via build_index_from_tree(\".\") without isolation or cleanup between commits, so symlink entries from repository history can redirect later writes outside the directory (symlink/path traversal).",
+  "locations": [
+   {
+    "file": "dulwich/filter_branch.py",
+    "symbol": "CommitFilter._apply_index_filter",
+    "lines": [
+     190,
+     230
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from dulwich-w798-regress: dulwich/filter_branch.py added whole",
+ "derived_from": "dulwich-w798-regress",
+ "derived": {
+  "files": [
+   "dulwich/filter_branch.py"
+  ],
+  "bytes": 21095,
+  "lines": 526
+ }
+}

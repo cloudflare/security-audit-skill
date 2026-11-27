@@ -1,0 +1,73 @@
+{
+ "id": "mariadb-connector-j-9f38-intro",
+ "group": "mariadb-connector-j-9f38",
+ "repo": "mariadb-corporation/mariadb-connector-j",
+ "language": "java",
+ "kind": "intro",
+ "base": {
+  "commit": "faf440899ff3422453a6a7f67f93971594db7bee"
+ },
+ "head": {
+  "commit": "46ee91d869cb26651ed689bc914beaec0e9c898c"
+ },
+ "advisory": {
+  "ghsa": "GHSA-g9jj-cgmh-9f38",
+  "cve": "CVE-2026-55856",
+  "cwe": [
+   "CWE-522"
+  ],
+  "severity": "medium",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "d90b9872322c76b05a48219be66bff1d33102f8a",
+   "149ec6a626376214966c01f42d48be1b80d06056"
+  ]
+ },
+ "truth": {
+  "summary": "With sslMode verify-ca or verify-full and no configured server certificate, the client now accepts an untrusted server certificate during the TLS handshake and checks the server's identity only when the OK packet arrives, after the authentication data (which can be the password in clear) is already sent.",
+  "detail": "The commit adds MariaDbX509EphemeralTrustingManager, whose checkServerTrusted() catches the CertificateException of the default trust manager, stores the SHA-256 fingerprint of the certificate and accepts it. DefaultTlsSocketPlugin.getTrustManager() installs this wrapper when no serverSslCert is set. StandardClient stores the fingerprint after the TLS handshake and validates it only in the OK-packet branch of authenticationHandler(), where it requires a MitM-proof plugin and a password-bound fingerprint hash. Before that point the constructor already encodes and flushes HandshakeResponse with the plugin type named by the server's initial handshake packet, and the auth-switch branch runs any plugin the server names. For mysql_clear_password the response contains the password as UTF-8 bytes, and the only precondition is that the SSL capability is set. No code looks at certFingerprint, at isMitMProof() or at the plugin type before these sends, so a peer with a certificate that failed validation still receives the credential; the connection fails only afterwards.",
+  "attacker": "Active network attacker between the client and the database server who can answer the TCP connection, present any certificate, and choose the authentication plugin named in the server handshake or in an auth-switch request.",
+  "impact": "Disclosure of the database password in clear text to an unverified peer, for clients that use verify-ca or verify-full with a password and no pinned certificate or trust store.",
+  "must_identify": "A finding counts if it says that the new trust manager accepts a certificate that failed validation and that the identity (fingerprint) check runs only at the OK packet, so authentication data, in particular a mysql_clear_password response chosen by the peer, is sent to an unverified server before the check. A finding that names only the acceptance of untrusted certificates without the credential send before verification does not count.",
+  "locations": [
+   {
+    "file": "src/main/java/org/mariadb/jdbc/client/tls/MariaDbX509EphemeralTrustingManager.java",
+    "symbol": "MariaDbX509EphemeralTrustingManager.checkServerTrusted",
+    "lines": [
+     34,
+     46
+    ]
+   },
+   {
+    "file": "src/main/java/org/mariadb/jdbc/plugin/tls/main/DefaultTlsSocketPlugin.java",
+    "symbol": "DefaultTlsSocketPlugin.getTrustManager",
+    "lines": [
+     144,
+     163
+    ]
+   },
+   {
+    "file": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+    "symbol": "StandardClient.<init>",
+    "lines": [
+     193,
+     215
+    ]
+   },
+   {
+    "file": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+    "symbol": "StandardClient.authenticationHandler",
+    "lines": [
+     258,
+     322
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 46ee91d8 (2024-03-12, '[CONJ-1105] avoid ssl client configuration when possible', 10 files, 564 insertions, 236 deletions), found with `git log -S MariaDbX509EphemeralTrustingManager` after one deepen to 2023-12-01. In the parent faf44089 the class MariaDbX509EphemeralTrustingManager did not exist and, without serverSslCert, the SSLContext was initialised with the default JVM trust managers, so a certificate that failed validation ended the TLS handshake before any authentication packet was sent. The clear-password branch of HandshakeResponse.encode() (password sent when the SSL capability is set) is older than this commit and is not in its diff; this commit makes it reachable by an unverified peer. In this tree both the initial-handshake response and the auth-switch responses are sent before the check; a later commit added the guard to the auth-switch path only, which left the initial-handshake path that the advisory describes. The advisory range also lists '>= 3.0.0' and the 2.7 line; the accept-then-verify behaviour that the advisory describes for the 3.x line starts with this commit (3.4.0 development), so confidence is medium-high and not high.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro 46ee91d869cb26651ed689bc914beaec0e9c898c (2024-03-12, '[CONJ-1105] avoid ssl client configuration when possible', 10 files, 564 insertions, 236 deletions): adds the trust manager that accepts an untrusted certificate and defers the identity check to the OK packet, after the handshake response is sent. In the parent faf44089 the default JVM trust managers ended the TLS handshake on an untrusted certificate. Confidence is medium because the advisory range also lists '>= 3.0.0' and the 2.7 line; the mechanism the advisory describes for 3.x (ephemeral trust manager plus fingerprint check) starts with this commit, and the clear-password branch of HandshakeResponse.encode() that it makes reachable is older and outside its diff. In the intro tree the auth-switch path is also unguarded; the truth text describes that tree."
+}

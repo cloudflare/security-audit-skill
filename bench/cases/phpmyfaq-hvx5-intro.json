@@ -1,0 +1,79 @@
+{
+ "group": "phpmyfaq-hvx5",
+ "repo": "thorsten/phpMyFAQ",
+ "language": "php",
+ "id": "phpmyfaq-hvx5-intro",
+ "kind": "intro",
+ "base": {
+  "commit": "888495ac6e8d22060b6188c127c8c84f8947d269"
+ },
+ "head": {
+  "commit": "5097dff341fb01e93e8561e7261b3ae657df715a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-8gpw-xvpf-hvx5",
+  "cve": "CVE-2026-56737",
+  "cwe": [
+   "CWE-287"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "6a69f6e2142fde722165c65b7e0a49f3176e87be",
+   "410208b90f1d01534812ac5203d3e8d9c7bd591f"
+  ]
+ },
+ "truth": {
+  "summary": "The new two-factor step in index.php and admin/index.php logs in the user whose id is in the POST field 'userid' when the submitted TOTP token is valid, with no server-side state that proves the password step was passed for that user.",
+  "detail": "The commit adds two-factor login. After a correct password, CurrentUser::login returns without a logged-in session and the twofactor template is shown with the user id in a hidden form field. The token form posts 'token' and 'userid' back to index.php (and admin/index.php). The new block loads the user with getUserById($userid), calls Twofactor::validateToken($token, $userid) and on success sets $auth = true and calls CurrentUser::twofactorSuccess(), which marks the session as logged in. Nothing binds this request to an earlier password check: the user id comes only from the request and the session holds no pending-login marker. The block also has no limit on the number of token attempts.",
+  "attacker": "A remote unauthenticated client that can send POST requests to the public or admin entry page. It needs the numeric id of an account with two-factor authentication enabled and a valid 6-digit token for that account (known, or found by repeated attempts because there is no attempt limit).",
+  "impact": "Login as the target account, including administrator accounts, without the account password: the two-factor step alone is sufficient, so the password factor is bypassed.",
+  "must_identify": "A finding counts if it says that the two-factor token check added to phpmyfaq/index.php or phpmyfaq/admin/index.php (the block that calls Twofactor::validateToken and CurrentUser::twofactorSuccess) trusts the client-supplied 'userid' and does not verify that the password step was completed for that user in the same session.",
+  "locations": [
+   {
+    "file": "phpmyfaq/index.php",
+    "symbol": "two-factor token block",
+    "lines": [
+     150,
+     168
+    ]
+   },
+   {
+    "file": "phpmyfaq/index.php",
+    "symbol": "POST token/userid input",
+    "lines": [
+     129,
+     130
+    ]
+   },
+   {
+    "file": "phpmyfaq/admin/index.php",
+    "symbol": "two-factor token block",
+    "lines": [
+     147,
+     173
+    ]
+   },
+   {
+    "file": "phpmyfaq/src/phpMyFAQ/User/CurrentUser.php",
+    "symbol": "CurrentUser::twofactorSuccess",
+    "lines": [
+     244,
+     252
+    ]
+   },
+   {
+    "file": "phpmyfaq/src/phpMyFAQ/Twofactor.php",
+    "symbol": "Twofactor::validateToken",
+    "lines": [
+     61,
+     73
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 5097dff3 (2023-03-12, 'Twofactor-Authentification (#2362)', 23 files, about 560 changed lines), first in the 3.2 line, which matches the advisory's lower bound 3.2.0. The advisory lists this commit among its commit URLs; it is the introducing commit, not a fix. In I^ (888495ac) index.php and admin/index.php had no 'token'/'userid' handling, the Twofactor class and CurrentUser::twofactorSuccess did not exist, and a session became logged in only inside CurrentUser::login after the password matched. In later versions the same logic moved to AuthenticationController::check (see the regress case). The commit is older than the clone window; it was fetched by sha.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 5097dff3 (2023-03-12, two-factor feature, 23 files, 557 changed lines). The advisory lists this commit among its commit URLs; it is the introducing commit. F = 6a69f6e2 on the main line (parent 15e23617); 410208b9 is the 4.1-branch fix. At I the weakness is in phpmyfaq/index.php and phpmyfaq/admin/index.php; at P it is in AuthenticationController::check, so intro and regress locations are in different files."
+}

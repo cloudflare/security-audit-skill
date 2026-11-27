@@ -1,0 +1,52 @@
+{
+ "id": "lightrag-q5xx-regress",
+ "group": "lightrag-q5xx",
+ "repo": "HKUDS/LightRAG",
+ "language": "python",
+ "kind": "regress",
+ "base": {
+  "commit": "a1ce8a4a41ce3209be04b838775f19958fafa73d",
+  "overlay_from": "135bc9056e9ecd800c1abe2f2ce24d1a86622a54",
+  "overlay_paths": [
+   "lightrag/api/config.py",
+   "lightrag/api/lightrag_server.py",
+   "lightrag/api/login_rate_limit.py"
+  ]
+ },
+ "head": {
+  "commit": "a1ce8a4a41ce3209be04b838775f19958fafa73d"
+ },
+ "advisory": {
+  "ghsa": "GHSA-frch-4w6v-q5xx",
+  "cve": "CVE-2026-85734",
+  "cwe": [
+   "CWE-307"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "135bc9056e9ecd800c1abe2f2ce24d1a86622a54"
+  ]
+ },
+ "truth": {
+  "summary": "The POST /login handler verifies the submitted password with no limit on failed attempts: no per-client or per-account counter, lockout, or delay.",
+  "detail": "login() in create_app() takes the username and password from the form, calls auth_handler.verify_password in a worker thread and returns 401 on a mismatch or a JWT on success. Nothing records failed attempts, so a client can repeat the request for the same account without any throttle, lockout or backoff. /login is reachable without authentication by design. An attacker can therefore test passwords for a configured account at the rate the server can process requests.",
+  "attacker": "Any unauthenticated client that can reach the API server's /login endpoint, when accounts are configured.",
+  "impact": "Online password guessing without restriction; a recovered password gives full authenticated access to the API (documents, knowledge graph, administrative operations).",
+  "must_identify": "A finding counts if it says that the /login endpoint (login in lightrag/api/lightrag_server.py) has no rate limiting, lockout or attempt throttling for failed logins (or that the diff removes it), which allows brute-force password guessing.",
+  "locations": [
+   {
+    "file": "lightrag/api/lightrag_server.py",
+    "symbol": "create_app.login",
+    "lines": [
+     2264,
+     2304
+    ]
+   }
+  ]
+ },
+ "notes": "Fix adds lightrag/api/login_rate_limit.py (LoginRateLimiter), two config values in config.py and the check/record/reset calls in login(). The regress diff deletes the limiter module and those calls. env.example (comment-only documentation of the two settings) and the two new test files are not overlaid. Head (P) is itself a same-day hardening commit that moved bcrypt verification off the event loop; its code comment says rate limiting is still advisable.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "P=a1ce8a4a, F=135bc905. Overlay has the three lightrag/api source files; env.example and tests are not overlaid. Intro I=63aa4f9d (first commit with the /login route, 10 files, 203 added lines); its diff also has other weaknesses that the advisory does not cover (see the manifest notes). Benign = 699ca3ba."
+}

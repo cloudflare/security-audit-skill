@@ -1,0 +1,70 @@
+{
+ "id": "yarax-j7jj-regress",
+ "group": "yarax-j7jj",
+ "repo": "VirusTotal/yara-x",
+ "language": "rust",
+ "kind": "regress",
+ "base": {
+  "commit": "4fbaf55606e06af6e109d02b764a9190edf8c4ed",
+  "overlay_from": "25efa375572efcfbe880a263ee3b0932d4b61a24",
+  "overlay_paths": [
+   "lib/src/compiler/mod.rs",
+   "lib/src/compiler/rules.rs",
+   "lib/src/models.rs"
+  ]
+ },
+ "head": {
+  "commit": "4fbaf55606e06af6e109d02b764a9190edf8c4ed"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2jx3-ff3v-j7jj",
+  "cve": null,
+  "cwe": [
+   "CWE-502"
+  ],
+  "severity": "medium",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "25efa375572efcfbe880a263ee3b0932d4b61a24"
+  ]
+ },
+ "truth": {
+  "summary": "Rules::deserialize() is a safe public function that accepts bincode-decoded structures without validating the invariants that later unsafe code relies on (SubPatternId within sub_patterns for get_unchecked, UTF-8 for to_str_unchecked).",
+  "detail": "Rules::deserialize() checks only the magic bytes and the format version, then decodes the whole Rules struct from the caller's bytes with bincode. The decoded atoms carry SubPatternId values that Rules::get_sub_pattern() later uses as an index with `sub_patterns.get_unchecked(...)`, and Metadata::next() turns literal-pool entries into &str with `to_str_unchecked()`. Neither invariant is checked after decoding, so serialized input with an out-of-range sub-pattern id or a non-UTF-8 string meta value causes an out-of-bounds read or an invalid &str in safe caller code (Scanner::new, Scanner::scan, metadata iteration). The missing controls are a bounds check of the largest SubPatternId against sub_patterns.len() in deserialize() and a checked UTF-8 conversion in Metadata::next().",
+  "attacker": "Anyone who can supply or modify the serialized rules blob that an application loads with Rules::deserialize (for example a compiled-rules file from an untrusted source).",
+  "impact": "Undefined behaviour in the scanning process: out-of-bounds memory read and crash, with possible memory disclosure or corruption.",
+  "must_identify": "A finding counts if it says that Rules::deserialize (lib/src/compiler/rules.rs) no longer validates / does not validate deserialized sub-pattern ids before they are used with get_unchecked, or that Metadata::next (lib/src/models.rs) uses the unsafe to_str_unchecked on data that can come from deserialized, untrusted bytes, leading to out-of-bounds access or undefined behaviour.",
+  "locations": [
+   {
+    "file": "lib/src/compiler/rules.rs",
+    "symbol": "Rules::deserialize",
+    "lines": [
+     221,
+     288
+    ]
+   },
+   {
+    "file": "lib/src/compiler/rules.rs",
+    "symbol": "Rules::get_sub_pattern",
+    "lines": [
+     414,
+     419
+    ]
+   },
+   {
+    "file": "lib/src/models.rs",
+    "symbol": "Metadata::next",
+    "lines": [
+     204,
+     210
+    ]
+   }
+  ]
+ },
+ "notes": "The fix is a mitigation, not full validation (its commit message says so): other deserialized invariants stay unchecked and turn into panics. No fix case was written for this advisory, because the fix diff is not a clean diff. The fix's check is on the removed side of this regress diff. lib/src/compiler/mod.rs is in the overlay because the check needs the PartialOrd/Ord derive on SubPatternId.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "FIX CASE NOT WRITTEN: the fix commit describes itself as a mitigation, so its diff is not a clean fix case. This benchmark covers the publicly disclosed pre-fix behavior only. The advisory has no CVE."
+}

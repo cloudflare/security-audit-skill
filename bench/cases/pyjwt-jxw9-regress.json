@@ -1,0 +1,50 @@
+{
+ "id": "pyjwt-jxw9-regress",
+ "group": "pyjwt-jxw9",
+ "repo": "jpadilla/pyjwt",
+ "language": "python",
+ "kind": "regress",
+ "base": {
+  "commit": "1f8180a211256dfe5cf32294b6753f554a5a4258",
+  "overlay_from": "8b4e233a22206b34ec1186e912e75c0b2396ac07",
+  "overlay_paths": [
+   "jwt/utils.py"
+  ]
+ },
+ "head": {
+  "commit": "1f8180a211256dfe5cf32294b6753f554a5a4258"
+ },
+ "advisory": {
+  "ghsa": "GHSA-ffc3-869f-jxw9",
+  "cve": "CVE-2026-102268",
+  "cwe": [
+   "CWE-347"
+  ],
+  "severity": "critical",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "8b4e233a22206b34ec1186e912e75c0b2396ac07"
+  ]
+ },
+ "truth": {
+  "summary": "is_pem_format() uses a regex that matches only canonically laid-out PEM, so PEM encodings that the key loader still accepts are not recognised and the guard that refuses asymmetric keys as HMAC secrets is skipped.",
+  "detail": "HMACAlgorithm.prepare_key (jwt/algorithms.py) raises when the key is a PEM or SSH public key, to stop a public key being used as an HMAC secret. The PEM half of that check is is_pem_format() in jwt/utils.py, a search with _PEM_RE. The regex requires the BEGIN and END marker lines to be directly followed and preceded by an LF (optionally CRLF) line break. PEM text with whitespace next to the markers, with CR-only line endings, or folded onto one line does not match, although the cryptography PEM loader accepts the same bytes as a public key. For such a key the guard returns False and prepare_key accepts the public key bytes as an HMAC secret. When a verifier's allow-list contains both an HS* and an asymmetric algorithm and passes that key, a token signed with HMAC over the public key bytes verifies.",
+  "attacker": "A remote party who can present a JWT to a verifier that allows both HMAC and asymmetric algorithms with the same key material, and who knows the verifier's public key in the non-canonical PEM form the application holds.",
+  "impact": "Signature verification bypass by algorithm confusion: forged tokens with arbitrary claims are accepted.",
+  "must_identify": "A finding counts if it says that is_pem_format / _PEM_RE in jwt/utils.py is too strict about whitespace or line endings (does not detect all PEM forms the loader accepts), so the check that blocks asymmetric keys from being used as HMAC secrets can be bypassed.",
+  "locations": [
+   {
+    "file": "jwt/utils.py",
+    "symbol": "is_pem_format (_PEM_RE)",
+    "lines": [
+     116,
+     127
+    ]
+   }
+  ]
+ },
+ "notes": "Re-derived from the repository, not copied from the hand-written example (which used the first four ghsa characters in its id). The consumer of the guard, HMACAlgorithm.prepare_key (jwt/algorithms.py line 325, check at 331), is not in the diff. tests/test_algorithms.py is left out of the overlay.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Re-derived independently of the hand-written example; ids use the last four ghsa characters (jxw9) as the brief states, where the example file uses ffc3. Same P, F and overlay path as the example; adds cve and must_identify."
+}

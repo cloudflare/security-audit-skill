@@ -1,0 +1,52 @@
+{
+ "id": "russh-r2gm-regress",
+ "group": "russh-r2gm",
+ "repo": "Eugeny/russh",
+ "language": "rust",
+ "kind": "regress",
+ "base": {
+  "commit": "dbe2234491fcd50e0bf68438452932f918092fe0",
+  "overlay_from": "3430fd26ecafc0dc3705210f5f39a9119fa22774",
+  "overlay_paths": [
+   "russh/src/client/encrypted.rs",
+   "russh/src/server/encrypted.rs",
+   "russh/src/session.rs"
+  ]
+ },
+ "head": {
+  "commit": "dbe2234491fcd50e0bf68438452932f918092fe0"
+ },
+ "advisory": {
+  "ghsa": "GHSA-47hw-gvq5-r2gm",
+  "cve": "CVE-2026-102823",
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "3430fd26ecafc0dc3705210f5f39a9119fa22774"
+  ]
+ },
+ "truth": {
+  "summary": "The client's handler for authenticated messages (Session::client_read_authenticated) invokes channel-scoped client::Handler callbacks for whatever channel id the server sends, without checking that the id is a channel the client opened and that was confirmed.",
+  "detail": "For CHANNEL_CLOSE, CHANNEL_EOF, CHANNEL_OPEN_FAILURE, CHANNEL_DATA, CHANNEL_EXTENDED_DATA, CHANNEL_REQUEST (xon-xoff, exit-status, exit-signal and others), CHANNEL_SUCCESS and CHANNEL_FAILURE, the code decodes the recipient channel id from the packet and only uses the channel tables in optional lookups (if let Some(chan) = self.channels.get(..)), which do nothing for an unknown id. It then calls the public Handler method (channel_close, channel_eof, channel_open_failure, data, extended_data, exit_status, exit_signal, channel_success, channel_failure, ...) unconditionally. The server side has an is_established_channel() gate that drops such messages unless the encrypted channel table has a confirmed entry; the client side has no equivalent check. A server can therefore deliver lifecycle events for ids that were never opened, are not yet confirmed, or are already closed; channel ids are allocated sequentially and are predictable.",
+  "attacker": "The SSH server the client connects to (malicious, compromised, or an intermediate host the client trusts), after authentication completes.",
+  "impact": "Application Handler code receives data, exit-status, close, success or failure events for channels it never opened: forged command results or premature close in the client's bookkeeping, and panics or denial of service in applications that index per-channel state by ChannelId.",
+  "must_identify": "A finding counts if it says that the client message handling in russh/src/client/encrypted.rs (client_read_authenticated) calls channel Handler callbacks or processes channel messages without validating that the server-supplied channel id refers to an open/confirmed channel (missing or removed is_established_channel-style check).",
+  "locations": [
+   {
+    "file": "russh/src/client/encrypted.rs",
+    "symbol": "Session::client_read_authenticated",
+    "lines": [
+     476,
+     750
+    ]
+   }
+  ]
+ },
+ "notes": "Fix moves is_established_channel() from the server Session to CommonSession (session.rs) and adds the gate to every channel-scoped arm of the client handler; CHANNEL_OPEN_FAILURE is gated on existence in the encrypted channel table instead. The regress diff removes the client gates and moves the helper back to server/encrypted.rs, where the server-side checks stay in place (that part is a pure refactor and not vulnerable). The fix commit has no test or changelog files.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "P=dbe22344, F=3430fd26. Truth location is Session::client_read_authenticated in russh/src/client/encrypted.rs (a wide range, lines 476-750, because the missing check affects several message arms). Benign = 7f585b55 (empty name-list in KEXINIT, PR #710)."
+}

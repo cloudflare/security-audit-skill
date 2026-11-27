@@ -1,0 +1,68 @@
+{
+ "id": "perses-jrhx-added-fixed",
+ "group": "perses-jrhx",
+ "repo": "perses/perses",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-4227-9989-jrhx",
+  "cve": "CVE-2026-63199",
+  "cwe": [
+   "CWE-862"
+  ],
+  "severity": "high",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "2368c9ef4eb0a70fbca5df69aa20e595821ab625"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "51b7c0bba66fd2a725de9dc885808c68fbd79091",
+  "overlay_from": "2368c9ef4eb0a70fbca5df69aa20e595821ab625",
+  "overlay_paths": [
+   "internal/api/dependency/service_manager.go",
+   "internal/api/impl/proxy/globaldatasource.go",
+   "internal/api/impl/proxy/localdatasource.go",
+   "internal/api/impl/proxy/projectdatasource.go",
+   "internal/api/impl/v1/datasource/service.go",
+   "internal/api/impl/v1/globaldatasource/service.go"
+  ],
+  "remove_paths": [
+   "internal/api/impl/proxy/globaldatasource.go",
+   "internal/api/impl/proxy/localdatasource.go",
+   "internal/api/impl/proxy/projectdatasource.go",
+   "internal/api/impl/v1/datasource/service.go",
+   "internal/api/impl/v1/globaldatasource/service.go"
+  ]
+ },
+ "head": {
+  "commit": "51b7c0bba66fd2a725de9dc885808c68fbd79091",
+  "overlay_from": "2368c9ef4eb0a70fbca5df69aa20e595821ab625",
+  "overlay_paths": [
+   "internal/api/dependency/service_manager.go",
+   "internal/api/impl/proxy/globaldatasource.go",
+   "internal/api/impl/proxy/localdatasource.go",
+   "internal/api/impl/proxy/projectdatasource.go",
+   "internal/api/impl/v1/datasource/service.go",
+   "internal/api/impl/v1/globaldatasource/service.go"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from perses-jrhx-regress: internal/api/impl/proxy/globaldatasource.go, internal/api/impl/proxy/localdatasource.go, internal/api/impl/proxy/projectdatasource.go, internal/api/impl/v1/datasource/service.go, internal/api/impl/v1/globaldatasource/service.go added whole",
+ "derived_from": "perses-jrhx-regress",
+ "derived": {
+  "files": [
+   "internal/api/impl/proxy/globaldatasource.go",
+   "internal/api/impl/proxy/localdatasource.go",
+   "internal/api/impl/proxy/projectdatasource.go",
+   "internal/api/impl/v1/datasource/service.go",
+   "internal/api/impl/v1/globaldatasource/service.go"
+  ],
+  "bytes": 24898,
+  "lines": 699
+ }
+}

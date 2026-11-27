@@ -1,0 +1,197 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const test = require("node:test");
+const { advise, parseArgs, render } = require("./advise.cjs");
+
+function repoWith(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), content);
+  }
+  spawnSync("git", ["init", "-q"], { cwd: dir });
+  spawnSync("git", ["add", "."], { cwd: dir });
+  spawnSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "x"], { cwd: dir });
+  return dir;
+}
+
+const lock = (packages) => JSON.stringify({ packages: Object.fromEntries([["", { name: "root", version: "1.0.0" }], ...Object.entries(packages).map(([name, version]) => [`node_modules/${name}`, { version, resolved: `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${version}.tgz` }])]) });
+const LOCK = lock({ "@simplewebauthn/server": "13.2.2", "@types/node": "1.0.0" });
+
+test("an auth service with a security dependency gets cross-unit round 2 and the lifecycle pass", () => {
+  const code = "export function refresh(session, refresh_token) { revoke(session); return grant(oauth, nonce, cookie); }\n".repeat(80);
+  const files = { "package.json": JSON.stringify({ name: "auth-svc", dependencies: { "@simplewebauthn/server": "13.2.2", "@types/node": "1" } }, null, 2), "package-lock.json": LOCK };
+  for (let i = 0; i < 12; i += 1) files[`src/h${i}.ts`] = code;
+  const a = advise(parseArgs(["--repo", repoWith(files)]));
+  const steps = a.steps.map((s) => s.step);
+  assert.ok(steps.includes("lifecycle pass"));
+  assert.ok(steps.some((s) => s.startsWith("cross-unit pass, round 2")));
+  assert.deepEqual(a.signals.securityDeps, ["@simplewebauthn/server@13.2.2"]);
+  assert.equal(a.execution.possible, false);
+  assert.match(a.questions[0], /May I start about \d+ agent processes/);
+  assert.match(render(a), /Run, in this order:/);
+});
+
+test("a change request gets diff review only; a plain library gets no lifecycle pass", () => {
+  const repo = repoWith({ "src/a.py": "def add(a, b):\n    return a + b\n" });
+  assert.deepEqual(advise(parseArgs(["--repo", repo, "--request", "change"])).steps.map((s) => s.step), ["diff review"]);
+  const steps = advise(parseArgs(["--repo", repo])).steps.map((s) => s.step);
+  assert.ok(!steps.includes("lifecycle pass"));
+  assert.ok(steps.includes("unit review + second check"));
+  // The chain step comes after the passes that can find primitives, and costs an agent only with 2 or more of them.
+  const all = advise(parseArgs(["--repo", repo])).steps;
+  assert.equal(all.findIndex((s) => s.step === "chain step"), all.findIndex((s) => s.step === "variant search") + 1);
+  assert.match(all.find((s) => s.step === "chain step").agents, /2 or more primitives/);
+  // The variant search counts 1 agent for each 5 units, up to its limit (cross-unit.cjs VARIANTS), in the total.
+  const variants = all.find((s) => s.step === "variant search");
+  assert.equal(variants.agents, 1);
+  assert.match(variants.why, /at most 10 agents, 1 for each confirmed finding of severity medium or above and each unchecked high finding/);
+});
+
+test("--exclude leaves a directory out of the plan that the advice counts", () => {
+  const repo = repoWith({ "src/apps/dash/a.tsx": "export const a = 1;\n", "src/apps/dash/b/c.tsx": "export const c = 1;\n", "src/api/auth.ts": "export const b = 1;\n" });
+  const all = advise(parseArgs(["--repo", repo]));
+  const less = advise(parseArgs(["--repo", repo, "--exclude", "src/apps/dash"]));
+  assert.ok(less.files < all.files, `${less.files} < ${all.files}`);
+  assert.equal(less.files, 1);
+});
+
+test("deep request warns when the code cannot run", () => {
+  const repo = repoWith({ "package.json": "{}", "src/a.ts": "export const a = 1;\n" });
+  const a = advise(parseArgs(["--repo", repo, "--request", "deep"]));
+  assert.ok(a.steps.some((s) => s.step.startsWith("six-phase")));
+  assert.ok(a.warnings.some((w) => /cannot run offline/.test(w)));
+});
+
+test("--second-pass ranks the units that the first pass left open, and picks a third of them", () => {
+  const { secondPass } = require("./advise.cjs");
+  const repo = repoWith({ "a.ts": "x", "b.ts": "session refresh_token revoke oauth nonce grant\n".repeat(20), "c.ts": "y" });
+  const plan = { units: ["a.ts", "b.ts", "c.ts"].map((f, i) => ({ id: `u00${i + 1}`, files: [f], packet: `u00${i + 1}.md` })), files: { "a.ts": { unit: "u001" }, "b.ts": { unit: "u002" }, "c.ts": { unit: "u003" } } };
+  const report = { leads: [{ from: "u003" }, { from: "u003" }], open: [{ from: "u003" }], findings: [] };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "second-"));
+  fs.writeFileSync(path.join(dir, "plan.json"), JSON.stringify(plan));
+  fs.writeFileSync(path.join(dir, "findings.json"), JSON.stringify(report));
+  const r = secondPass({ repo, secondPass: path.join(dir, "findings.json"), plan: path.join(dir, "plan.json") });
+  assert.equal(r.chosen.length, 1);
+  assert.ok(["u002", "u003"].includes(r.chosen[0]));
+  assert.equal(r.rows.at(-1).id, "u001");
+});
+
+test("the history lens is a step when the history has a security fix; the stated invariants are counted", () => {
+  const repo = repoWith({ "src/a.py": "def a(name):\n    return name\n", "SECURITY.md": "- Every request must carry a valid session token.\n" });
+  let a = advise(parseArgs(["--repo", repo]));
+  assert.ok(!a.steps.some((s) => s.step === "history lens"), "one commit: no history");
+  assert.equal(a.lenses.history.reason, "no history (one commit)");
+  assert.equal(a.lenses.invariants, 1);
+  fs.writeFileSync(path.join(repo, "src", "a.py"), "def a(name):\n    return escape(name)\n");
+  spawnSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qam", "Fix XSS in a()"], { cwd: repo });
+  a = advise(parseArgs(["--repo", repo]));
+  const step = a.steps.find((s) => s.step === "history lens");
+  assert.equal(step.agents, 1);
+  assert.match(render(a), /Lenses: history 1 security-fix commits; stated invariants 1/);
+});
+
+test("routes in router or proxy configuration give the entry-point pass; a direct parser dependency gives the dependency-parser step", () => {
+  const routes = Array.from({ length: 6 }, (_, i) => ({ match: [{ path_regexp: { pattern: `^/v1/r${i}/(.*)$` } }], handle: [{ handler: "reverse_proxy" }] }));
+  const repo = repoWith({
+    "caddy.json": JSON.stringify({ apps: { http: { servers: { srv0: { routes } } } } }, null, 2),
+    "deploy/values.yaml": "probe:\n  path: /healthz\n",
+    "main.go": "package main\n\nimport \"github.com/caddyserver/caddy/v2\"\n\nfunc main() { caddy.Run(nil) }\n",
+    "go.mod": "module m\n\ngo 1.22\n\nrequire (\n\tgithub.com/caddyserver/caddy/v2 v2.11.2\n\tgopkg.in/yaml.v3 v3.0.1 // indirect\n)\n",
+  });
+  const a = advise(parseArgs(["--repo", repo]));
+  assert.equal(a.signals.configRoutes, 6, "the path key of a values file without routes is not a route");
+  assert.deepEqual(a.signals.configFiles, ["caddy.json"]);
+  const entry = a.steps.find((s) => s.step === "entry-point pass");
+  assert.ok(entry, "6 routes in configuration");
+  assert.match(entry.why, /6 of them in router or proxy configuration \(caddy\.json\)/);
+  assert.deepEqual(a.signals.parserDeps, ["github.com/caddyserver/caddy/v2 (URL, path, and request parsers)"], "an indirect module is not counted");
+  const parsersStep = a.steps.find((s) => s.step === "dependency parsers");
+  assert.equal(parsersStep.agents, 1);
+  assert.match(render(a), /Routes: \d+ in code, 6 in router or proxy configuration\. Parser dependencies: github\.com\/caddyserver\/caddy\/v2/);
+  const plain = advise(parseArgs(["--repo", repoWith({ "src/a.py": "def add(a, b):\n    return a + b\n" })]));
+  assert.ok(!plain.steps.some((s) => ["entry-point pass", "dependency parsers"].includes(s.step)));
+});
+
+test("the advice names the threat model file, also at a path that is not a known one", () => {
+  const found = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", ".scanner/threat_model.md": "# Threat model\n" })]));
+  assert.equal(found.threat_model, ".scanner/threat_model.md");
+  assert.match(render(found), /^advise: .* Threat model: \.scanner\/threat_model\.md\. /);
+  const none = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n" })]));
+  assert.equal(none.threat_model, null);
+  assert.match(render(none), / Threat model: no\. /);
+  assert.ok(none.questions.some((q) => /no threat model file/.test(q)));
+});
+
+test("round 2 is listed when the selection of round 2 can choose a package, and not without a lockfile; the target is not its own dependency", () => {
+  const { fetchablePackages } = require("./unit-review/cross-unit.cjs");
+  const code = "pub fn decode(token: &str) -> bool { !token.is_empty() }\n";
+  // A library crate with no Cargo.lock: the [package] lines name the target, not a dependency, and nothing can be fetched.
+  const cargo = '[package]\nname = "acme-jose"\nhomepage = "https://example.com/acme-jose"\nrepository = "https://example.com/acme-jose.git"\n\n[dependencies]\nbase64 = "0.22"\n';
+  let a = advise(parseArgs(["--repo", repoWith({ "Cargo.toml": cargo, "src/lib.rs": code })]));
+  assert.deepEqual(a.signals.securityDeps, []);
+  assert.ok(!a.steps.some((s) => /round 2|dependency/.test(s.step)), a.steps.map((s) => s.step).join(", "));
+  assert.doesNotMatch(render(a), /acme-jose/);
+  // With a lockfile, the selection of round 2 can choose a public locked package: advise lists round 2 after the dependency check.
+  const lockfile = '[[package]]\nname = "acme-jose"\nversion = "1.0.0"\n\n[[package]]\nname = "base64"\nversion = "0.22.1"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n';
+  const repo = repoWith({ "Cargo.toml": cargo, "Cargo.lock": lockfile, "src/lib.rs": code });
+  a = advise(parseArgs(["--repo", repo]));
+  const steps = a.steps.map((s) => s.step);
+  assert.ok(steps.indexOf("cross-unit pass, round 2 with context") > steps.indexOf("dependency check"), steps.join(", "));
+  assert.match(a.steps.find((s) => s.step.startsWith("cross-unit pass, round 2")).why, /at most 5 of the 1 public locked packages/);
+  assert.doesNotMatch(render(a), /acme-jose/);
+  const scan = require("./deps/scan-deps.cjs");
+  assert.deepEqual(fetchablePackages(scan.collect(scan.parseArgs(["--repo", repo, "--out", os.tmpdir()])).packages).map((p) => p.name), ["base64"]);
+});
+
+test("the dependency-parser step comes only with the dependency check that it needs, also for a pom.xml", () => {
+  const pom = "<project><dependencies><dependency><groupId>com.google.code.gson</groupId><artifactId>gson</artifactId><version>2.10.1</version></dependency></dependencies></project>\n";
+  const a = advise(parseArgs(["--repo", repoWith({ "pom.xml": pom, "src/main/java/A.java": "class A { com.google.gson.Gson g; }\n" })]));
+  const steps = a.steps.map((s) => s.step);
+  assert.ok(steps.includes("dependency parsers"), steps.join(", "));
+  assert.ok(steps.indexOf("dependency check") >= 0 && steps.indexOf("dependency check") < steps.indexOf("dependency parsers"), steps.join(", "));
+});
+
+test("order: the variant search after round 2, the lifecycle pass, and the entry-point pass; the chain step last; each pass that makes findings is followed by the second check of its new findings", () => {
+  const code = "export function refresh(session, refresh_token) { revoke(session); return grant(oauth, nonce, cookie); }\n".repeat(80);
+  const routes = Array.from({ length: 25 }, (_, i) => `router.get("/r${i}", h);\n`).join("");
+  const files = { "package.json": JSON.stringify({ name: "auth-svc", dependencies: { "@simplewebauthn/server": "13.2.2" } }), "package-lock.json": LOCK, "src/routes.ts": routes };
+  for (let i = 0; i < 12; i += 1) files[`src/h${i}.ts`] = code;
+  const a = advise(parseArgs(["--repo", repoWith(files)]));
+  const steps = a.steps.map((s) => s.step);
+  const at = (name) => steps.findIndex((s) => s.startsWith(name));
+  for (const before of ["cross-unit pass, round 1", "dependency check", "cross-unit pass, round 2", "lifecycle pass", "entry-point pass"]) {
+    assert.ok(at(before) >= 0 && at(before) < at("variant search"), `${before} before the variant search: ${steps.join(", ")}`);
+  }
+  assert.equal(steps.at(-1), "chain step");
+  for (const s of a.steps.filter((x) => x.step !== "unit review + second check")) assert.match(s.check || "", /second check of its new findings/, s.step);
+  assert.match(render(a), /\d+\. variant search \([^)]*\): \d+ agents?[^.]*; then the second check of its new findings/);
+});
+
+test("the estimate: the agents of each step, the dependency check at the measured median, and 1 check agent after each pass; the hours from the total (COST)", () => {
+  const { COST } = require("./advise.cjs");
+  const files = { "package.json": JSON.stringify({ name: "svc", dependencies: { "@simplewebauthn/server": "13.2.2" } }), "package-lock.json": LOCK };
+  for (let i = 0; i < 30; i += 1) files[`src/d${i}/a.py`] = `def f${i}(x):\n    return x\n`;
+  const a = advise(parseArgs(["--repo", repoWith(files)]));
+  const dep = a.steps.find((s) => s.step === "dependency check");
+  assert.equal(dep.agents, COST.reachAgents);
+  assert.match(dep.basis, /1 agent for each 10 affected packages/);
+  const total = a.steps.reduce((n, s) => n + (typeof s.agents === "number" ? s.agents : 0) + (s.check ? COST.checkAgents : 0), 0);
+  assert.ok(total > a.steps.reduce((n, s) => n + (typeof s.agents === "number" ? s.agents : 0), 0), "the check agents are counted");
+  const hours = Math.round(((COST.fixedMinutes + (COST.agentMinutes * total) / COST.parallel) / 60) * 10) / 10;
+  assert.equal(a.questions[0], `May I start about ${total} agent processes, ${COST.parallel} at a time, for about ${hours} hours at effort medium (high takes longer)? (DELEGATION.md)`);
+  assert.equal(a.steps[0].agents, a.units + Math.ceil((a.units * COST.findingsPerUnit) / 10), "the unit review and its checkers");
+});
+
+test("a full audit asks whether the code is high-stakes and offers the second unit pass; a change request does not", () => {
+  const repo = repoWith({ "src/a.py": "X = 1\n", "src/b.py": "Y = 2\n" });
+  assert.ok(advise(parseArgs(["--repo", repo])).questions.some((q) => /second unit pass/.test(q)));
+  assert.ok(!advise(parseArgs(["--repo", repo, "--request", "change"])).questions.some((q) => /second unit pass/.test(q)));
+  // One question names both ways: the second unit pass, and a second full audit merged with final-report.cjs --also.
+  const asked = advise(parseArgs(["--repo", repo])).questions.filter((q) => /second unit pass|--also/.test(q));
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /second full audit into another directory[^?]*final-report\.cjs --also/);
+});

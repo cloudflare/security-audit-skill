@@ -1,0 +1,85 @@
+{
+ "id": "devalue-c4qm-added",
+ "group": "devalue-c4qm",
+ "repo": "sveltejs/devalue",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-j22f-vq7h-c4qm",
+  "cve": "CVE-2026-92708",
+  "cwe": [
+   "CWE-200",
+   "CWE-226"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "46dc877b3570dafb1cd3291b9bb48cecef8f7266"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "84f6f67999104e36940f744bec0443536de1b463",
+  "remove_paths": [
+   "src/operations.js",
+   "src/uneval.js"
+  ]
+ },
+ "head": {
+  "commit": "84f6f67999104e36940f744bec0443536de1b463"
+ },
+ "truth": {
+  "summary": "stringify and uneval serialise a typed array by emitting its whole backing ArrayBuffer plus view offsets; for a Node Buffer the backing store is the shared allocation pool, so memory outside the view is written into the output.",
+  "detail": "For every typed-array view, stringify obtains the buffer through ops.viewInfo, which returns view.buffer, and uneval walks and emits thing.buffer followed by a subarray() call. This keeps views that share one ArrayBuffer linked after a round trip, but it serialises every byte of the backing buffer, not only the bytes the view covers. A small Node Buffer is a Uint8Array view on a pooled ArrayBuffer that is shared process-wide and holds other data. No check treats a Buffer differently and no copy of the view's own bytes is made before serialisation. Output that is sent to a client, for example server-rendered page data, then contains unrelated process memory.",
+  "attacker": "Any remote client that receives output of stringify or uneval for a value that contains a Node Buffer (for example a public server-rendered page whose data includes a Buffer); the attacker supplies no special input.",
+  "impact": "Disclosure of unrelated process memory from the Buffer pool, which can include data of other requests such as bodies or credentials.",
+  "must_identify": "A finding counts if it says that typed-array serialisation in viewInfo (src/operations.js) or in uneval (src/uneval.js) emits the entire backing ArrayBuffer and not only the view's bytes, so memory outside the view (for example the Node Buffer pool) is disclosed.",
+  "locations": [
+   {
+    "file": "src/operations.js",
+    "symbol": "viewInfo",
+    "lines": [
+     79,
+     85
+    ]
+   },
+   {
+    "file": "src/uneval.js",
+    "symbol": "uneval (walk, typed-array case)",
+    "lines": [
+     121,
+     135
+    ]
+   },
+   {
+    "file": "src/uneval.js",
+    "symbol": "uneval (stringify, typed-array case)",
+    "lines": [
+     335,
+     363
+    ]
+   },
+   {
+    "file": "src/uneval.js",
+    "symbol": "uneval (reconstruction, typed-array case)",
+    "lines": [
+     513,
+     543
+    ]
+   }
+  ]
+ },
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from devalue-c4qm-regress: src/operations.js, src/uneval.js added whole",
+ "derived_from": "devalue-c4qm-regress",
+ "derived": {
+  "files": [
+   "src/operations.js",
+   "src/uneval.js"
+  ],
+  "bytes": 27336,
+  "lines": 919
+ }
+}

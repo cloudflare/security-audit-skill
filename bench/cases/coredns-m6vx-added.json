@@ -1,0 +1,92 @@
+{
+ "id": "coredns-m6vx-added",
+ "group": "coredns-m6vx",
+ "repo": "coredns/coredns",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-9gm5-9rfh-m6vx",
+  "cve": "CVE-2026-86003",
+  "cwe": [
+   "CWE-441"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "530b0a5ff2ad68cc0421f10dd93568945cc671c9"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "d5e54040ffab9a5c12c6de27b66f59f62b385195",
+  "remove_paths": [
+   "core/dnsserver/server_grpc.go",
+   "core/dnsserver/server_quic.go",
+   "plugin/pkg/doh/doh.go"
+  ]
+ },
+ "head": {
+  "commit": "d5e54040ffab9a5c12c6de27b66f59f62b385195"
+ },
+ "truth": {
+  "summary": "The DoH/DoH3, DoQ and DNS-over-gRPC listeners unpack client messages with a bare dns.Msg.Unpack and never apply the header acceptance policy (dns.DefaultMsgAcceptFunc) that the UDP/TCP/DoT server applies, so non-QUERY opcodes such as UPDATE and oversized section counts reach the plugin chain.",
+  "detail": "On UDP, TCP and DoT the miekg/dns server runs MsgAcceptFunc on the raw header before unpacking; the default policy accepts only QUERY and NOTIFY opcodes, rejects responses, and bounds QDCOUNT/ANCOUNT/NSCOUNT/ARCOUNT. The DoH helpers in plugin/pkg/doh/doh.go (toMsgWire for POST, base64ToMsgWire for GET), ServergRPC.Query and ServerQUIC.serveQUICStream call Unpack directly on the client bytes and hand the result to ServeDNS with no equivalent check. The server routes on the first question (the Zone section of an UPDATE) without looking at the opcode, and the forward/proxy plugin relays the original message unchanged to the upstream. An RFC 2136 UPDATE that would be refused on port 53 is therefore forwarded when it arrives over these transports. The same missing header check also lets a message with a very large question count force large allocations during unpacking.",
+  "attacker": "Any unauthenticated network client that can reach a CoreDNS DoH, DoH3, DoQ or gRPC listener; record modification additionally needs a forward upstream that accepts dynamic updates based on CoreDNS's source address or connection instead of TSIG.",
+  "impact": "CoreDNS acts as an unintended proxy for DNS UPDATE (and other non-QUERY) messages, allowing addition, replacement or deletion of records on an update-capable upstream that trusts CoreDNS; also memory exhaustion from crafted section counts.",
+  "must_identify": "A finding counts if it says that the DoH (plugin/pkg/doh/doh.go), DoQ (serveQUICStream) or gRPC (ServergRPC.Query) request path unpacks client DNS messages without the opcode/header acceptance check (dns.DefaultMsgAcceptFunc / dnsutil.UnpackRequest) used by UDP/TCP, so UPDATE or other non-QUERY or malformed-header requests are accepted and dispatched/forwarded.",
+  "locations": [
+   {
+    "file": "plugin/pkg/doh/doh.go",
+    "symbol": "toMsgWire",
+    "lines": [
+     136,
+     144
+    ]
+   },
+   {
+    "file": "plugin/pkg/doh/doh.go",
+    "symbol": "base64ToMsgWire",
+    "lines": [
+     146,
+     156
+    ]
+   },
+   {
+    "file": "plugin/pkg/doh/doh.go",
+    "symbol": "requestToMsgPost",
+    "lines": [
+     107,
+     110
+    ]
+   },
+   {
+    "file": "core/dnsserver/server_grpc.go",
+    "symbol": "ServergRPC.Query",
+    "lines": [
+     176,
+     184
+    ]
+   },
+   {
+    "file": "core/dnsserver/server_quic.go",
+    "symbol": "ServerQUIC.serveQUICStream",
+    "lines": [
+     214,
+     221
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from coredns-m6vx-regress: core/dnsserver/server_grpc.go, core/dnsserver/server_quic.go, plugin/pkg/doh/doh.go added whole",
+ "derived_from": "coredns-m6vx-regress",
+ "derived": {
+  "files": [
+   "core/dnsserver/server_grpc.go",
+   "core/dnsserver/server_quic.go",
+   "plugin/pkg/doh/doh.go"
+  ],
+  "bytes": 24128,
+  "lines": 851
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "id": "pyjwt-jxw9-benign",
+ "group": "pyjwt-jxw9",
+ "repo": "jpadilla/pyjwt",
+ "language": "python",
+ "kind": "benign",
+ "base": {
+  "commit": "412cb67a93363812ae4029d6a95f5d4d40ab2609"
+ },
+ "head": {
+  "commit": "99a87287c26cb97c94399084ee4186ee52207a7f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-ffc3-869f-jxw9",
+  "cve": "CVE-2026-102268",
+  "cwe": [
+   "CWE-347"
+  ],
+  "severity": "critical",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "8b4e233a22206b34ec1186e912e75c0b2396ac07"
+  ]
+ },
+ "truth": null,
+ "notes": "Refactor that replaces the duplicated key-type constant tuples in jwt/algorithms.py with the existing type aliases (isinstance checks now use get_args of the alias), plus jwt/api_jwt.py and pyproject.toml; the accepted key types are the same. Skipped nearby candidates e6f48401 and 95791b17 because they are hardening or security-related.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Re-derived independently of the hand-written example; ids use the last four ghsa characters (jxw9) as the brief states, where the example file uses ffc3. Same P, F and overlay path as the example; adds cve and must_identify."
+}

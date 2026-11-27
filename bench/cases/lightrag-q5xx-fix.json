@@ -1,0 +1,30 @@
+{
+ "id": "lightrag-q5xx-fix",
+ "group": "lightrag-q5xx",
+ "repo": "HKUDS/LightRAG",
+ "language": "python",
+ "kind": "fix",
+ "base": {
+  "commit": "a1ce8a4a41ce3209be04b838775f19958fafa73d"
+ },
+ "head": {
+  "commit": "135bc9056e9ecd800c1abe2f2ce24d1a86622a54"
+ },
+ "advisory": {
+  "ghsa": "GHSA-frch-4w6v-q5xx",
+  "cve": "CVE-2026-85734",
+  "cwe": [
+   "CWE-307"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "135bc9056e9ecd800c1abe2f2ce24d1a86622a54"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit (PR #3424): in-process sliding-window limiter keyed by client IP + username. Limiter state is per process and the key uses request.client.host, as the commit message and env.example state; these are documented design limits, not the advisory's vulnerability.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "P=a1ce8a4a, F=135bc905. Overlay has the three lightrag/api source files; env.example and tests are not overlaid. Intro I=63aa4f9d (first commit with the /login route, 10 files, 203 added lines); its diff also has other weaknesses that the advisory does not cover (see the manifest notes). Benign = 699ca3ba."
+}

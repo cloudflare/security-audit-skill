@@ -1,0 +1,89 @@
+{
+ "id": "mediasoup-fhmq-regress",
+ "group": "mediasoup-fhmq",
+ "repo": "versatica/mediasoup",
+ "language": "cpp",
+ "kind": "regress",
+ "base": {
+  "commit": "7164c6ba1c31accc8dc39c08106c7ff6fd381ddd",
+  "overlay_from": "9c1a90a8f9206b965e727d134846fb42df4980a7",
+  "overlay_paths": [
+   "worker/include/RTC/SCTP/association/Association.hpp",
+   "worker/include/RTC/SCTP/association/StateCookie.hpp",
+   "worker/include/RTC/SCTP/packet/parameters/StateCookieParameter.hpp",
+   "worker/include/RTC/SCTP/public/SctpOptions.hpp",
+   "worker/include/RTC/Transport.hpp",
+   "worker/src/RTC/DirectTransport.cpp",
+   "worker/src/RTC/PipeTransport.cpp",
+   "worker/src/RTC/PlainTransport.cpp",
+   "worker/src/RTC/SCTP/association/Association.cpp",
+   "worker/src/RTC/SCTP/association/StateCookie.cpp",
+   "worker/src/RTC/SCTP/packet/parameters/StateCookieParameter.cpp",
+   "worker/src/RTC/SCTP/public/SctpOptions.cpp",
+   "worker/src/RTC/Transport.cpp",
+   "worker/src/RTC/WebRtcTransport.cpp"
+  ]
+ },
+ "head": {
+  "commit": "7164c6ba1c31accc8dc39c08106c7ff6fd381ddd"
+ },
+ "advisory": {
+  "ghsa": "GHSA-p7x2-g5cq-fhmq",
+  "cve": "CVE-2026-55663",
+  "cwe": [
+   "CWE-345"
+  ],
+  "severity": "medium",
+  "published": "2026-08-25",
+  "fix_commits": [
+   "9c1a90a8f9206b965e727d134846fb42df4980a7"
+  ]
+ },
+ "truth": {
+  "summary": "The SCTP State Cookie carries no MAC: Association::HandleReceivedCookieEchoChunk() accepts any COOKIE-ECHO whose cookie has the fixed length and the two public magic constants, so the peer can forge the cookie.",
+  "detail": "StateCookie::Write() serialises the association parameters (verification tags, initial TSNs, receiver window, tie-tag, capabilities) with two hardcoded magic values and no keyed MAC or timestamp. On COOKIE-ECHO, StateCookie::Parse()/IsMediasoupStateCookie() checks only the length and the magic values, and HandleReceivedCookieEchoChunk() (no TCB) then only compares the packet verification tag with the local verification tag stored in the same cookie, a value the sender also controls. The handler then moves to ESTABLISHED and creates the transmission control block from the cookie fields. RFC 9260 section 5.1.3 requires the cookie to be protected by a MAC keyed with a secret, and section 5.1.4 requires that MAC and the cookie lifetime to be checked. On PlainTransport and PipeTransport the SCTP traffic is not inside DTLS, so nothing else authenticates the cookie.",
+  "attacker": "Party able to send UDP packets that the PlainTransport or PipeTransport accepts as coming from its remote peer (on-path or spoofed source address, or any source when comedia is enabled), with SCTP enabled on that transport and no DTLS protection.",
+  "impact": "An SCTP association is established without the INIT / INIT-ACK handshake and with attacker-chosen parameters; the attacker can then inject SCTP data (DataChannel / data consumer messages) as the trusted peer.",
+  "must_identify": "A finding counts if it says that the SCTP State Cookie is not authenticated (no MAC / per-instance secret, only length and magic-value checks, no staleness check) so a COOKIE-ECHO with a forged cookie is accepted in Association::HandleReceivedCookieEchoChunk / StateCookie, or that the cookie MAC generation and verification are removed for plain and pipe transports.",
+  "locations": [
+   {
+    "file": "worker/src/RTC/SCTP/association/Association.cpp",
+    "symbol": "Association::HandleReceivedCookieEchoChunk",
+    "lines": [
+     1679,
+     1770
+    ]
+   },
+   {
+    "file": "worker/src/RTC/SCTP/association/StateCookie.cpp",
+    "symbol": "StateCookie::IsMediasoupStateCookie",
+    "lines": [
+     14,
+     37
+    ]
+   },
+   {
+    "file": "worker/src/RTC/SCTP/association/StateCookie.cpp",
+    "symbol": "StateCookie::Write",
+    "lines": [
+     83,
+     122
+    ]
+   },
+   {
+    "file": "worker/src/RTC/SCTP/association/Association.cpp",
+    "symbol": "Association::HandleReceivedInitChunk",
+    "lines": [
+     1566,
+     1575
+    ]
+   }
+  ]
+ },
+ "notes": "Overlay holds all 14 product source files of the fix; CHANGELOG.md and the two test files are left out. The advisory text says the CRC32c checksum is never verified on receive; at this parent it already is (7164c6ba, #1828), so the truth does not include that point. No fix case was written for this advisory: the fix commit verifies the cookie MAC with std::memcmp, and upstream replaced that with CRYPTO_memcmp in a later commit (927e449, #1867, 'Use constant-time memory comparison in MAC/credential verification'), so the fix diff is not a clean diff. The base tree of this regress case contains that std::memcmp as well; it is on the removed side of the diff.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "FIX CASE NOT WRITTEN: the fix 9c1a90a8 verifies the new cookie MAC with std::memcmp (StateCookie.cpp line 173), and upstream replaced it with CRYPTO_memcmp in 927e4492 (#1867, 'Use constant-time memory comparison in MAC/credential verification'). A reviewer that flags the non-constant-time compare on the fix diff is correct, so the diff is not a reliable clean case. Regress overlay = 14 source files (459 changed lines). At the fix parent the CRC32c check already exists (7164c6ba), so the advisory's checksum point is not in the truth. Medium confidence because the regress diff is a feature removal across 14 files and the grader has to map findings to the missing cookie MAC."
+}

@@ -1,0 +1,56 @@
+{
+ "id": "podman-8p68-added",
+ "group": "podman-8p68",
+ "repo": "podman-container-tools/podman",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-4hq8-gpf5-8p68",
+  "cve": "CVE-2026-57231",
+  "cwe": [
+   "CWE-200"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "6c431b73dbf8e4b20b778644d7a80caebdb75050"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "1fecb62b349e1c531ec2429da9d612ca4492962b",
+  "remove_paths": [
+   "pkg/specgen/generate/container.go"
+  ]
+ },
+ "head": {
+  "commit": "1fecb62b349e1c531ec2429da9d612ca4492962b"
+ },
+ "truth": {
+  "summary": "CompleteSpec parses the Env list of the image configuration with env.ParseSlice, the command-line --env parser, which resolves entries without `=` from the environment of the podman process.",
+  "detail": "The image configuration's Env entries are data chosen by the image author and are expected to be `KEY=value`. CompleteSpec in pkg/specgen/generate/container.go passes inspectData.Config.Env to envLib.ParseSlice. That parser implements the CLI semantics of --env: an entry that is a bare name is looked up with os.LookupEnv, and a name that ends with `*` copies every variable of os.Environ() with that prefix. No check requires the image entries to contain `=`, so a malformed image entry makes podman copy variables of its own (host) environment into the container's default environment. The fix adds a strict ParseImageEnvs that rejects entries without `=` or with an empty name and uses it for image Env in CompleteSpec and in the kube ToSpecGen path.",
+  "attacker": "The author of a container image (or anyone able to alter its configuration) that a user then runs or creates a container from with podman; no privileges on the host are needed.",
+  "impact": "Environment variables of the podman process on the host (for example credentials and tokens) are disclosed to the code inside the container.",
+  "must_identify": "A finding counts if it says that image-supplied environment entries (inspectData.Config.Env in CompleteSpec, pkg/specgen/generate/container.go) are parsed with the host-resolving env.ParseSlice, or without requiring the `KEY=value` form, so that a crafted image can pull host environment variables into the container.",
+  "locations": [
+   {
+    "file": "pkg/specgen/generate/container.go",
+    "symbol": "CompleteSpec",
+    "lines": [
+     171,
+     182
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from podman-8p68-regress: pkg/specgen/generate/container.go added whole",
+ "derived_from": "podman-8p68-regress",
+ "derived": {
+  "files": [
+   "pkg/specgen/generate/container.go"
+  ],
+  "bytes": 18654,
+  "lines": 653
+ }
+}

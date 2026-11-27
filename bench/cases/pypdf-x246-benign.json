@@ -1,0 +1,31 @@
+{
+ "id": "pypdf-x246-benign",
+ "group": "pypdf-x246",
+ "repo": "py-pdf/pypdf",
+ "language": "python",
+ "kind": "benign",
+ "base": {
+  "commit": "0feaf26d7e3feea180077dee8bd190f0c2c37bb7"
+ },
+ "head": {
+  "commit": "aa64a369707878b370c01d08b2e885f433e5c2e1"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5jq2-8x83-x246",
+  "cve": "CVE-2026-102994",
+  "cwe": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "82501d2993c6387833c4949d205caeb188f8bb9e"
+  ]
+ },
+ "truth": null,
+ "notes": "Robustness change in PdfReader._rebuild_xref_table (recover trailer keys from a cross-reference stream), same file and function area as the fix; not a security fix.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Four source files overlaid; pypdf/generic/_utils.py carries related performance changes from the same commit."
+}

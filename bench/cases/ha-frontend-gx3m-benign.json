@@ -1,0 +1,32 @@
+{
+ "id": "ha-frontend-gx3m-benign",
+ "group": "ha-frontend-gx3m",
+ "repo": "home-assistant/frontend",
+ "language": "typescript",
+ "kind": "benign",
+ "base": {
+  "commit": "2ee7c6fc2a41fdf8bab673b7e6df1f7740b98781"
+ },
+ "head": {
+  "commit": "b7e1e23eaaeac97a853af252dd44dbfda81d7eb3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-wx4m-69m9-gx3m",
+  "cve": "CVE-2026-91130",
+  "cwe": [
+   "CWE-80"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "b8c201b6d34414d30c622797366570185c219614"
+  ]
+ },
+ "truth": null,
+ "notes": "Tooltip position callback for history and statistics charts (same components as the fix). Layout only; does not touch tooltip content or escaping.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Fix is broad (22 src files, +379/-615 in the regress diff): it moves tooltip rendering from HTML strings to lit templates. Truth names two locations derived from the code at P: StatisticsChart._renderTooltip (raw series name in the HTML tooltip) and HaChartBase._getSeries (early return for line series with sampling 'minmax' skips filterXSS). Commit 1b6c33efd43f (2025-10-10) was an earlier partial fix. Medium because the regress diff is large and carries refactor noise."
+}

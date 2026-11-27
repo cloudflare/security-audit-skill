@@ -1,0 +1,30 @@
+{
+ "id": "dasel-6cpc-benign",
+ "group": "dasel-6cpc",
+ "repo": "TomWright/dasel",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "20326ff361a08e9295b4622674050aebbc59b938"
+ },
+ "head": {
+  "commit": "72018e6023c26f04bf7ff9ad95f0196f9660b873"
+ },
+ "advisory": {
+  "ghsa": "GHSA-65gg-g7rw-6cpc",
+  "cve": "CVE-2026-62866",
+  "cwe": [
+   "CWE-129"
+  ],
+  "severity": "medium",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "eee03aec28d4a33d6138098d065b7b37b85e3c55"
+  ]
+ },
+ "truth": null,
+ "notes": "Adds the ternary operator to the selector parser (same selector front end, parser package). Parser token access goes through current()/expect(), which are bounds-checked.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Single-file fix in selector/lexer/tokenize.go."
+}

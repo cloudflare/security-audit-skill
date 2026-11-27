@@ -1,0 +1,51 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: scripts (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [20, 22]
+        include:
+          - os: windows-latest
+            node: 22
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+      # The scripts have no dependencies: there is no install step.
+      - name: Validators
+        run: node --test skills/security-audit/*.test.cjs
+      - name: OMP source tool boundaries
+        if: runner.os != 'Windows'
+        run: python3 -B skills/security-audit/delegate/omp-source.test.py
+      - name: Diff review and unit review scripts
+        # These tests make git repositories with POSIX paths. They are not verified on Windows.
+        if: runner.os != 'Windows'
+        run: node --test skills/security-audit/diff-review/*.test.cjs skills/security-audit/unit-review/*.test.cjs
+      - name: Dependency check and delegation scripts
+        # The delegation tests start fake harnesses that are POSIX shell scripts. They are not verified on Windows.
+        if: runner.os != 'Windows'
+        run: node --test skills/security-audit/deps/*.test.cjs skills/security-audit/delegate/*.test.cjs

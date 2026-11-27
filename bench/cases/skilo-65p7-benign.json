@@ -1,0 +1,31 @@
+{
+ "group": "skilo-65p7",
+ "repo": "manuelmauro/skilo",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-6xx4-9wp6-65p7",
+  "cve": null,
+  "cwe": [
+   "CWE-59",
+   "CWE-61"
+  ],
+  "severity": "medium",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "c14bdc2eddcf26633ab1dcc0b2d5c0ff42c72a3e"
+  ]
+ },
+ "id": "skilo-65p7-benign",
+ "kind": "benign",
+ "base": {
+  "commit": "0c400eed613013737d438e7c821b85e73dbe303a"
+ },
+ "head": {
+  "commit": "0686c818057974e8adacbc3c486eba33f89dc438"
+ },
+ "truth": null,
+ "notes": "Bug fix of 2026-01-23 in src/commands/list.rs: `skilo list` iterates over all detected agents. It only reads and prints installed skills. Same commands directory as the fix; src/commands/add.rs in this tree still has the weakness of the advisory, outside the diff.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro 639873c8fe18 (2026-01-19) is the feature commit for `skilo add` and adds copy_dir_all; src/commands/add.rs did not exist in the parent. 1,562 added lines in 15 files (415 are Cargo.lock). The fix puts unit tests in the source file, so the regress diff removes them too."
+}

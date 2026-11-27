@@ -1,0 +1,36 @@
+{
+ "id": "vibe-trading-7grj-benign",
+ "group": "vibe-trading-7grj",
+ "repo": "HKUDS/Vibe-Trading",
+ "language": "python",
+ "kind": "benign",
+ "base": {
+  "commit": "29fd1f91fa08e81b0a746c824b775a91a8adb9a6"
+ },
+ "head": {
+  "commit": "ffa95a9f51685daae95327e9fe112313c1c8e575"
+ },
+ "advisory": {
+  "ghsa": "GHSA-v2f8-6655-7grj",
+  "cve": null,
+  "cwe": [
+   "CWE-200",
+   "CWE-306",
+   "CWE-434",
+   "CWE-862",
+   "CWE-942"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "9454d4a27a763b80e1d6eb5763b86c88e9e4e714"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary feature commit 'feat(cli): add benchmark comparison to backtest output': new agent/backtest/benchmark.py, a benchmark fetch in agent/backtest/engines/base.py and a table in agent/cli.py. Same agent/ tree as the fix; it does not touch the API server.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The fix is a broad hardening commit (38 files). The regress overlay holds 10 paths: the API auth and upload changes, Docker user and port bind, and the shell-tool gating. The tool path sandbox and backtest source validation in the same commit are left out because they address separate tool-level weaknesses; the frontend key support is left out as client-side support. The truth covers missing authentication, unauthenticated read endpoints and the upload filter; the advisory's CORS and _mask_secret items are not changed by this commit and are not in the truth."
+}

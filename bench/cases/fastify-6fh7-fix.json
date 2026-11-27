@@ -1,0 +1,31 @@
+{
+ "id": "fastify-6fh7-fix",
+ "group": "fastify-6fh7",
+ "repo": "fastify/fastify",
+ "language": "javascript",
+ "kind": "fix",
+ "base": {
+  "commit": "0c170ca13f70aafa8ade685406c913591900e1f4"
+ },
+ "head": {
+  "commit": "d66ebd121c5a621ab0b03569fc75bd1cf829e52a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-p68q-wchp-6fh7",
+  "cve": "CVE-2026-76169",
+  "cwe": [
+   "CWE-288"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "d66ebd121c5a621ab0b03569fc75bd1cf829e52a",
+   "93c239a380f3f2778bb7565fcdf777e91cfe1fbc"
+  ]
+ },
+ "truth": null,
+ "notes": "Main-line fix d66ebd121c5a (the advisory links its 5.x twin 93c239a380f3; same diff). Wires the 404 router's onBadUrl/onMaxParamLength to options.routerOptions.onBadUrl/onMaxParamLength (the framework 400/414 handlers) and deletes the shared _routeEventHandler pointer; includes test changes.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "The advisory-linked commit 93c239a3 is on the 5.x release branch and is not an ancestor of main. Cases use the main-line twin d66ebd12 (P 0c170ca1), which has the same lib/four-oh-four.js blobs before and after; fix_commits lists both shas."
+}

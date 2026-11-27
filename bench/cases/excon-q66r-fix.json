@@ -1,0 +1,32 @@
+{
+ "id": "excon-q66r-fix",
+ "group": "excon-q66r",
+ "repo": "excon/excon",
+ "language": "ruby",
+ "kind": "fix",
+ "base": {
+  "commit": "74e175420e3163308ece5b4ded03077b9c6b715a"
+ },
+ "head": {
+  "commit": "ea89a35308a12f4b791b6c50f2cbd33f94889fa3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-48rx-c7pg-q66r",
+  "cve": "CVE-2026-54171",
+  "cwe": [
+   "CWE-200",
+   "CWE-201",
+   "CWE-522"
+  ],
+  "severity": "medium",
+  "published": "2026-07-10",
+  "fix_commits": [
+   "ea89a35308a12f4b791b6c50f2cbd33f94889fa3"
+  ]
+ },
+ "truth": null,
+ "notes": "The advisory fix commit as merged (PR #901): adds REDACTION_HEADERS to RedirectFollower and removes the CaptureCookies middleware with its test.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "RedirectFollower strips only four headers on redirect; fix widens the list and removes CaptureCookies. Hardening-type weakness, medium severity."
+}

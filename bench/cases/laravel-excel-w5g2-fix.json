@@ -1,0 +1,31 @@
+{
+ "id": "laravel-excel-w5g2-fix",
+ "group": "laravel-excel-w5g2",
+ "repo": "SpartnerNL/Laravel-Excel",
+ "language": "php",
+ "kind": "fix",
+ "base": {
+  "commit": "458061b63c6c7fa32772f5766748078a1e5baaa9"
+ },
+ "head": {
+  "commit": "b5cafdfcf7ec63924e83303763be8fcae340f70b"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c7r6-vx3h-w5g2",
+  "cve": "CVE-2026-84374",
+  "cwe": [
+   "CWE-22",
+   "CWE-73"
+  ],
+  "severity": "high",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "b5cafdfcf7ec63924e83303763be8fcae340f70b"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit, includes tests/ExcelTest.php additions.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "P=458061b6, F=b5cafdfc. Truth location is Disk::copy in src/Files/Disk.php. Benign = 94cdb04e (TSV fix, PR #4330)."
+}

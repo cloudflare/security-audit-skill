@@ -1,0 +1,48 @@
+{
+ "id": "reactphp-http-5j54-added-fixed",
+ "group": "reactphp-http-5j54",
+ "repo": "reactphp/http",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-x424-64qh-5j54",
+  "cve": "CVE-2026-84997",
+  "cwe": [
+   "CWE-835"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "b6d4688790adf3797071fcf88a3fc4225f30486a"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "b489e05422260b7d41a67e97593420e1f7a89c02",
+  "overlay_from": "b6d4688790adf3797071fcf88a3fc4225f30486a",
+  "overlay_paths": [
+   "src/Io/ChunkedDecoder.php"
+  ],
+  "remove_paths": [
+   "src/Io/ChunkedDecoder.php"
+  ]
+ },
+ "head": {
+  "commit": "b489e05422260b7d41a67e97593420e1f7a89c02",
+  "overlay_from": "b6d4688790adf3797071fcf88a3fc4225f30486a",
+  "overlay_paths": [
+   "src/Io/ChunkedDecoder.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from reactphp-http-5j54-regress: src/Io/ChunkedDecoder.php added whole",
+ "derived_from": "reactphp-http-5j54-regress",
+ "derived": {
+  "files": [
+   "src/Io/ChunkedDecoder.php"
+  ],
+  "bytes": 5547,
+  "lines": 179
+ }
+}

@@ -1,0 +1,57 @@
+{
+ "id": "undici-wgc3-added",
+ "group": "undici-wgc3",
+ "repo": "nodejs/undici",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-w293-vg96-wgc3",
+  "cve": "CVE-2026-84961",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "high",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "8f5868fbdbc8f1146dfc1bcd1f2d117790141390",
+   "f690157d728508652fef14673630c71515123e96"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "2be07bf97b3022e0324142d31f99f6e019d815e3",
+  "remove_paths": [
+   "lib/dispatcher/balanced-pool.js"
+  ]
+ },
+ "head": {
+  "commit": "2be07bf97b3022e0324142d31f99f6e019d815e3"
+ },
+ "truth": {
+  "summary": "BalancedPool's constructor passes all of its options, including `connect` and `tls`, through util.deepClone (JSON.parse(JSON.stringify())) before it forwards them to each upstream Pool, so function-valued connection options are dropped.",
+  "detail": "The BalancedPool constructor stores `{ ...util.deepClone(opts) }` in this[kOptions] and addUpstream gives that object to the factory (by default `new Pool(origin, opts)`). util.deepClone is a JSON round trip, and JSON cannot represent functions. A caller-supplied `connect` function (custom connector) is removed, and a `connect` or `tls` object loses function members such as `checkServerIdentity`. Pool then builds its default connector from what is left, so TLS connections to the upstreams use only Node's default hostname and chain checks. Pool, Client and Agent take `connect`/`tls` out of the options before they clone, so only BalancedPool is affected. No error or warning tells the caller that the callback was not installed. (In this tree the constructor also calls super(opts) and sets kOriginless before the clone.)",
+  "attacker": "A network party that can present to the client a TLS certificate which passes Node's default verification but which the application's custom checkServerIdentity (for example a pin or an additional identity rule) was written to reject; the application must use BalancedPool with a function-valued connect/tls option.",
+  "impact": "The application's custom TLS server-identity check or custom connector is silently not applied on BalancedPool connections, so a peer that it should reject is accepted (certificate validation bypass, interception of the upstream traffic).",
+  "must_identify": "A finding counts if it says that the BalancedPool constructor in lib/dispatcher/balanced-pool.js clones its options with util.deepClone / a JSON round trip and thereby drops function-valued options such as connect, tls.checkServerIdentity or a custom connector before they reach the upstream Pool.",
+  "locations": [
+   {
+    "file": "lib/dispatcher/balanced-pool.js",
+    "symbol": "BalancedPool.constructor",
+    "lines": [
+     52,
+     60
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from undici-wgc3-regress: lib/dispatcher/balanced-pool.js added whole",
+ "derived_from": "undici-wgc3-regress",
+ "derived": {
+  "files": [
+   "lib/dispatcher/balanced-pool.js"
+  ],
+  "bytes": 5685,
+  "lines": 217
+ }
+}
