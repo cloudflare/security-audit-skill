@@ -1,0 +1,20 @@
+{
+  "name": "security-audit-skill",
+  "interface": {
+    "displayName": "Security Audit"
+  },
+  "plugins": [
+    {
+      "name": "security-audit",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Security"
+    }
+  ]
+}

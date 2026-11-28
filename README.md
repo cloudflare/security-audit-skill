@@ -65,6 +65,32 @@ npx skills add https://github.com/cloudflare/security-audit-skill \
 
 Run `npx skills --help` for agent-selection and non-interactive options.
 
+## Agent Skills marketplace
+
+An agent-agnostic [Agent Skills](https://agentskills.io/) marketplace lives at
+[`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). It
+registers the `security-audit` plugin already in this repository, so coding
+agents can install the skill from this repo as well as through the Skills CLI
+above.
+
+**Install (generic):** point your agent's marketplace/plugin loader at this
+repository (or at `.agents/plugins/marketplace.json`) and install the
+`security-audit` plugin.
+
+**Codex:**
+
+```sh
+codex plugin marketplace add cloudflare/security-audit-skill
+codex plugin add security-audit@security-audit-skill
+```
+
+**Claude Code:**
+
+```
+/plugin marketplace add cloudflare/security-audit-skill
+/plugin install security-audit@security-audit-skill
+```
+
 ## Usage
 
 Start your coding agent in (or pointed at) the codebase you want to audit, then ask it to do a security audit:
