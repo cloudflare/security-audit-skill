@@ -72,9 +72,9 @@ file separately:
    artifacts-root descriptor with no-follow directory-relative operations; require
    each existing component to be a real directory, and create any missing directory
    exclusively before reopening and verifying it no-follow.
-8. Create the leaf exclusively without following links, verify that the opened
-   destination is a regular file with link count exactly one, and copy from the
-   verified source descriptor without reopening either path.
+8. Create the leaf exclusively and owner-only without following links, verify
+   that the opened destination is a regular file with link count exactly one, and
+   copy from the verified source descriptor without reopening either path.
 9. Use equivalent race-safe APIs on non-POSIX systems.
 10. Never recursively copy or glob scratch, extract an archive into artifacts, or
     open or promote a symlink, FIFO, socket, device, directory, hard-linked file,
