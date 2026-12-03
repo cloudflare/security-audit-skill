@@ -51,6 +51,8 @@ In full audit mode, resolve these values before reconnaissance:
 - **Output directory**: a new writable directory outside the target, defaulting to `~/security-audit-skill/<repo-name>/run-<N>`, where `<N>` is the next unused integer. Use a directory inside the target only when the user explicitly selects it and the parent verifies that version control ignores the whole directory. Otherwise stop and request an external path.
 - **Source ref**: the reviewed commit and whether the worktree is dirty. Do not treat unreviewed generated or modified files as another revision.
 
+Retained output describes unfixed vulnerabilities and how to reproduce them, so keep it private to the user running the audit. Create the output directory, each missing parent such as `~/security-audit-skill/<repo-name>`, and every directory beneath it owner-only (mode `0700` on POSIX), and create every retained file owner-only (mode `0600`) when it is created rather than with a later `chmod`. On Windows, use an access control list that gives other standard users no access. If a selected directory already exists and other users can read or write it, or a cloud sync service or shared folder replicates it, stop and request another path unless the user explicitly accepts that exposure.
+
 ### Write isolation
 
 The parent creates and is the only writer of shared run files:
@@ -74,7 +76,7 @@ Before execution, the parent opens and retains trusted, non-inheritable director
 5. Enforce those limits again while reading from that descriptor.
 6. Copy exactly the verified size, repeat `fstat`, and reject a changed identity, type, link count, or size.
 7. For the destination, walk every parent component from the retained artifacts-root descriptor with no-follow directory-relative operations; require each existing component to be a real directory, and create any missing directory exclusively before reopening and verifying it no-follow.
-8. Create the leaf exclusively without following links, verify that the opened destination is a regular file with link count exactly one, and copy from the verified source descriptor without reopening either path.
+8. Create the leaf exclusively and owner-only without following links, verify that the opened destination is a regular file with link count exactly one, and copy from the verified source descriptor without reopening either path.
 9. Use equivalent race-safe APIs on non-POSIX systems.
 10. Never recursively copy or glob scratch, extract an archive into artifacts, or open or promote a symlink, FIFO, socket, device, directory, hard-linked file, changing file, or file that exceeds its bound.
 11. If any check is unavailable, cannot be enforced, or fails, discard the scratch entry; if it is decisive evidence, retain `needs_validation` with the exact promotion blocker.
