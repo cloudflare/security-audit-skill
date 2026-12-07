@@ -97,6 +97,10 @@ The skill activates automatically when the request matches its trigger (security
 - **Defense-in-depth gaps are not vulnerabilities.** If Layer A prevents the attack, the absence of Layer B is a hardening note.
 - **Multiple runs improve coverage.** In our test runs, a single run found roughly half of the vulnerabilities that repeated runs found in total.
 
+## Related MCP resources
+
+- [CISA KEV and NVD CVE MCP](https://mcpstamp.com/free-servers/cisa-kev-nvd-cve-vulnerability-mcp/) lets coding agents query live CISA Known Exploited Vulnerabilities and NVD CVE records with zero API key setup.
+
 ## Contact
 
 Questions, feedback, or comparing notes on AI-driven security tooling: security-ai-research@cloudflare.com
