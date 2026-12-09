@@ -651,6 +651,7 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
     if (!isVisibleText(attempt.reassignment_reason)) errors.push(`${attemptBase}.reassignment_reason: invalid text`);
     validateStateInvariants(attempt, attemptBase, errors);
 
+    const attemptArtifacts = new Set();
     if (Array.isArray(attempt.local_checks)) {
       attempt.local_checks.forEach((check, checkIndex) => {
         if (!isObject(check)) return;
@@ -660,9 +661,10 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
         if (typeof check.artifact === "string" && priorArtifacts.has(check.artifact)) {
           errors.push(`${attemptBase}.local_checks[${checkIndex}].artifact: artifact from an earlier attempt cannot be reused`);
         }
-        if (check.method === "local" && typeof check.artifact === "string") priorArtifacts.add(check.artifact);
+        if (check.method === "local" && typeof check.artifact === "string") attemptArtifacts.add(check.artifact);
       });
     }
+    for (const artifact of attemptArtifacts) priorArtifacts.add(artifact);
     if (hasFreshOwner) priorOwners.add(attempt.agent_id);
   });
 
