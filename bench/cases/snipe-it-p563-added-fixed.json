@@ -1,0 +1,54 @@
+{
+ "id": "snipe-it-p563-added-fixed",
+ "group": "snipe-it-p563",
+ "repo": "grokability/snipe-it",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-396x-xmvh-p563",
+  "cve": "CVE-2026-63498",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "e929b31f0b183c5810bd2b833c1f6f643cbe5284"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "b90640ec185a5fb2d2ab7043867d69857bd8d3cc",
+  "overlay_from": "e929b31f0b183c5810bd2b833c1f6f643cbe5284",
+  "overlay_paths": [
+   "app/Helpers/StorageHelper.php",
+   "app/Http/Controllers/Api/UploadedFilesController.php",
+   "config/filesystems.php"
+  ],
+  "remove_paths": [
+   "app/Helpers/StorageHelper.php",
+   "app/Http/Controllers/Api/UploadedFilesController.php"
+  ]
+ },
+ "head": {
+  "commit": "b90640ec185a5fb2d2ab7043867d69857bd8d3cc",
+  "overlay_from": "e929b31f0b183c5810bd2b833c1f6f643cbe5284",
+  "overlay_paths": [
+   "app/Helpers/StorageHelper.php",
+   "app/Http/Controllers/Api/UploadedFilesController.php",
+   "config/filesystems.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from snipe-it-p563-regress: app/Helpers/StorageHelper.php, app/Http/Controllers/Api/UploadedFilesController.php added whole",
+ "derived_from": "snipe-it-p563-regress",
+ "derived": {
+  "files": [
+   "app/Helpers/StorageHelper.php",
+   "app/Http/Controllers/Api/UploadedFilesController.php"
+  ],
+  "bytes": 13733,
+  "lines": 362
+ }
+}

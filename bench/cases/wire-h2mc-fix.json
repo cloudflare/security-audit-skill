@@ -1,0 +1,31 @@
+{
+ "id": "wire-h2mc-fix",
+ "group": "wire-h2mc",
+ "repo": "square/wire",
+ "language": "kotlin",
+ "kind": "fix",
+ "base": {
+  "commit": "85803bb996496b0ecf19806a1e561cafd3a0d0a0"
+ },
+ "head": {
+  "commit": "25ebcabb9ab7f12d1d77af75ecbc51726fddc015"
+ },
+ "advisory": {
+  "ghsa": "GHSA-9rm7-3qhh-h2mc",
+  "cve": "CVE-2026-63126",
+  "cwe": [
+   "CWE-190"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "25ebcabb9ab7f12d1d77af75ecbc51726fddc015",
+   "082d5d83cec57ef68f1dd7d3e3d1d641c1fb670f"
+  ]
+ },
+ "truth": null,
+ "notes": "The advisory lists two commits with the same patch: 25ebcabb9ab7 on master (used as F) and 082d5d83cec5 on the 6.4.x release line (parent 'Prepare for release 6.4.1'). Fix plus Kotlin and Swift regression tests.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "F = 25ebcabb9ab7f12d1d77af75ecbc51726fddc015 (master); 082d5d83cec57ef68f1dd7d3e3d1d641c1fb670f is the release-line backport and is listed in fix_commits only. The fix covers Kotlin and Swift runtimes; language is set to kotlin."
+}

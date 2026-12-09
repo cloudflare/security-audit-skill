@@ -1,0 +1,31 @@
+{
+ "id": "codewhale-3xq4-benign",
+ "group": "codewhale-3xq4",
+ "repo": "Hmbown/CodeWhale",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "aaade010840adc5eae7a5e9fbc050a12a8d1ecd5"
+ },
+ "head": {
+  "commit": "18529fc9e0d1b877ee40590d355f98e782c97bdf"
+ },
+ "advisory": {
+  "ghsa": "GHSA-h539-c7r8-3xq4",
+  "cve": "CVE-2026-75915",
+  "cwe": [
+   "CWE-200",
+   "CWE-526"
+  ],
+  "severity": "high",
+  "published": "2026-09-04",
+  "fix_commits": [
+   "26de44a8bd5051f8f944ea60b2c37ae1d2b7d25e"
+  ]
+ },
+ "truth": null,
+ "notes": "Benign: 'fix(tui): keep shell completions out of model transcript' (turn_loop.rs, tools/shell.rs, tools/tasks.rs, tools/verifier.rs), an ordinary behaviour change in the tools area; it changes how background shell completions are reported, not a security fix.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Fix commit bundles three hardenings; regress overlay is only js_execution.rs (its inline test is removed by the diff and names the weakness). Intro = 2566f3c5 (adds the js_execution tool; child_env already existed in the parent). Sibling Python code_execution tool has the same pattern and is outside the advisory."
+}

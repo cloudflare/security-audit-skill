@@ -1,0 +1,30 @@
+{
+ "id": "amqp091-go-9jpf-fix",
+ "group": "amqp091-go-9jpf",
+ "repo": "rabbitmq/amqp091-go",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "fa10151469f44c6ace9a305a54be800e6c73eb48"
+ },
+ "head": {
+  "commit": "143c1ace5fa7344cee135e5c7d22970f0de68282"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c5pq-fr2g-9jpf",
+  "cve": "CVE-2026-77411",
+  "cwe": [
+   "CWE-754"
+  ],
+  "severity": "critical",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "143c1ace5fa7344cee135e5c7d22970f0de68282"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit as merged: read.go plus read_test.go.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "One-line fix in read.go. Benign commit dbf5f69 picked by hand from git log; the nearby helper returned no rows (merge-based history)."
+}

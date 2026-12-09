@@ -1,0 +1,31 @@
+{
+ "id": "ip-address-8jcv-fix",
+ "group": "ip-address-8jcv",
+ "repo": "beaugunderson/ip-address",
+ "language": "typescript",
+ "kind": "fix",
+ "base": {
+  "commit": "4c2184a0cbd8f913e15a64a2063afc9eef410bd2"
+ },
+ "head": {
+  "commit": "1343629d57fea413644a5c9d41ff1e59619f3f28"
+ },
+ "advisory": {
+  "ghsa": "GHSA-j6r3-76f7-8jcv",
+  "cve": "CVE-2026-101912",
+  "cwe": [
+   "CWE-697",
+   "CWE-843"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "1343629d57fea413644a5c9d41ff1e59619f3f28"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit 1343629 on the advisory fork branch; main received it through merge 13b6155 (same tree change).",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay is src/common.ts only; the fix's ipv4.ts/ipv6.ts changes are JSDoc."
+}

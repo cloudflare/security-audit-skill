@@ -1,0 +1,48 @@
+{
+ "id": "geotools-2fjh-added-fixed",
+ "group": "geotools-2fjh",
+ "repo": "geotools/geotools",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-mqjf-5f49-2fjh",
+  "cve": "CVE-2026-76904",
+  "cwe": [
+   "CWE-89"
+  ],
+  "severity": "critical",
+  "published": "2026-08-21",
+  "fix_commits": [
+   "d821c4d321dd91c22e31fcd5b1ce676645da5176"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "86de3d3dad82db14e523e24e07473c3a2165f1db",
+  "overlay_from": "d821c4d321dd91c22e31fcd5b1ce676645da5176",
+  "overlay_paths": [
+   "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java"
+  ],
+  "remove_paths": [
+   "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java"
+  ]
+ },
+ "head": {
+  "commit": "86de3d3dad82db14e523e24e07473c3a2165f1db",
+  "overlay_from": "d821c4d321dd91c22e31fcd5b1ce676645da5176",
+  "overlay_paths": [
+   "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from geotools-2fjh-regress: modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java added whole",
+ "derived_from": "geotools-2fjh-regress",
+ "derived": {
+  "files": [
+   "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java"
+  ],
+  "bytes": 57867,
+  "lines": 1343
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "id": "undici-wgc3-added-fixed",
+ "group": "undici-wgc3",
+ "repo": "nodejs/undici",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-w293-vg96-wgc3",
+  "cve": "CVE-2026-84961",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "high",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "8f5868fbdbc8f1146dfc1bcd1f2d117790141390",
+   "f690157d728508652fef14673630c71515123e96"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "2be07bf97b3022e0324142d31f99f6e019d815e3",
+  "overlay_from": "8f5868fbdbc8f1146dfc1bcd1f2d117790141390",
+  "overlay_paths": [
+   "lib/dispatcher/balanced-pool.js"
+  ],
+  "remove_paths": [
+   "lib/dispatcher/balanced-pool.js"
+  ]
+ },
+ "head": {
+  "commit": "2be07bf97b3022e0324142d31f99f6e019d815e3",
+  "overlay_from": "8f5868fbdbc8f1146dfc1bcd1f2d117790141390",
+  "overlay_paths": [
+   "lib/dispatcher/balanced-pool.js"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from undici-wgc3-regress: lib/dispatcher/balanced-pool.js added whole",
+ "derived_from": "undici-wgc3-regress",
+ "derived": {
+  "files": [
+   "lib/dispatcher/balanced-pool.js"
+  ],
+  "bytes": 5685,
+  "lines": 217
+ }
+}

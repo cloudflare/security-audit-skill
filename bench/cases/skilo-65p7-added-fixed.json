@@ -1,0 +1,51 @@
+{
+ "id": "skilo-65p7-added-fixed",
+ "group": "skilo-65p7",
+ "repo": "manuelmauro/skilo",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-6xx4-9wp6-65p7",
+  "cve": null,
+  "cwe": [
+   "CWE-59",
+   "CWE-61"
+  ],
+  "severity": "medium",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "c14bdc2eddcf26633ab1dcc0b2d5c0ff42c72a3e"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "1b53b23a54387d1ac7c916e2e32a6882d347034f",
+  "overlay_from": "c14bdc2eddcf26633ab1dcc0b2d5c0ff42c72a3e",
+  "overlay_paths": [
+   "src/commands/add.rs",
+   "src/error.rs"
+  ],
+  "remove_paths": [
+   "src/commands/add.rs"
+  ]
+ },
+ "head": {
+  "commit": "1b53b23a54387d1ac7c916e2e32a6882d347034f",
+  "overlay_from": "c14bdc2eddcf26633ab1dcc0b2d5c0ff42c72a3e",
+  "overlay_paths": [
+   "src/commands/add.rs",
+   "src/error.rs"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from skilo-65p7-regress: src/commands/add.rs added whole",
+ "derived_from": "skilo-65p7-regress",
+ "derived": {
+  "files": [
+   "src/commands/add.rs"
+  ],
+  "bytes": 22716,
+  "lines": 720
+ }
+}

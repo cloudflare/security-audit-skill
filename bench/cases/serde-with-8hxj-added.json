@@ -1,0 +1,56 @@
+{
+ "id": "serde-with-8hxj-added",
+ "group": "serde-with-8hxj",
+ "repo": "jonasbb/serde_with",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-7gcf-g7xr-8hxj",
+  "cve": null,
+  "cwe": [
+   "CWE-20"
+  ],
+  "severity": "medium",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "c8a1d820ea25df01692b367058d587343e199389"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "a348da35fe808852a1b7e6fa890b425ad001d3f1",
+  "remove_paths": [
+   "serde_with/src/key_value_map.rs"
+  ]
+ },
+ "head": {
+  "commit": "a348da35fe808852a1b7e6fa890b425ad001d3f1"
+ },
+ "truth": {
+  "summary": "The KeyValueMap element serializer computes `len - 1` on an unsigned length to size its buffer before it checks that the element has a first field to use as the map key, so an element with zero fields or items makes the subtraction underflow and the serializer panics.",
+  "detail": "KeyValueMap<TAs>::serialize_as serializes a Vec through SeqAsMapSerializer, which serializes each element with ElementAsKeyValueSerializer. Its serialize_seq, serialize_map, serialize_tuple, serialize_tuple_struct and serialize_struct methods pre-allocate with Vec::with_capacity(len - 1) or Vec::with_capacity(len.unwrap_or(17) - 1), where len is the element's own reported length (usize). The code assumes at least one field (the key), but the check for a missing key happens only later, in end(), which returns a serde error. When an element reports length 0 (an empty inner sequence, map, zero-length tuple or field-less struct), the subtraction overflows in builds with overflow checks, and otherwise wraps to usize::MAX so that Vec::with_capacity panics with a capacity overflow. The fix replaces the subtraction with saturating_sub(1) and routes the allocation through a capped helper.",
+  "attacker": "Anyone who can make the application serialize data they control through a field annotated with `#[serde_as(as = \"KeyValueMap<_>\")]`, such that one element is an empty sequence or map.",
+  "impact": "Denial of service: a panic in the serializing thread or process instead of a recoverable serde error.",
+  "must_identify": "A finding counts if it says that the `len - 1` / `len.unwrap_or(17) - 1` capacity computation in the ElementAsKeyValueSerializer serialize_* methods of serde_with/src/key_value_map.rs can underflow (or overflow the allocation capacity) and panic when a KeyValueMap element is empty, because the length is not checked or saturated before the subtraction.",
+  "locations": [
+   {
+    "file": "serde_with/src/key_value_map.rs",
+    "symbol": "ElementAsKeyValueSerializer::{serialize_seq, serialize_tuple, serialize_tuple_struct, serialize_map, serialize_struct}",
+    "lines": [
+     586,
+     651
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from serde-with-8hxj-regress: serde_with/src/key_value_map.rs added whole",
+ "derived_from": "serde-with-8hxj-regress",
+ "derived": {
+  "files": [
+   "serde_with/src/key_value_map.rs"
+  ],
+  "bytes": 36389,
+  "lines": 1293
+ }
+}

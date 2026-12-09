@@ -1,0 +1,32 @@
+{
+ "id": "ruby-jwt-rx3x-fix",
+ "group": "ruby-jwt-rx3x",
+ "repo": "jwt/ruby-jwt",
+ "language": "ruby",
+ "kind": "fix",
+ "base": {
+  "commit": "ffef4f2cc49f4c07447fa67601b396880e519704"
+ },
+ "head": {
+  "commit": "db560b769a07bd9724e77ff505011ac01872106f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c32j-vqhx-rx3x",
+  "cve": "CVE-2026-45363",
+  "cwe": [
+   "CWE-287",
+   "CWE-326",
+   "CWE-1391"
+  ],
+  "severity": "high",
+  "published": "2026-05-18",
+  "fix_commits": [
+   "db560b769a07bd9724e77ff505011ac01872106f"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit ('Merge commit from fork', single parent) including changelog, version bump and spec changes.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay is lib/jwt/jwa/hmac.rb only; lib/jwt/version.rb (version bump and helper removal) is left out."
+}

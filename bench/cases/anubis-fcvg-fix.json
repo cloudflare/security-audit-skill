@@ -1,0 +1,31 @@
+{
+ "id": "anubis-fcvg-fix",
+ "group": "anubis-fcvg",
+ "repo": "TecharoHQ/anubis",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "d3a00da4488747491d10222a20727ee950a3f386"
+ },
+ "head": {
+  "commit": "0491f1fac2521430951b4e6898df4590cd95033d"
+ },
+ "advisory": {
+  "ghsa": "GHSA-6wcg-mqvh-fcvg",
+  "cve": "CVE-2026-62314",
+  "cwe": [
+   "CWE-284"
+  ],
+  "severity": "medium",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "0491f1fac2521430951b4e6898df4590cd95033d",
+   "276b537776b281b1c4e01421435bc03ade3d8fc4"
+  ]
+ },
+ "truth": null,
+ "notes": "The advisory lists 276b537776b2 (#1630, 2026-05-14) as its fix reference; that commit is a follow-up (X-Forwarded-Uri support inside subrequest mode, the same mode flag for CEL rules). The commit that removes the weakness is 0491f1fac252 'fix: patch GHSA-6wcg-mqvh-fcvg (#1616)' (2026-05-08), used here as F; both are in fix_commits. Diff: 11 files, +138/-26, mostly tests.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro d1d631a18a93 (2025-08-24, PR #1015), 3 files, +101. The advisory lists 276b537776b2 (#1630, 2026-05-14) as its fix reference; that commit is a follow-up (X-Forwarded-Uri support inside subrequest mode, the same mode flag for CEL rules). The commit that removes the weakness is 0491f1fac252 'fix: patch GHSA-6wcg-mqvh-fcvg (#1616)' (2026-05-08), used here as F; both are in fix_commits."
+}

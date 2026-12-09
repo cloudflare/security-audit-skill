@@ -1,0 +1,49 @@
+{
+ "id": "serialize-javascript-v5hg-added-fixed",
+ "group": "serialize-javascript-v5hg",
+ "repo": "yahoo/serialize-javascript",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-gfhx-hw2g-v5hg",
+  "cve": "CVE-2026-97711",
+  "cwe": [
+   "CWE-79",
+   "CWE-80"
+  ],
+  "severity": "low",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "2bdbaaff9cb8a4639135eb24cfcd383d3fefb534"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "8c8caa7066a52106fa719c6abb5dc69858c9f799",
+  "overlay_from": "2bdbaaff9cb8a4639135eb24cfcd383d3fefb534",
+  "overlay_paths": [
+   "index.js"
+  ],
+  "remove_paths": [
+   "index.js"
+  ]
+ },
+ "head": {
+  "commit": "8c8caa7066a52106fa719c6abb5dc69858c9f799",
+  "overlay_from": "2bdbaaff9cb8a4639135eb24cfcd383d3fefb534",
+  "overlay_paths": [
+   "index.js"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from serialize-javascript-v5hg-regress: index.js added whole",
+ "derived_from": "serialize-javascript-v5hg-regress",
+ "derived": {
+  "files": [
+   "index.js"
+  ],
+  "bytes": 14677,
+  "lines": 374
+ }
+}

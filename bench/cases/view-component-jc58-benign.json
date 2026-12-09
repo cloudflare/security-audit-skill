@@ -1,0 +1,30 @@
+{
+ "id": "view-component-jc58-benign",
+ "group": "view-component-jc58",
+ "repo": "ViewComponent/view_component",
+ "language": "ruby",
+ "kind": "benign",
+ "base": {
+  "commit": "60ed479673c079e68876f154ba1e4f188a1fb496"
+ },
+ "head": {
+  "commit": "a8ae59ace0a4eda22f3602a3f925aa48ebfafab6"
+ },
+ "advisory": {
+  "ghsa": "GHSA-97jw-64cj-jc58",
+  "cve": "CVE-2026-54498",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "48e5fd2d602344c7d33019fbc5c8b087e315bb78"
+  ]
+ },
+ "truth": null,
+ "notes": "Component-local config for strip_trailing_whitespace (base.rb plus a new module); feature/refactor with no output-escaping change. Predates the around_render hook. Was later reverted upstream (e3460713, no reason given in the message). The nearby helper lists first-parent non-merge commits only, which in this repository end in 2025-05 because later pull requests land as merge commits.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = cd30c4c8 'Add around_render lifecyle method' (7 files, +64/-2), parent 7f3213af. Benign a8ae59ac comes from the helper's first-parent list (the repository is merge-based, so the list holds only 2025-04/05 commits); that commit was later reverted upstream for unrelated reasons, recorded in notes."
+}

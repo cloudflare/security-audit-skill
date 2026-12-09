@@ -1,0 +1,54 @@
+{
+ "id": "lettre-qx53-intro",
+ "group": "lettre-qx53",
+ "repo": "lettre/lettre",
+ "language": "rust",
+ "kind": "intro",
+ "base": {
+  "commit": "9004d4ccc53b9cdc51b6440447da8389ebf17a33"
+ },
+ "head": {
+  "commit": "985fa7edc4a46c94d15b8213c066f0eebed8e14e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4pj9-g833-qx53",
+  "cve": "CVE-2026-46428",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "critical",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "f5efffc88360dbdbfcef80f465e42d5bce68ca35"
+  ]
+ },
+ "truth": {
+  "attacker": "A network attacker in a position to intercept the SMTP connection who holds any certificate that chains to a trusted CA (for a host name other than the mail server's).",
+  "impact": "The TLS peer is not authenticated: the attacker can impersonate the mail server and read or change SMTP credentials and message content.",
+  "must_identify": "A finding counts if it says that the boring-tls branch passes accept_invalid_hostnames straight to boring's verify_hostname / set_verify_hostname (in net.rs and/or async_net.rs), which inverts the flag so that host name verification is off in the default strict configuration.",
+  "summary": "The new boring-tls backend passes tls_parameters.accept_invalid_hostnames unchanged to boring's verify_hostname setter, whose meaning is the opposite, so host name verification is disabled by default.",
+  "detail": "This commit adds a boring-tls backend to the SMTP transport. TlsParameters carries accept_invalid_hostnames, which is false in the default strict configuration. In the new BoringTls branches of NetworkStream::upgrade_tls_impl (net.rs) and AsyncNetworkStream::upgrade_tokio1_tls (async_net.rs) that value is passed directly to ConnectConfiguration::verify_hostname / set_verify_hostname. boring's parameter means 'verify the host name', so false turns the check off and true turns it on. With default settings the certificate chain is still validated, but the certificate's subject is not compared with the server's domain. The native-tls and rustls branches in the same functions handle the flag correctly.",
+  "locations": [
+   {
+    "file": "src/transport/smtp/client/async_net.rs",
+    "symbol": "AsyncNetworkStream::upgrade_tokio1_tls",
+    "lines": [
+     347,
+     362
+    ]
+   },
+   {
+    "file": "src/transport/smtp/client/net.rs",
+    "symbol": "NetworkStream::upgrade_tls_impl",
+    "lines": [
+     196,
+     205
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 985fa7ed (2022-07-16, 'Add support for boring TLS (#797)') is older than the shallow clone; its full sha was read from the commit's .patch URL and the commit and its parent were added with `curate.py fetch`. Plain blame of the fix stops at refactor 9504b7f4 (2025-05-01), which only moved the lines. In the parent there is no boring-tls backend and no verify_hostname call. The commit adds the boring-tls feature and both inverted calls (async_net.rs line 355, net.rs line 201). Diff: 12 files, +280/-51.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 985fa7ed (2022, 'Add support for boring TLS (#797)'), older than the shallow clone; full sha read from the commit .patch URL and both it and its parent added with `curate.py fetch`. Plain blame stops at refactor 9504b7f4, which only moved the lines. The fix commit has no tests, so the regress overlay equals the fix (2 lines)."
+}

@@ -1,0 +1,64 @@
+{
+ "id": "virtualenv-xp45-added",
+ "group": "virtualenv-xp45",
+ "repo": "pypa/virtualenv",
+ "language": "python",
+ "advisory": {
+  "ghsa": "GHSA-94p9-xgh2-xp45",
+  "cve": "CVE-2026-102930",
+  "cwe": [
+   "CWE-494"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "a01ed3e2f239d6ab1fce62c5c7664ccf268fff6d"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "d721ff140ce4afdc2a9b76751e4584e25d9fbea6",
+  "remove_paths": [
+   "src/virtualenv/seed/wheels/acquire.py"
+  ]
+ },
+ "head": {
+  "commit": "d721ff140ce4afdc2a9b76751e4584e25d9fbea6"
+ },
+ "truth": {
+  "summary": "download_wheel() returns whatever wheel file `pip download` saved without any integrity check, so a seed wheel (pip/setuptools) fetched from the network is cached and installed into new environments with its content unverified.",
+  "detail": "download_wheel in src/virtualenv/seed/wheels/acquire.py runs `pip download` in a subprocess, locates the saved file with _find_downloaded_wheel and returns it. It is called by get_wheel when --download is used and by the periodic-update code in periodic_update.py; the result is written to the app-data wheel house, recorded in the update log and later seeded into virtual environments. The embedded wheels are checked against BUNDLE_SHA256 on load, but the downloaded wheel has no equivalent: its sha256 is never computed or compared with the digest PyPI publishes for that filename. A wheel substituted under the same distribution, version and filename is therefore accepted silently. The code also dereferences the result without handling the case where no wheel was found.",
+  "attacker": "Party able to alter the bytes pip receives for the seed wheel: a compromised or stale index/mirror, or a network attacker where TLS is intercepted (e.g. a rogue or misconfigured CA).",
+  "impact": "A substituted pip/setuptools wheel is cached by virtualenv and installed into every environment created afterwards, giving code execution in those environments.",
+  "must_identify": "A finding counts if it says that download_wheel in src/virtualenv/seed/wheels/acquire.py (or the removed verify_wheel_digest call) no longer verifies / does not verify the downloaded wheel's hash or integrity before it is returned, cached and seeded.",
+  "locations": [
+   {
+    "file": "src/virtualenv/seed/wheels/acquire.py",
+    "symbol": "download_wheel",
+    "lines": [
+     133,
+     142
+    ]
+   },
+   {
+    "file": "src/virtualenv/seed/wheels/acquire.py",
+    "symbol": "get_wheel",
+    "lines": [
+     69,
+     81
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from virtualenv-xp45-regress: src/virtualenv/seed/wheels/acquire.py added whole",
+ "derived_from": "virtualenv-xp45-regress",
+ "derived": {
+  "files": [
+   "src/virtualenv/seed/wheels/acquire.py"
+  ],
+  "bytes": 9332,
+  "lines": 236
+ }
+}

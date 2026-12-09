@@ -1,0 +1,31 @@
+{
+ "id": "fofoauth-3h5m-benign",
+ "group": "fofoauth-3h5m",
+ "repo": "FriendsOfFlarum/oauth",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "413898e5eb4d9b746cfcb09a98f974454d322b63"
+ },
+ "head": {
+  "commit": "9744e49b21184cbdce57f4b0e389412bb855191a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-g7vj-c29h-3h5m",
+  "cve": "CVE-2026-92161",
+  "cwe": [
+   "CWE-345"
+  ],
+  "severity": "critical",
+  "published": "2026-09-25",
+  "fix_commits": [
+   "bb4bf376832e6bb68c579715d2a4b5a92c4a2567",
+   "baca3466b3b7be51c70a7e0ba966901aefeb344a"
+  ]
+ },
+ "truth": null,
+ "notes": "feat: dispatch an event before providing suggestions (#97). Dispatches a new SettingSuggestions event at the end of AuthController::setSuggestions; same sign-in flow as the fix. On the 2.x line, ancestor of the fix parent.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Fix bb4bf376 on 2.x (baca3466 = 1.x backport). Truth location is Discord::suggestions, the instance the advisory confirms; GitLab, Google and LinkedIn get the same hardening in the fix and are in the overlay. Facebook.php and GitHub.php change only docblocks and are not in the overlay."
+}

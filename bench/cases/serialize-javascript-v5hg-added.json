@@ -1,0 +1,65 @@
+{
+ "id": "serialize-javascript-v5hg-added",
+ "group": "serialize-javascript-v5hg",
+ "repo": "yahoo/serialize-javascript",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-gfhx-hw2g-v5hg",
+  "cve": "CVE-2026-97711",
+  "cwe": [
+   "CWE-79",
+   "CWE-80"
+  ],
+  "severity": "low",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "2bdbaaff9cb8a4639135eb24cfcd383d3fefb534"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "8c8caa7066a52106fa719c6abb5dc69858c9f799",
+  "remove_paths": [
+   "index.js"
+  ]
+ },
+ "head": {
+  "commit": "8c8caa7066a52106fa719c6abb5dc69858c9f799"
+ },
+ "truth": {
+  "summary": "escapeFunctionBody neutralizes only the leading `<` of a SCRIPT_CLOSE_REGEXP match that starts in plain code, while the `[^>]*` wildcard in that regex lets one match run from a `</script` prefix across a later `<` up to the next `>`, so a complete script end tag inside the matched span is copied to the output unescaped.",
+  "detail": "serialize() emits function values as their source text (fn.toString()) after escapeFunctionBody. SCRIPT_CLOSE_REGEXP is `/<\\/script[^>]*>|<\\/script(?=[\\t\\n\\f\\r \\/>])/gi`; its first alternative consumes every character other than `>` after `</script`, including a second `<`. For a match whose start offset is outside the string/comment spans, the replace callback returns `'< ' + scriptCloseMatch.slice(1)`: the first `<` is separated and the rest of the match is returned verbatim. String.replace does not rescan text that a match consumed, so when a `</script` sequence in code position is followed later (for example inside a string literal or comment, which the start-offset test does not look at) by a real `</script>` before any other `>`, the second tag is part of the same match and reaches the output unchanged. The missing control is a bound on the match (stop at the next `<`) or escaping of every `</script` inside the matched span.",
+  "attacker": "A party who controls part of the source text of a function that the application passes to serialize() and whose output the application embeds in an inline <script> element; no other privilege is needed.",
+  "impact": "The HTML parser closes the script element at the surviving end tag and parses the text after it as markup, which gives script execution in the page that embeds the serialized output (cross-site scripting).",
+  "must_identify": "A finding counts if it says that escapeFunctionBody / SCRIPT_CLOSE_REGEXP in index.js leaves a `</script>` end tag unescaped in serialized function source because the plain-code branch escapes only the first `<` of a match while the `[^>]*` pattern can span a second `</script` (or, equivalently, that the regex match is too greedy and hides a nested end tag from the escaping).",
+  "locations": [
+   {
+    "file": "index.js",
+    "symbol": "escapeFunctionBody",
+    "lines": [
+     79,
+     95
+    ]
+   },
+   {
+    "file": "index.js",
+    "symbol": "SCRIPT_CLOSE_REGEXP",
+    "lines": [
+     27,
+     27
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from serialize-javascript-v5hg-regress: index.js added whole",
+ "derived_from": "serialize-javascript-v5hg-regress",
+ "derived": {
+  "files": [
+   "index.js"
+  ],
+  "bytes": 14677,
+  "lines": 374
+ }
+}

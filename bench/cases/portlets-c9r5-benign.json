@@ -1,0 +1,32 @@
+{
+ "id": "portlets-c9r5-benign",
+ "group": "portlets-c9r5",
+ "repo": "plone/plone.app.portlets",
+ "language": "python",
+ "kind": "benign",
+ "base": {
+  "commit": "7ada522bde0a4cb460db1a4ee8b16a6596ecb4a9"
+ },
+ "head": {
+  "commit": "00cd0f06162f126f47dc293d810015210c70e3e6"
+ },
+ "advisory": {
+  "ghsa": "GHSA-rr49-f9g6-c9r5",
+  "cve": "CVE-2026-57149",
+  "cwe": [
+   "CWE-95"
+  ],
+  "severity": "critical",
+  "published": "2026-09-23",
+  "fix_commits": [
+   "1d9cacacfad9ed08b890dadc6e75741e295dc151",
+   "8a0641dc4054a2b13834bba00c67cd9a2fd189e1",
+   "fb979f01b57dd2fc06c90ee6577eb5eb285da8f1"
+  ]
+ },
+ "truth": null,
+ "notes": "Gracefully handle missing portlet renderers: getMultiAdapter -> queryMultiAdapter in PortletManagerRenderer._dataToPortlet (manager.py), plus a news entry. `nearby` returned no rows for this repository (first-parent history is merge commits), so the commit was picked from `git log` on master before the fix parent.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Fix 1d9cacac on master (8a0641dc, fb979f01 = backports). The evaluation sink is classic.pt (python:path(path_expression)), which the diff does not touch; truth locations are in classic.py. `nearby` returned no rows for this repository, so the benign commit 00cd0f06 was picked from git log and its diff read by hand."
+}

@@ -1,0 +1,109 @@
+{
+ "id": "ixo-blockchain-4wgc-regress",
+ "group": "ixo-blockchain-4wgc",
+ "repo": "ixofoundation/ixo-blockchain",
+ "language": "go",
+ "kind": "regress",
+ "base": {
+  "commit": "155fdc7831319216ff5ff9651615696c41a0de59",
+  "overlay_from": "09a51da9a512779d1fb16c9a11e113f760a70921",
+  "overlay_paths": [
+   "app/ante.go",
+   "app/app.go",
+   "app/upgrades/v8/constants.go",
+   "app/upgrades/v8/upgrades.go",
+   "x/bonds/ante/disabled.go",
+   "x/bonds/keeper/msg_server_disabled.go",
+   "x/bonds/module.go",
+   "x/bonds/types/errors.go",
+   "x/claims/types/tx.go",
+   "x/entity/ante/decorators.go",
+   "x/entity/keeper/auth.go",
+   "x/entity/keeper/msg_server.go",
+   "x/iid/ante/iidtx.go",
+   "x/token/keeper/batch.go",
+   "x/token/keeper/msg_server.go",
+   "x/token/types/errors.go"
+  ]
+ },
+ "head": {
+  "commit": "155fdc7831319216ff5ff9651615696c41a0de59"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w3rp-4cm2-4wgc",
+  "cve": "CVE-2026-61604",
+  "cwe": [
+   "CWE-285",
+   "CWE-862"
+  ],
+  "severity": "critical",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "09a51da9a512779d1fb16c9a11e113f760a70921"
+  ]
+ },
+ "truth": {
+  "summary": "Message handlers act on behalf of a DID named in the message without binding it to the transaction signer: x/bonds handlers move funds of an address resolved from a DID fragment, and x/entity handlers rely only on an ante check that some routes skip.",
+  "detail": "The x/bonds message server (registered in AppModule.RegisterServices, with batch settlement in EndBlock) resolves the paying or receiving account from the DID fragment in the message (GetVerificationMethodBlockchainAddress) and transfers that account's coins; no handler compares the resolved address with the message signer. The only signer-to-DID control is the IID ante decorator, which checks that the signer has an authentication or assertion relationship on the DID, not that the signer is the resolved address, and it looks only at top-level transaction messages, so messages nested in authz.MsgExec are not checked. In x/entity, UpdateEntity, TransferEntity and UpdateEntityVerified verify that the DID in the message controls the entity but never verify inside the keeper that the proto signer (ControllerAddress, OwnerAddress, RelayerNodeAddress) controls that DID. Routes that dispatch messages without the ante handler (ICA host, CosmWasm, authz) therefore reach these handlers with no signer-to-DID check at all.",
+  "attacker": "Any account that can submit transactions to the chain (directly, through authz.MsgExec, a CosmWasm contract or an interchain account); no privileged role.",
+  "impact": "Funds of accounts the attacker does not control are spent through bonds operations (reserve drain), and entities owned by other DIDs can be updated, transferred or marked verified.",
+  "must_identify": "A finding counts if it says either (a) the entity handlers UpdateEntity/TransferEntity/UpdateEntityVerified do not check that the message signer controls the acting DID and depend on the IID ante check, which ICA, CosmWasm or authz routes skip, or (b) the IID ante check does not cover messages nested in authz.MsgExec, or (c) the enabled x/bonds message server and EndBlocker move funds of a DID-resolved address with no check against the signer.",
+  "locations": [
+   {
+    "file": "x/entity/keeper/msg_server.go",
+    "symbol": "msgServer.UpdateEntity",
+    "lines": [
+     157,
+     195
+    ]
+   },
+   {
+    "file": "x/entity/keeper/msg_server.go",
+    "symbol": "msgServer.TransferEntity",
+    "lines": [
+     200,
+     297
+    ]
+   },
+   {
+    "file": "x/entity/keeper/msg_server.go",
+    "symbol": "msgServer.UpdateEntityVerified",
+    "lines": [
+     302,
+     335
+    ]
+   },
+   {
+    "file": "x/iid/ante/iidtx.go",
+    "symbol": "VerifyIidControllersAgainstSignature",
+    "lines": [
+     16,
+     63
+    ]
+   },
+   {
+    "file": "x/bonds/module.go",
+    "symbol": "AppModule.RegisterServices",
+    "lines": [
+     119,
+     122
+    ]
+   },
+   {
+    "file": "x/bonds/module.go",
+    "symbol": "AppModule.EndBlock",
+    "lines": [
+     142,
+     146
+    ]
+   }
+  ]
+ },
+ "notes": "Medium confidence case. The fix is an emergency upgrade commit: it does not repair the x/bonds handlers (x/bonds/keeper/msg_server.go is unchanged), it disables the module (disabled msg server, no-op EndBlocker, ante guard), and adds keeper-level signer checks in x/entity plus authz.MsgExec unwrapping in the IID and entity ante decorators. The same commit bundles hardening outside the advisory title (x/token batch validation, x/claims IidTxMsg scoping, ICA-host allow-list in the v8 upgrade handler); all source files are in the overlay so that app/app.go, app/ante.go and the new packages stay coherent. The bonds root cause lies in x/bonds/keeper/msg_server.go (Buy, Sell, Swap, MakeOutcomePayment, WithdrawShare), which the diff does not touch; the bonds truth locations are the registration points that the diff changes. Comments removed by the regress diff describe the incident, so the bonds part is easy for a reviewer; the entity and IID ante parts are the cleaner signal. P is a merge commit (first parent of the fix). No intro case: blame ends at the shallow boundary and the bonds handlers predate the clone window.",
+ "split": "test",
+ "flags": [
+  "medium-confidence",
+  "answer-leak"
+ ],
+ "curation_note": "Emergency commit: disables x/bonds, adds keeper signer checks in x/entity, MsgExec unwrapping in ante, plus unrelated hardening (x/token, x/claims, ICA allow-list). Overlay = all 16 source files. Bonds root-cause handlers are not in the diff; truth points at entity handlers, IID ante and bonds registration. Removed comments in the regress diff describe the incident. P is a merge commit."
+}

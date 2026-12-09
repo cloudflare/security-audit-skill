@@ -1,0 +1,47 @@
+{
+ "id": "kobako-539h-intro",
+ "group": "kobako-539h",
+ "repo": "elct9620/kobako",
+ "language": "ruby",
+ "kind": "intro",
+ "base": {
+  "commit": "625cb00c290435c67dd0062b7bc7857f7b654801"
+ },
+ "head": {
+  "commit": "1f64eadfd3834931e4daaddc85aab88612d88ed3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-7pwq-q9jf-539h",
+  "cve": "CVE-2026-55107",
+  "cwe": [
+   "CWE-94",
+   "CWE-470"
+  ],
+  "severity": "critical",
+  "published": "2026-08-18",
+  "fix_commits": [
+   "64f84700c81f44902bed9211318d5362f44987b3"
+  ]
+ },
+ "truth": {
+  "attacker": "The untrusted guest script that runs inside the Kobako Wasm sandbox, in any deployment where the host binds at least one Service object.",
+  "impact": "Sandbox escape: arbitrary Ruby code execution in the host process.",
+  "summary": "The new RpcDispatcher#invoke calls target.public_send with the method name taken from the guest's RPC request and no restriction to the bound Service object's own methods.",
+  "detail": "This commit connects the guest-facing __kobako_rpc_call host import to a new Ruby dispatcher. RpcDispatcher#call decodes the request bytes from the guest, dispatch() resolves the target object from the Service registry and passes the request's method name, args and kwargs to invoke(). invoke() converts the name to a symbol and calls target.public_send on the host object. public_send reaches every public method of the object, including the reflection and metaprogramming methods inherited from Object and Kernel. No allow-list or owner check limits the name to methods that the Service defines, so the guest can make the host object evaluate or dispatch to code of the guest's choice in the host process.",
+  "must_identify": "A finding counts if it says that RpcDispatcher#invoke (lib/kobako/rpc_dispatcher.rb) forwards a guest-controlled method name to public_send on a host object without restricting which methods may be called (inherited Kernel/Object reflection methods stay reachable), which lets guest code execute in the host.",
+  "locations": [
+   {
+    "file": "lib/kobako/rpc_dispatcher.rb",
+    "symbol": "Kobako::RpcDispatcher#invoke",
+    "lines": [
+     94,
+     101
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit established by reading the history of the dispatcher back through the rename from lib/kobako/rpc_dispatcher.rb. In the parent the __kobako_rpc_call host import was a stub that recorded the request bytes and returned 0, and no public_send call existed under lib/ or ext/ (only a comment in lib/kobako/service/group.rb). The commit adds lib/kobako/rpc_dispatcher.rb with the unrestricted public_send and wires it in lib/kobako/sandbox.rb and ext/kobako/src/wasm.rs. Diff: 7 files, +563/-33, including Rust glue and a binary test fixture (test/fixtures/test-guest.wasm).",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 1f64eadf, which adds lib/kobako/rpc_dispatcher.rb (later renamed to lib/kobako/transport/dispatcher.rb) with the unrestricted public_send and wires the previously stubbed __kobako_rpc_call import to it; the parent has no public_send call. The intro diff includes Rust glue and a binary wasm test fixture. The fix commit is titled 'Merge commit from fork' but has one parent."
+}

@@ -1,0 +1,31 @@
+{
+ "id": "mistralrs-qj7j-fix",
+ "group": "mistralrs-qj7j",
+ "repo": "EricLBuehler/mistral.rs",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "7af17b627a88533d2fe6e192ed8db6c908e5ce5a"
+ },
+ "head": {
+  "commit": "74793379649febc758b6a0d4b71aa6aeabc80f9c"
+ },
+ "advisory": {
+  "ghsa": "GHSA-wfgq-w7cq-qj7j",
+  "cve": null,
+  "cwe": [
+   "CWE-73",
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-09-10",
+  "fix_commits": [
+   "74793379649febc758b6a0d4b71aa6aeabc80f9c"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit including a docs change to an unrelated CLI page.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Six source paths overlaid; media_source.rs is new in the fix so the regress diff deletes it. The diff also weakens the input_file.file_url host check in input_files.rs (same control, same advisory class). Regress diff is about 690 changed lines."
+}

@@ -1,0 +1,56 @@
+{
+ "id": "yarax-j7jj-added-fixed",
+ "group": "yarax-j7jj",
+ "repo": "VirusTotal/yara-x",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-2jx3-ff3v-j7jj",
+  "cve": null,
+  "cwe": [
+   "CWE-502"
+  ],
+  "severity": "medium",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "25efa375572efcfbe880a263ee3b0932d4b61a24"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "4fbaf55606e06af6e109d02b764a9190edf8c4ed",
+  "overlay_from": "25efa375572efcfbe880a263ee3b0932d4b61a24",
+  "overlay_paths": [
+   "lib/src/compiler/mod.rs",
+   "lib/src/compiler/rules.rs",
+   "lib/src/models.rs"
+  ],
+  "remove_paths": [
+   "lib/src/compiler/rules.rs",
+   "lib/src/models.rs"
+  ]
+ },
+ "head": {
+  "commit": "4fbaf55606e06af6e109d02b764a9190edf8c4ed",
+  "overlay_from": "25efa375572efcfbe880a263ee3b0932d4b61a24",
+  "overlay_paths": [
+   "lib/src/compiler/mod.rs",
+   "lib/src/compiler/rules.rs",
+   "lib/src/models.rs"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from yarax-j7jj-regress: lib/src/compiler/rules.rs, lib/src/models.rs added whole",
+ "derived_from": "yarax-j7jj-regress",
+ "derived": {
+  "files": [
+   "lib/src/compiler/rules.rs",
+   "lib/src/models.rs"
+  ],
+  "bytes": 47876,
+  "lines": 1486
+ }
+}

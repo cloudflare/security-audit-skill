@@ -1,0 +1,50 @@
+{
+ "id": "spinnaker-3qcp-regress",
+ "group": "spinnaker-3qcp",
+ "repo": "spinnaker/spinnaker",
+ "language": "java",
+ "kind": "regress",
+ "base": {
+  "commit": "80676c9fb1c64a7903e6f3e9e1009c8a650c6751",
+  "overlay_from": "df32d568e82519d9f3896fc9007baba0077c87fd",
+  "overlay_paths": [
+   "rosco/rosco-manifests/src/main/java/com/netflix/spinnaker/rosco/manifests/kustomize/KustomizationFileReader.java"
+  ]
+ },
+ "head": {
+  "commit": "80676c9fb1c64a7903e6f3e9e1009c8a650c6751"
+ },
+ "advisory": {
+  "ghsa": "GHSA-p68j-q7hf-3qcp",
+  "cve": "CVE-2026-55175",
+  "cwe": [
+   "CWE-502"
+  ],
+  "severity": "high",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "df32d568e82519d9f3896fc9007baba0077c87fd"
+  ]
+ },
+ "truth": {
+  "summary": "KustomizationFileReader.convert() loads a downloaded kustomization file with SnakeYAML's general Constructor(Kustomization.class), which honours YAML type tags and so instantiates arbitrary classes named in untrusted input.",
+  "detail": "For a Kustomize bake, rosco fetches kustomization.yaml (or .yml / kustomization) for the artifact through clouddriver and passes the stream to convert(). convert() builds the parser with YamlHelper.newYamlRepresenter(new Constructor(Kustomization.class), representer) and calls load(). The typed Constructor is not a SafeConstructor: explicit tags on nested nodes select the Java class to construct and its constructor arguments or bean properties. The file content comes from an artifact source (for example a Git repository) that the pipeline author or anyone with write access to that source controls. No restriction on tags or allowed types is applied before object construction. The missing control is parsing with a SafeConstructor (plain maps, lists, scalars) and mapping to the Kustomization class afterwards.",
+  "attacker": "A user who can run or configure a Kustomize bake stage that points at an artifact they control, or anyone who can write to the artifact source (repository) that such a stage reads.",
+  "impact": "Arbitrary Java object instantiation during YAML load in the rosco service, which can lead to remote code execution in the rosco process.",
+  "must_identify": "A finding counts if it says that KustomizationFileReader.convert() deserializes the untrusted kustomization YAML with SnakeYAML's non-safe Constructor (typed to Kustomization.class) instead of a SafeConstructor, which permits arbitrary class instantiation through YAML tags.",
+  "locations": [
+   {
+    "file": "rosco/rosco-manifests/src/main/java/com/netflix/spinnaker/rosco/manifests/kustomize/KustomizationFileReader.java",
+    "symbol": "KustomizationFileReader.convert",
+    "lines": [
+     91,
+     96
+    ]
+   }
+  ]
+ },
+ "notes": "The advisory lists five commits; df32d568 is the one on main, the other four are release-branch backports (#7711-#7714). Monorepo: the case touches only the rosco module.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Advisory lists five commits; df32d568 is the one on main, the other four are backports. Monorepo, case touches rosco only."
+}

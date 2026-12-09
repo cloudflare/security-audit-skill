@@ -1,0 +1,51 @@
+{
+ "id": "dulwich-w798-added-fixed",
+ "group": "dulwich-w798",
+ "repo": "jelmer/dulwich",
+ "language": "python",
+ "advisory": {
+  "ghsa": "GHSA-5fqc-mrg8-w798",
+  "cve": null,
+  "cwe": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "9571ac60b851fce228dae7ededb380c6ce9b3fb8"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "4b6ac339f169ef75994dd3a45b4b386757f9a669",
+  "overlay_from": "9571ac60b851fce228dae7ededb380c6ce9b3fb8",
+  "overlay_paths": [
+   "dulwich/filter_branch.py",
+   "dulwich/index.py"
+  ],
+  "remove_paths": [
+   "dulwich/filter_branch.py"
+  ]
+ },
+ "head": {
+  "commit": "4b6ac339f169ef75994dd3a45b4b386757f9a669",
+  "overlay_from": "9571ac60b851fce228dae7ededb380c6ce9b3fb8",
+  "overlay_paths": [
+   "dulwich/filter_branch.py",
+   "dulwich/index.py"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from dulwich-w798-regress: dulwich/filter_branch.py added whole",
+ "derived_from": "dulwich-w798-regress",
+ "derived": {
+  "files": [
+   "dulwich/filter_branch.py"
+  ],
+  "bytes": 21095,
+  "lines": 526
+ }
+}

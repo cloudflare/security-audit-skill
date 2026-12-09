@@ -1,0 +1,48 @@
+{
+ "id": "http4s-scala-xml-rpw7-added-fixed",
+ "group": "http4s-scala-xml-rpw7",
+ "repo": "http4s/http4s-scala-xml",
+ "language": "scala",
+ "advisory": {
+  "ghsa": "GHSA-cjx3-73hr-rpw7",
+  "cve": "CVE-2026-61741",
+  "cwe": [
+   "CWE-611"
+  ],
+  "severity": "critical",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "326f965a2c45fc2ddbc22545dcf551b0f719f4c8"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "ea636413df183cd08c2ffec23171ab7f0414245e",
+  "overlay_from": "326f965a2c45fc2ddbc22545dcf551b0f719f4c8",
+  "overlay_paths": [
+   "scala-xml/src/main/scala/org/http4s/scalaxml/package.scala"
+  ],
+  "remove_paths": [
+   "scala-xml/src/main/scala/org/http4s/scalaxml/package.scala"
+  ]
+ },
+ "head": {
+  "commit": "ea636413df183cd08c2ffec23171ab7f0414245e",
+  "overlay_from": "326f965a2c45fc2ddbc22545dcf551b0f719f4c8",
+  "overlay_paths": [
+   "scala-xml/src/main/scala/org/http4s/scalaxml/package.scala"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from http4s-scala-xml-rpw7-regress: scala-xml/src/main/scala/org/http4s/scalaxml/package.scala added whole",
+ "derived_from": "http4s-scala-xml-rpw7-regress",
+ "derived": {
+  "files": [
+   "scala-xml/src/main/scala/org/http4s/scalaxml/package.scala"
+  ],
+  "bytes": 1487,
+  "lines": 38
+ }
+}

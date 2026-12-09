@@ -1,0 +1,33 @@
+{
+ "id": "jupyterlab-99xv-fix",
+ "group": "jupyterlab-99xv",
+ "repo": "jupyterlab/jupyterlab",
+ "language": "typescript",
+ "kind": "fix",
+ "base": {
+  "commit": "a274a8276b9185d03efd4c3c20713d3137ac49e6"
+ },
+ "head": {
+  "commit": "1a10a7da5ff655849b21581c2633b46483ae0be9"
+ },
+ "advisory": {
+  "ghsa": "GHSA-6966-vjj6-99xv",
+  "cve": "CVE-2026-102831",
+  "cwe": [
+   "CWE-79",
+   "CWE-345"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "1a10a7da5ff655849b21581c2633b46483ae0be9",
+   "7f9f29e29e0c83fb17b0f11da57d06b3c6a40d96",
+   "cf6e89a8d315c4134cefa50c220bca296da466a7"
+  ]
+ },
+ "truth": null,
+ "notes": "F = 1a10a7da (2026-09-21, main line). 7f9f29e2 and cf6e89a8 are the backports to the release branches.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = e5bc7eaa (2025-05-08, 'Use the system clipboard for copying and pasting cells (#17445)', 9 files, 593+/25-): added SystemClipboard (navigator.clipboard.readText + JSON.parse) and NotebookActions.pasteFromSystemClipboard and pointed the paste commands at it; I^ pasted from the in-page clipboard only. I is in v4.5.0 and not in v4.4.0. Fix F = 1a10a7da (2026-09-21, main) records the last text written by this window and clears `trusted` on cells from other sources; 7f9f29e2 and cf6e89a8 are backports. Benign = 1b9f5c30 (2026-08-10, Shift-click selection fix in packages/notebook)."
+}

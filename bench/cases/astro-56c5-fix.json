@@ -1,0 +1,31 @@
+{
+ "group": "astro-56c5",
+ "repo": "withastro/astro",
+ "language": "typescript",
+ "id": "astro-56c5-fix",
+ "kind": "fix",
+ "base": {
+  "commit": "660991c820fbeb087b2f27361e6ebaeba8285358"
+ },
+ "head": {
+  "commit": "e362d4cf540b27730482455c8fc02efe57d16702"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4233-jc72-56c5",
+  "cve": "CVE-2026-102983",
+  "cwe": [
+   "CWE-625",
+   "CWE-918"
+  ],
+  "severity": "medium",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "e362d4cf540b27730482455c8fc02efe57d16702"
+  ]
+ },
+ "truth": null,
+ "notes": "The fix anchors the generated Netlify remote_images patterns ('^' at the start of both, '$' at the end of the domains pattern) and adds tests and a changeset.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = d81596d0 (2024-03-19, Netlify Image CDN remotePatterns/domains support, 6 files, 228 changed lines); package version at I is 5.1.3 and the next release commit 70e52214 is 5.2.0, which matches the lower bound. The history comes from the withastro/adapters import, so the tree at I holds only packages/integrations/netlify. The platform-side use of the patterns is not in this repository. Clone deepened to 2024-01-01."
+}

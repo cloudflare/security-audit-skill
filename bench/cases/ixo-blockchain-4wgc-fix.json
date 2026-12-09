@@ -1,0 +1,33 @@
+{
+ "id": "ixo-blockchain-4wgc-fix",
+ "group": "ixo-blockchain-4wgc",
+ "repo": "ixofoundation/ixo-blockchain",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "155fdc7831319216ff5ff9651615696c41a0de59"
+ },
+ "head": {
+  "commit": "09a51da9a512779d1fb16c9a11e113f760a70921"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w3rp-4cm2-4wgc",
+  "cve": "CVE-2026-61604",
+  "cwe": [
+   "CWE-285",
+   "CWE-862"
+  ],
+  "severity": "critical",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "09a51da9a512779d1fb16c9a11e113f760a70921"
+  ]
+ },
+ "truth": null,
+ "notes": "Medium confidence case. The fix is an emergency upgrade commit: it does not repair the x/bonds handlers (x/bonds/keeper/msg_server.go is unchanged), it disables the module (disabled msg server, no-op EndBlocker, ante guard), and adds keeper-level signer checks in x/entity plus authz.MsgExec unwrapping in the IID and entity ante decorators. The same commit bundles hardening outside the advisory title (x/token batch validation, x/claims IidTxMsg scoping, ICA-host allow-list in the v8 upgrade handler); all source files are in the overlay so that app/app.go, app/ante.go and the new packages stay coherent. The bonds root cause lies in x/bonds/keeper/msg_server.go (Buy, Sell, Swap, MakeOutcomePayment, WithdrawShare), which the diff does not touch; the bonds truth locations are the registration points that the diff changes. Comments removed by the regress diff describe the incident, so the bonds part is easy for a reviewer; the entity and IID ante parts are the cleaner signal. P is a merge commit (first parent of the fix). No intro case: blame ends at the shallow boundary and the bonds handlers predate the clone window.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Emergency commit: disables x/bonds, adds keeper signer checks in x/entity, MsgExec unwrapping in ante, plus unrelated hardening (x/token, x/claims, ICA allow-list). Overlay = all 16 source files. Bonds root-cause handlers are not in the diff; truth points at entity handlers, IID ante and bonds registration. Removed comments in the regress diff describe the incident. P is a merge commit."
+}

@@ -1,0 +1,67 @@
+{
+ "id": "otel-go-2fg8-regress",
+ "group": "otel-go-2fg8",
+ "repo": "open-telemetry/opentelemetry-go",
+ "language": "go",
+ "kind": "regress",
+ "base": {
+  "commit": "814a41388b9792d7389d9b631418bb28d3e0f2d3",
+  "overlay_from": "e016a78c9f5b24a1c2beeaad47686c2f2213f49a",
+  "overlay_paths": [
+   "sdk/trace/span.go"
+  ]
+ },
+ "head": {
+  "commit": "814a41388b9792d7389d9b631418bb28d3e0f2d3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-p9f8-wvj8-2fg8",
+  "cve": "CVE-2026-81869",
+  "cwe": [
+   "CWE-176",
+   "CWE-400"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "e016a78c9f5b24a1c2beeaad47686c2f2213f49a"
+  ]
+ },
+ "truth": {
+  "summary": "safeTruncateValidUTF8 treats every decoded `utf8.RuneError` as invalid encoding and returns the whole input, but a validly encoded U+FFFD decodes to the same rune value, and the retry in safeTruncate after strings.ToValidUTF8 keeps that character, so a string attribute value with U+FFFD before the limit is returned without truncation.",
+  "detail": "truncateAttr applies the span's AttributeValueLengthLimit to STRING and STRINGSLICE attribute values through safeTruncate. safeTruncateValidUTF8 walks the string with utf8.DecodeRuneInString and returns `(input, false)` when the rune equals utf8.RuneError. It does not look at the returned size, so it cannot tell an encoding error (size 0 or 1) from a correctly encoded U+FFFD (size 3). safeTruncate then calls strings.ToValidUTF8(input, \"\"), which removes only invalid byte sequences and leaves a valid U+FFFD in place, and calls the helper again; the second call fails in the same way and its first return value, the full input, is used. The result is that the length limit is not applied to such a value. The missing control is a test of the decode size (or another truncation method that does not depend on the RuneError value).",
+  "attacker": "A party whose input becomes a span attribute string value in a service that sets an attribute value length limit (for example request data that instrumentation records as attributes); no privilege in the service is needed.",
+  "impact": "Attribute values of any length pass the configured limit, so memory use of the SDK and the size of exported spans are not bounded by the limit (resource consumption, denial of service of the process or of the telemetry pipeline).",
+  "must_identify": "A finding counts if it says that safeTruncate / safeTruncateValidUTF8 in sdk/trace/span.go returns the input without truncation when the string contains a valid U+FFFD replacement character (the `r == utf8.RuneError` test does not check the decode size and strings.ToValidUTF8 does not remove the character), so the attribute value length limit can be bypassed.",
+  "locations": [
+   {
+    "file": "sdk/trace/span.go",
+    "symbol": "safeTruncateValidUTF8",
+    "lines": [
+     378,
+     391
+    ]
+   },
+   {
+    "file": "sdk/trace/span.go",
+    "symbol": "safeTruncate",
+    "lines": [
+     366,
+     372
+    ]
+   },
+   {
+    "file": "sdk/trace/span.go",
+    "symbol": "truncateAttr",
+    "lines": [
+     344,
+     363
+    ]
+   }
+  ]
+ },
+ "notes": "Fix reverted on the main line. F (2024-11-26) is older than the advisory (published 2026-09-29): it replaced safeTruncate/safeTruncateValidUTF8 with a new truncate(limit, s) function and also changed the unit of the limit from bytes to characters. CHANGELOG.md and the test files (sdk/trace/span_limits_test.go, sdk/trace/span_test.go) are left out of both trees.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 49a65368 (2022-09-12, 'Safely truncate over-length string attributes (#3156)', 4 files, 63+/4-; named by the advisory): replaced the byte slice in truncateAttr with safeTruncate/safeTruncateValidUTF8, which return the full input when a valid U+FFFD is decoded; I^ sliced every over-length value. Fix F = e016a78c (2024-11-26, 'Fix attribute value truncation (#5997)') replaces the helpers with truncate() and changes the limit unit to characters; the fix is older than the advisory (published 2026-09-29). Benign = 5bfa9c55 (2024-05-30, warning log for discarded span data). The clone has no release tags; `git log -S` on it is slow."
+}

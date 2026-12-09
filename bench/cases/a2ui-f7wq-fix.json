@@ -1,0 +1,30 @@
+{
+ "id": "a2ui-f7wq-fix",
+ "group": "a2ui-f7wq",
+ "repo": "a2ui-project/a2ui",
+ "language": "typescript",
+ "kind": "fix",
+ "base": {
+  "commit": "b2b75e237037779d5251e3ad92fa41aa561434f8"
+ },
+ "head": {
+  "commit": "71573078c4168b2dc166bb847c3a85715dadc675"
+ },
+ "advisory": {
+  "ghsa": "GHSA-72qq-p3r5-f7wq",
+  "cve": "CVE-2026-10032",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "71573078c4168b2dc166bb847c3a85715dadc675"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit (PR #1707); includes tests, CHANGELOG and three specification doc files.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "P=b2b75e23, F=71573078. Truth location is OpenUrlImplementation in renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts. Benign = 7cdab438 (Icon path to svgPath rename, PR #1347)."
+}

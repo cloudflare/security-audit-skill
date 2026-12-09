@@ -1,0 +1,31 @@
+{
+ "id": "commonmark-hxv8-fix",
+ "group": "commonmark-hxv8",
+ "repo": "thephpleague/commonmark",
+ "language": "php",
+ "kind": "fix",
+ "base": {
+  "commit": "be378ba03cce8cd7f2f0b8c24597376318cf04b1"
+ },
+ "head": {
+  "commit": "5f63680a5e29dd57f9c6be9743b0e90493d3c2d0"
+ },
+ "advisory": {
+  "ghsa": "GHSA-3q6v-r5mr-hxv8",
+  "cve": null,
+  "cwe": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "5f63680a5e29dd57f9c6be9743b0e90493d3c2d0"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix is a small move of the last-line computation ahead of the pipe check. Overlay holds only the source file; the fix's CHANGELOG entry and tests/pathological/test.php case are in neither tree. No intro case: blame ends at the shallow boundary (advisory range starts at 2.0.0).",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Quadratic pipe scan in TableStartParser::tryStart; one-file fix. Benign is from another extension (no ordinary Table commits in the window)."
+}

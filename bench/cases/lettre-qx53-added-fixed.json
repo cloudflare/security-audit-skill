@@ -1,0 +1,52 @@
+{
+ "id": "lettre-qx53-added-fixed",
+ "group": "lettre-qx53",
+ "repo": "lettre/lettre",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-4pj9-g833-qx53",
+  "cve": "CVE-2026-46428",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "critical",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "f5efffc88360dbdbfcef80f465e42d5bce68ca35"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "f62f304f22d32e61403c7457a4aa90c2c99f3f2f",
+  "overlay_from": "f5efffc88360dbdbfcef80f465e42d5bce68ca35",
+  "overlay_paths": [
+   "src/transport/smtp/client/async_net.rs",
+   "src/transport/smtp/client/net.rs"
+  ],
+  "remove_paths": [
+   "src/transport/smtp/client/async_net.rs",
+   "src/transport/smtp/client/net.rs"
+  ]
+ },
+ "head": {
+  "commit": "f62f304f22d32e61403c7457a4aa90c2c99f3f2f",
+  "overlay_from": "f5efffc88360dbdbfcef80f465e42d5bce68ca35",
+  "overlay_paths": [
+   "src/transport/smtp/client/async_net.rs",
+   "src/transport/smtp/client/net.rs"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from lettre-qx53-regress: src/transport/smtp/client/async_net.rs, src/transport/smtp/client/net.rs added whole",
+ "derived_from": "lettre-qx53-regress",
+ "derived": {
+  "files": [
+   "src/transport/smtp/client/async_net.rs",
+   "src/transport/smtp/client/net.rs"
+  ],
+  "bytes": 45058,
+  "lines": 1121
+ }
+}

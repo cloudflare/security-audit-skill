@@ -1,0 +1,30 @@
+{
+ "id": "lightrag-q5xx-benign",
+ "group": "lightrag-q5xx",
+ "repo": "HKUDS/LightRAG",
+ "language": "python",
+ "kind": "benign",
+ "base": {
+  "commit": "41a6da6786da256fca5e38d5887eb02f805a7f19"
+ },
+ "head": {
+  "commit": "699ca3ba008e0fb2b2b5f5c78600c135a3b6f520"
+ },
+ "advisory": {
+  "ghsa": "GHSA-frch-4w6v-q5xx",
+  "cve": "CVE-2026-85734",
+  "cwe": [
+   "CWE-307"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "135bc9056e9ecd800c1abe2f2ce24d1a86622a54"
+  ]
+ },
+ "truth": null,
+ "notes": "Removes the deprecated history_turns and ids query parameters from the query API, Ollama router and argument parsing. Not security related. /login without rate limiting exists in both trees but is not part of this diff.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "P=a1ce8a4a, F=135bc905. Overlay has the three lightrag/api source files; env.example and tests are not overlaid. Intro I=63aa4f9d (first commit with the /login route, 10 files, 203 added lines); its diff also has other weaknesses that the advisory does not cover (see the manifest notes). Benign = 699ca3ba."
+}

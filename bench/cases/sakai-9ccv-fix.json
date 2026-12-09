@@ -1,0 +1,32 @@
+{
+ "id": "sakai-9ccv-fix",
+ "group": "sakai-9ccv",
+ "repo": "sakaiproject/sakai",
+ "language": "java",
+ "kind": "fix",
+ "base": {
+  "commit": "c9459cc0aa9df34185a322a323fea6bd8bcb8cc8"
+ },
+ "head": {
+  "commit": "2696b4b48cbef2e81512f52f84f7477adff78b27"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w2x5-gv52-9ccv",
+  "cve": "CVE-2026-54049",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-08-24",
+  "fix_commits": [
+   "2696b4b48cbef2e81512f52f84f7477adff78b27"
+  ]
+ },
+ "truth": null,
+ "notes": "SAK-52622: adds FormattedText.processFormattedText(text, null, Level.HIGH) before persistence in Conversations, Tasks, Rubrics and the site dashboard, with tests. Sanitises on write only; the frontend still uses unsafeHTML.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "F 2696b4b4 on master, P c9459cc0. One commit adds server-side HTML sanitisation in four services (conversations, tasks, rubrics, dashboard); the advisory text is about conversations, the truth lists all ten save methods that the fix changes. Confidence medium because the rendering side (where the stored markup is output without escaping) was not traced for each of the four services."
+}

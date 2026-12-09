@@ -1,0 +1,67 @@
+{
+ "id": "grpc-node-232j-added",
+ "group": "grpc-node-232j",
+ "repo": "grpc/grpc-node",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-m9gg-hp2v-232j",
+  "cve": "CVE-2026-101916",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "b4e0079c6d22a2adedfcac748e0bc083f783bc7c",
+   "2a84ec8b01b9db68ed9d2b117a53a81449edb8ee"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "651cbeec6b4d6d11cbee91c042946d2fe5968ef6",
+  "remove_paths": [
+   "packages/grpc-js/src/server-interceptors.ts",
+   "packages/grpc-js/src/transport.ts"
+  ]
+ },
+ "head": {
+  "commit": "651cbeec6b4d6d11cbee91c042946d2fe5968ef6"
+ },
+ "truth": {
+  "summary": "getAuthContext() returns the TLS peer certificate without checking socket.authorized, so a certificate that failed chain validation is reported the same way as a verified one.",
+  "detail": "BaseServerInterceptingCall.getAuthContext() returns transportSecurityType 'ssl' and the certificate from socket.getPeerCertificate() for every TLSSocket. When server credentials are created with requireClientCertificate false, the TLS server uses rejectUnauthorized false: a client certificate that does not chain to the configured CA still completes the handshake and Node only records the failure in socket.authorized. The diff removes the socket.authorized check, so that unverified certificate is returned as the peer identity. The client transport (Http2Transport constructor) loses the same check for the server certificate. Callers that authenticate from the returned certificate, such as the xDS RBAC principal matching, then accept an identity that was never verified.",
+  "attacker": "Remote client that can open a TLS connection to a gRPC server configured to request but not require a client certificate; it presents a self-made certificate with a chosen subject.",
+  "impact": "Authentication or authorization bypass in handlers, interceptors and xDS RBAC policies that trust the certificate returned by getAuthContext().",
+  "must_identify": "A finding counts if it says that getAuthContext() in packages/grpc-js/src/server-interceptors.ts (or the auth context built in transport.ts) returns the peer certificate without checking that the TLS peer was authorized (socket.authorized), so an unverified certificate is presented as an authenticated identity when rejectUnauthorized is false.",
+  "locations": [
+   {
+    "file": "packages/grpc-js/src/server-interceptors.ts",
+    "symbol": "BaseServerInterceptingCall.getAuthContext",
+    "lines": [
+     1024,
+     1034
+    ]
+   },
+   {
+    "file": "packages/grpc-js/src/transport.ts",
+    "symbol": "Http2Transport.constructor",
+    "lines": [
+     262,
+     269
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from grpc-node-232j-regress: packages/grpc-js/src/server-interceptors.ts, packages/grpc-js/src/transport.ts added whole",
+ "derived_from": "grpc-node-232j-regress",
+ "derived": {
+  "files": [
+   "packages/grpc-js/src/server-interceptors.ts",
+   "packages/grpc-js/src/transport.ts"
+  ],
+  "bytes": 57170,
+  "lines": 1892
+ }
+}

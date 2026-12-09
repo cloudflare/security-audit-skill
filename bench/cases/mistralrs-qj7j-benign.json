@@ -1,0 +1,31 @@
+{
+ "id": "mistralrs-qj7j-benign",
+ "group": "mistralrs-qj7j",
+ "repo": "EricLBuehler/mistral.rs",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "88a788a43a78e2122fd0438af7dc2db2d8cadb9f"
+ },
+ "head": {
+  "commit": "2a10942d89c17d2c33282f9c7cf97293f7bc271e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-wfgq-w7cq-qj7j",
+  "cve": null,
+  "cwe": [
+   "CWE-73",
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-09-10",
+  "fix_commits": [
+   "74793379649febc758b6a0d4b71aa6aeabc80f9c"
+  ]
+ },
+ "truth": null,
+ "notes": "Makes utoipa-swagger-ui an optional cargo feature in mistralrs-server-core (router builder refactor); not a security fix.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Six source paths overlaid; media_source.rs is new in the fix so the regress diff deletes it. The diff also weakens the input_file.file_url host check in input_files.rs (same control, same advisory class). Regress diff is about 690 changed lines."
+}

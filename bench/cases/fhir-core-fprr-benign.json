@@ -1,0 +1,32 @@
+{
+ "id": "fhir-core-fprr-benign",
+ "group": "fhir-core-fprr",
+ "repo": "hapifhir/org.hl7.fhir.core",
+ "language": "java",
+ "kind": "benign",
+ "base": {
+  "commit": "1e303b01810b784c732781a00e59f8ac30e5e9ed"
+ },
+ "head": {
+  "commit": "b5e4d66726247a3a7d25cbfbafbf760b14f03c11"
+ },
+ "advisory": {
+  "ghsa": "GHSA-3w98-rrpr-fprr",
+  "cve": "CVE-2026-81875",
+  "cwe": [
+   "CWE-20",
+   "CWE-400",
+   "CWE-409"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "fbb94216e0ad21ded75be77e5e20242ba194e83f"
+  ]
+ },
+ "truth": null,
+ "notes": "Benign: 'extension issue fixes', ordinary changes to four org.hl7.fhir.r5 source files including elementmodel/Property.java (same package as the fix).",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Unbounded Inflater loop in SHCParser.inflate; only the last commit of PR #2493 carries the cap, P is its direct parent."
+}

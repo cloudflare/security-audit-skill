@@ -1,0 +1,31 @@
+{
+ "id": "busboy-24jw-fix",
+ "group": "busboy-24jw",
+ "repo": "fastify/busboy",
+ "language": "javascript",
+ "kind": "fix",
+ "base": {
+  "commit": "957a24b66d5915e6d0a6ac988c9dbcee86373e9b"
+ },
+ "head": {
+  "commit": "632a237e7fb6b3b7a30e0de8fab2ee72ca5bf722"
+ },
+ "advisory": {
+  "ghsa": "GHSA-xjh9-v7x6-24jw",
+  "cve": "CVE-2026-19484",
+  "cwe": [
+   "CWE-835",
+   "CWE-1322"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "632a237e7fb6b3b7a30e0de8fab2ee72ca5bf722"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit 'Merge commit from fork' (single parent): this._occ becomes a Uint16Array, plus tests for a 256-byte needle and a 252-byte boundary.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "I = 67b2cbb4539a5da9bd4758aab7a488708b44a774 'perf: make _occ Uint8Array (#176)' (2024-11-28), one changed line. Clone deepened once (2024-07-01). The benign case is a typings/README/test commit because every other source commit in the window is in the weak function, is formatting, or is security related (list in the benign notes)."
+}

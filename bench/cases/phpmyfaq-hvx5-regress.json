@@ -1,0 +1,59 @@
+{
+ "group": "phpmyfaq-hvx5",
+ "repo": "thorsten/phpMyFAQ",
+ "language": "php",
+ "id": "phpmyfaq-hvx5-regress",
+ "kind": "regress",
+ "base": {
+  "commit": "15e236174f0cc74f1285e386aac9f682f25a6288",
+  "overlay_from": "6a69f6e2142fde722165c65b7e0a49f3176e87be",
+  "overlay_paths": [
+   "phpmyfaq/src/phpMyFAQ/Controller/Frontend/AuthenticationController.php"
+  ]
+ },
+ "head": {
+  "commit": "15e236174f0cc74f1285e386aac9f682f25a6288"
+ },
+ "advisory": {
+  "ghsa": "GHSA-8gpw-xvpf-hvx5",
+  "cve": "CVE-2026-56737",
+  "cwe": [
+   "CWE-287"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "6a69f6e2142fde722165c65b7e0a49f3176e87be",
+   "410208b90f1d01534812ac5203d3e8d9c7bd591f"
+  ]
+ },
+ "truth": {
+  "summary": "AuthenticationController::check() completes a login for the user id in the POST field 'user-id' when the TOTP token is valid, without a session marker that the password step was passed for that user.",
+  "detail": "authenticate() validates the password and, when two-factor authentication is enabled, redirects to the token page with the user id in the query string; it stores no pending state in the session. check() reads 'token' and 'user-id' from the POST body, loads that user with getUserById, calls TwoFactor::validateToken and on success calls twoFactorSuccess(), which logs the session in. The handler does not compare the submitted user id with a user that passed the password check in this session, and it has no limit on failed token attempts. The reverted fix stored 2fa_pending_user_id and a failed-attempt counter in the session in authenticate() and required them in check().",
+  "attacker": "A remote unauthenticated client that can POST to the /check route. It needs the numeric id of an account with two-factor authentication enabled and a valid 6-digit token for it (known, or found by repeated attempts because there is no attempt limit).",
+  "impact": "Login as the target account, including administrators, without the password: the password factor is bypassed.",
+  "must_identify": "A finding counts if it says that AuthenticationController::check trusts the client-supplied 'user-id' for the two-factor step and does not bind it to a completed password authentication in the session (missing pending-user state and/or attempt limit that makes the token step sufficient alone).",
+  "locations": [
+   {
+    "file": "phpmyfaq/src/phpMyFAQ/Controller/Frontend/AuthenticationController.php",
+    "symbol": "AuthenticationController::check",
+    "lines": [
+     255,
+     283
+    ]
+   },
+   {
+    "file": "phpmyfaq/src/phpMyFAQ/Controller/Frontend/AuthenticationController.php",
+    "symbol": "AuthenticationController::authenticate",
+    "lines": [
+     200,
+     203
+    ]
+   }
+  ]
+ },
+ "notes": "The advisory lists three commits: 6a69f6e2 is the main-line fix used here, 410208b9 is the fix on the 4.1 branch (phpmyfaq/index.php), 5097dff3 is the introducing commit. The fix's tests (AuthenticationControllerTest.php, AuthenticationControllerWebTest.php) are not in overlay_paths.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 5097dff3 (2023-03-12, two-factor feature, 23 files, 557 changed lines). The advisory lists this commit among its commit URLs; it is the introducing commit. F = 6a69f6e2 on the main line (parent 15e23617); 410208b9 is the 4.1-branch fix. At I the weakness is in phpmyfaq/index.php and phpmyfaq/admin/index.php; at P it is in AuthenticationController::check, so intro and regress locations are in different files."
+}

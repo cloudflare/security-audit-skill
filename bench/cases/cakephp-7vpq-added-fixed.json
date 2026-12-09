@@ -1,0 +1,50 @@
+{
+ "id": "cakephp-7vpq-added-fixed",
+ "group": "cakephp-7vpq",
+ "repo": "cakephp/cakephp",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-fxf7-vhh8-7vpq",
+  "cve": "CVE-2026-77635",
+  "cwe": [
+   "CWE-89"
+  ],
+  "severity": "critical",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "138f2f61486532c29ee4d106da2a9848c1ff1ab3",
+   "489a40fb7c6e597af33fe0f7264047afccb90d55",
+   "9f1ad970a3b72293d4a37e694276645f804e819f"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "ab608711674ac662af7315c5cdf1e0fbe2000e45",
+  "overlay_from": "138f2f61486532c29ee4d106da2a9848c1ff1ab3",
+  "overlay_paths": [
+   "src/Database/Driver/Postgres.php"
+  ],
+  "remove_paths": [
+   "src/Database/Driver/Postgres.php"
+  ]
+ },
+ "head": {
+  "commit": "ab608711674ac662af7315c5cdf1e0fbe2000e45",
+  "overlay_from": "138f2f61486532c29ee4d106da2a9848c1ff1ab3",
+  "overlay_paths": [
+   "src/Database/Driver/Postgres.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from cakephp-7vpq-regress: src/Database/Driver/Postgres.php added whole",
+ "derived_from": "cakephp-7vpq-regress",
+ "derived": {
+  "files": [
+   "src/Database/Driver/Postgres.php"
+  ],
+  "bytes": 11361,
+  "lines": 363
+ }
+}

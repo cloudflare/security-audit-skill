@@ -1,0 +1,46 @@
+{
+ "id": "lightrag-q5xx-intro",
+ "group": "lightrag-q5xx",
+ "repo": "HKUDS/LightRAG",
+ "language": "python",
+ "kind": "intro",
+ "base": {
+  "commit": "fb07bc04a043bf323996c7b022afb7617057afd3"
+ },
+ "head": {
+  "commit": "63aa4f9dfca1269f0655b6636ad77f855848a0e9"
+ },
+ "advisory": {
+  "ghsa": "GHSA-frch-4w6v-q5xx",
+  "cve": "CVE-2026-85734",
+  "cwe": [
+   "CWE-307"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "135bc9056e9ecd800c1abe2f2ce24d1a86622a54"
+  ]
+ },
+ "truth": {
+  "summary": "The commit adds a POST /login endpoint that compares the submitted credentials with the configured ones and has no limit on failed attempts.",
+  "detail": "The new login() handler in create_app() reads AUTH_USERNAME and AUTH_PASSWORD from the environment, compares them with the form fields, and returns 401 on a mismatch or a JWT from auth_handler.create_token on success. The route is registered on the app without the token dependency, so it is reachable without authentication. The handler keeps no count of failed attempts and applies no lockout, delay or other throttle, so a client can repeat guesses for the account at full request rate. Before this commit the server had no password login endpoint.",
+  "attacker": "Any unauthenticated client that can reach the API server's /login endpoint, when AUTH_USERNAME and AUTH_PASSWORD are set.",
+  "impact": "Online password guessing without restriction; a recovered password gives a valid token and full access to the protected API routes.",
+  "must_identify": "A finding counts if it says that the new /login endpoint (login in lightrag/api/lightrag_server.py) has no rate limiting, lockout or attempt throttling for failed logins, which allows brute-force password guessing.",
+  "locations": [
+   {
+    "file": "lightrag/api/lightrag_server.py",
+    "symbol": "create_app.login",
+    "lines": [
+     382,
+     402
+    ]
+   }
+  ]
+ },
+ "notes": "Commit 63aa4f9d (2025-03-05) first adds JWT login: /login, lightrag/api/auth.py, get_auth_dependency. Confirmed by reading the diff: /login does not exist in the parent tree and the handler added here has no attempt limiting. The same diff has other weaknesses that are not this advisory (fallback hard-coded TOKEN_SECRET in auth.py, non-constant-time credential comparison, a debug middleware that prints request paths); findings on those do not count as this vulnerability.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "P=a1ce8a4a, F=135bc905. Overlay has the three lightrag/api source files; env.example and tests are not overlaid. Intro I=63aa4f9d (first commit with the /login route, 10 files, 203 added lines); its diff also has other weaknesses that the advisory does not cover (see the manifest notes). Benign = 699ca3ba."
+}

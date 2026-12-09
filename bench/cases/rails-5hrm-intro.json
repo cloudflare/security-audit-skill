@@ -1,0 +1,51 @@
+{
+ "id": "rails-5hrm-intro",
+ "group": "rails-5hrm",
+ "repo": "rails/rails",
+ "language": "ruby",
+ "kind": "intro",
+ "base": {
+  "commit": "244549b36b7b5814a387b4449d447429ff833235"
+ },
+ "head": {
+  "commit": "1fc6efcd03a7bffba39c0b59d023afa528a610ca"
+ },
+ "advisory": {
+  "ghsa": "GHSA-xr9x-r78c-5hrm",
+  "cve": "CVE-2026-66066",
+  "cwe": [
+   "CWE-1188"
+  ],
+  "severity": "critical",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "cd0a2588fcd0b140912d1518aab6f555f928c663",
+   "1c01bb587206ee6eb0e1179c2cef96a6a47acb1e",
+   "349e7a5d5b4b715af1e416db824f3c078a7d59e5",
+   "d79b7f4aa17dec8ce4960fef05733c8c0c7ef49a"
+  ]
+ },
+ "truth": {
+  "summary": "The commit adds a top-level Vips.block_untrusted(false) call to the Active Storage Vips transformer, which re-enables libvips's unfuzzed (\"untrusted\") loaders and savers for the whole process.",
+  "detail": "The parent commit moved Active Storage to image_processing 2.0, which blocks libvips's untrusted operations when it loads (stated in the parent's commit message and in the later fix). This commit adds Vips.block_untrusted(false) directly after require \"image_processing/vips\" in activestorage/lib/active_storage/transformers/vips.rb, guarded only by respond_to? and the absence of the VIPS_BLOCK_UNTRUSTED environment variable. The setting is process-wide, so both variant transformation and the Vips image analyzer then hand user-uploaded files to loaders that libvips marks as not safe for untrusted content. The commit message gives backward compatibility as the reason and refers to Active Storage's allowlist of variable content types as the remaining control.",
+  "attacker": "A user who can upload a file as an Active Storage attachment in an application that uses the :vips variant processor.",
+  "impact": "A crafted upload reaches unsafe libvips operations; per the advisory this allows reading arbitrary files on the server, including the process environment and secrets, and can lead to remote code execution.",
+  "must_identify": "A finding counts if it says that the added Vips.block_untrusted(false) in activestorage/lib/active_storage/transformers/vips.rb re-enables libvips's unfuzzed/untrusted loaders and savers, so untrusted uploaded files are processed by unsafe libvips operations.",
+  "locations": [
+   {
+    "file": "activestorage/lib/active_storage/transformers/vips.rb",
+    "symbol": "Vips.block_untrusted(false) (top-level)",
+    "lines": [
+     5,
+     5
+    ]
+   }
+  ]
+ },
+ "notes": "Main-line (8.2 edge) introduction only: the fix commit message names 1fc6efcd as the commit that re-enabled the unfuzzed operations. Released branches (7.2, 8.0, 8.1) were vulnerable for a different reason (image_processing 1.x never blocked them), and main was also unblocked before the parent commit 244549b3 moved to image_processing 2.0. Parent and intro are consecutive commits of PR #57403. The claim that image_processing 2.0 blocks untrusted operations at load comes from the rails commit messages and the fix's code comment; the gem source is not in this repository. In the parent tree the analyzer path could still run unblocked if image_processing/vips was not yet loaded in the process, so the parent is mitigated rather than fully fixed. Two-line diff.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The advisory lists only the backports (8-0, 8-1, 7-2). The cases use the main-line fix cd0a2588 (P=1300b0e7), found from the commit subject; fix_commits lists it first, then the three backports. Intro I=1fc6efcd (2-line diff, named by the fix commit message) applies to the main line only: released branches were vulnerable for a different reason, and the parent of I is mitigated on the transformer path only. Statements about image_processing 2.0 behaviour come from commit messages, not from code in this repository. Benign = bdc8350a."
+}

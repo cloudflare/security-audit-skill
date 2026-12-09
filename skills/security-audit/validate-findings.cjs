@@ -2,7 +2,10 @@
 
 /**
  * Validates findings.json against report-schema.json.
- * Usage: node validate-findings.cjs <path-to-findings.json>
+ * Usage: node validate-findings.cjs [--repo <dir>] <path-to-findings.json>
+ *
+ * With --repo, each trace and evidence location must also name a regular file
+ * inside <dir> and a line that is not past the last line of that file.
  *
  * This is a dependency-free interpreter for the JSON Schema keywords used by
  * report-schema.json, plus finding-specific checks that are clearer in code.
@@ -46,7 +49,14 @@ const LIMITS = Object.freeze({
   canonicalKeyBytes: 1024 * 1024,
   uniqueSetBytes: 5 * 1024 * 1024,
   validationErrors: 100,
+  sourceFileBytes: 64 * 1024 * 1024,
 });
+const USAGE = [
+  "Usage: node validate-findings.cjs [--repo <dir>] <path-to-findings.json>",
+  "  --repo <dir>  Also check each trace and evidence location against the source",
+  "                in <dir>. The file must be a regular file inside <dir>. The line",
+  "                must not be past the last line of the file.",
+].join("\n");
 const VISIBLE_CONTENT = /[^\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 const PATH_FORBIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 const WINDOWS_RESERVED_COMPONENT = /^(?:con|prn|aux|nul|clock\$|conin\$|conout\$|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])(?:\.|$)/iu;
@@ -582,7 +592,7 @@ function collectFindingSemanticErrors(findings) {
   return errors;
 }
 
-function validateDocument(findings, schema) {
+function validateDocument(findings, schema, repoRoot = null) {
   const schemaErrors = collectSchemaErrors(schema);
   if (schemaErrors.length > 0) return schemaErrors;
   const limitErrors = collectDataLimitErrors(findings, "$");
@@ -590,6 +600,9 @@ function validateDocument(findings, schema) {
   const errors = collectUnchecked(findings, schema, "$");
   if (errors.length < LIMITS.validationErrors) {
     errors.push(...collectFindingSemanticErrors(findings));
+  }
+  if (repoRoot !== null && errors.length < LIMITS.validationErrors) {
+    errors.push(...collectSourceLocationErrors(findings, repoRoot));
   }
   return errors;
 }
@@ -601,22 +614,47 @@ function loadSchema(schemaPath) {
   return schema;
 }
 
-function readFileWithinLimit(file) {
+// Opens a file without following a symlink at the final path component and
+// without blocking on a FIFO. A platform that lacks O_NOFOLLOW or O_NONBLOCK
+// gets the same refusals from an lstat before the open and an fstat on the open
+// descriptor: both must describe the same regular file.
+function openWithoutFollowing(file, label) {
   const noFollow = fs.constants.O_NOFOLLOW;
   const nonBlock = fs.constants.O_NONBLOCK;
-  if (!Number.isInteger(noFollow) || noFollow === 0 || !Number.isInteger(nonBlock) || nonBlock === 0) {
-    throw new SafeInputError("OS no-follow and nonblocking input protection is unavailable");
+  const hasNoFollow = Number.isInteger(noFollow) && noFollow !== 0;
+  const hasNonBlock = Number.isInteger(nonBlock) && nonBlock !== 0;
+
+  let before = null;
+  if (!hasNoFollow || !hasNonBlock) {
+    before = fs.lstatSync(file, { bigint: true });
+    if (before.isSymbolicLink()) throw new SafeInputError(`${label} must not be a symlink`);
+    if (!before.isFile()) throw new SafeInputError(`${label} must be a regular file`);
   }
 
   let descriptor;
   try {
-    descriptor = fs.openSync(file, fs.constants.O_RDONLY | noFollow | nonBlock);
+    descriptor = fs.openSync(file, fs.constants.O_RDONLY | (hasNoFollow ? noFollow : 0) | (hasNonBlock ? nonBlock : 0));
   } catch (error) {
     if (error && (error.code === "ELOOP" || error.code === "EMLINK")) {
-      throw new SafeInputError("input must not be a symlink");
+      throw new SafeInputError(`${label} must not be a symlink`);
     }
     throw error;
   }
+  if (before === null) return descriptor;
+  try {
+    const after = fs.fstatSync(descriptor, { bigint: true });
+    if (!after.isFile() || after.dev !== before.dev || after.ino !== before.ino) {
+      throw new SafeInputError(`${label} changed while the validator opened it`);
+    }
+  } catch (error) {
+    fs.closeSync(descriptor);
+    throw error;
+  }
+  return descriptor;
+}
+
+function readFileWithinLimit(file) {
+  const descriptor = openWithoutFollowing(file, "input");
   try {
     const stat = fs.fstatSync(descriptor);
     if (!stat.isFile()) {
@@ -646,6 +684,114 @@ function readFileWithinLimit(file) {
   } finally {
     fs.closeSync(descriptor);
   }
+}
+
+function countLinesWithinLimit(file, label) {
+  const descriptor = openWithoutFollowing(file, label);
+  try {
+    const stat = fs.fstatSync(descriptor);
+    if (!stat.isFile()) {
+      throw new SafeInputError(`${label} must be a regular file`);
+    }
+    if (stat.size > LIMITS.sourceFileBytes) {
+      throw new SafeInputError(`${label} exceeds ${LIMITS.sourceFileBytes} byte limit`);
+    }
+
+    // A line ends at a line feed, at a carriage return, or at the pair of the two.
+    // Bytes after the last line end are one more line.
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let bytesRead = 0;
+    let lines = 0;
+    let lastByte = 0x0a;
+    while (true) {
+      const count = fs.readSync(descriptor, buffer, 0, buffer.length, null);
+      if (count === 0) break;
+      bytesRead += count;
+      if (bytesRead > LIMITS.sourceFileBytes) {
+        throw new SafeInputError(`${label} exceeds ${LIMITS.sourceFileBytes} byte limit`);
+      }
+      for (let index = 0; index < count; index++) {
+        const byte = buffer[index];
+        if (byte === 0x0d || (byte === 0x0a && lastByte !== 0x0d)) lines++;
+        lastByte = byte;
+      }
+    }
+    return lastByte === 0x0a || lastByte === 0x0d ? lines : lines + 1;
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+function resolveRepositoryRoot(directory) {
+  if (typeof directory !== "string" || directory.length === 0) return null;
+  try {
+    const root = fs.realpathSync(directory);
+    return fs.statSync(root).isDirectory() ? root : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPathInside(root, candidate) {
+  const relative = path.relative(root, candidate);
+  return relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+// Returns the line count of one repository file, or the reason the file is not usable.
+function inspectSourceFile(root, file) {
+  const label = `source file ${safeQuote(file)}`;
+  let resolved;
+  try {
+    resolved = fs.realpathSync(path.join(root, ...file.split("/")));
+  } catch (error) {
+    const missing = error && (error.code === "ENOENT" || error.code === "ENOTDIR");
+    return { reason: missing ? `${label} does not exist in the repository directory` : `${label} could not be opened or read safely` };
+  }
+  if (!isPathInside(root, resolved)) {
+    return { reason: `${label} resolves outside the repository directory` };
+  }
+  try {
+    return { lines: countLinesWithinLimit(resolved, label) };
+  } catch (error) {
+    return { reason: error instanceof SafeInputError ? error.message : `${label} could not be opened or read safely` };
+  }
+}
+
+function collectSourceLocationErrors(findings, repoRoot) {
+  const errors = createErrorList();
+  if (!Array.isArray(findings)) return errors;
+  const root = resolveRepositoryRoot(repoRoot);
+  if (root === null) {
+    errors.push("$: repository directory must be an existing directory");
+    return errors;
+  }
+
+  const inspected = new Map();
+  findings.forEach((finding, index) => {
+    if (errors.length >= LIMITS.validationErrors) return;
+    if (!finding || typeof finding !== "object" || Array.isArray(finding)) return;
+    for (const field of ["trace", "evidence"]) {
+      if (!hasOwn(finding, field) || !Array.isArray(finding[field])) continue;
+      finding[field].forEach((entry, entryIndex) => {
+        if (errors.length >= LIMITS.validationErrors) return;
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
+        // The schema and semantic checks already report a missing or malformed file or line.
+        if (!hasOwn(entry, "file") || !isSafeRelativeSourcePath(entry.file)) return;
+        if (!hasOwn(entry, "line") || !Number.isInteger(entry.line) || entry.line < 1) return;
+
+        const base = `$[${index}].${field}[${entryIndex}]`;
+        if (!inspected.has(entry.file)) inspected.set(entry.file, inspectSourceFile(root, entry.file));
+        const source = inspected.get(entry.file);
+        if (hasOwn(source, "reason")) {
+          errors.push(`${base}.file: ${source.reason}`);
+        } else if (entry.line > source.lines) {
+          errors.push(`${base}.line: ${entry.line} is past the last line of source file ${safeQuote(entry.file)}, which has ${source.lines} line(s)`);
+        }
+      });
+    }
+  });
+
+  return errors;
 }
 
 function enforceJsonTextLimits(contents) {
@@ -700,10 +846,39 @@ function enforceJsonTextLimits(contents) {
   }
 }
 
-function run(file) {
-  if (!file) {
-    console.error("Usage: node validate-findings.cjs <path-to-findings.json>");
+// Returns null for an argument list that is not exactly one input path plus an optional --repo <dir>.
+function parseArguments(argv) {
+  let file = null;
+  let repo = null;
+  for (let index = 0; index < argv.length; index++) {
+    const argument = argv[index];
+    if (argument === "--repo") {
+      if (repo !== null || index + 1 >= argv.length || argv[index + 1] === "") return null;
+      repo = argv[++index];
+    } else if (argument === "" || argument.startsWith("-") || file !== null) {
+      return null;
+    } else {
+      file = argument;
+    }
+  }
+  return file === null ? null : { file, repo };
+}
+
+function run(argv) {
+  const options = parseArguments(argv);
+  if (options === null) {
+    console.error(USAGE);
     return 1;
+  }
+  const { file } = options;
+
+  let repoRoot = null;
+  if (options.repo !== null) {
+    repoRoot = resolveRepositoryRoot(options.repo);
+    if (repoRoot === null) {
+      console.error("Failed to read repository directory: --repo must name an existing directory");
+      return 1;
+    }
   }
 
   let schema;
@@ -741,7 +916,7 @@ function run(file) {
 
   let errors;
   try {
-    errors = validateDocument(findings, schema);
+    errors = validateDocument(findings, schema, repoRoot);
   } catch {
     console.error("Failed to validate findings JSON: unexpected validation error");
     return 1;
@@ -770,4 +945,4 @@ module.exports = {
   validateDocument,
 };
 
-if (require.main === module) process.exit(run(process.argv[2]));
+if (require.main === module) process.exit(run(process.argv.slice(2)));

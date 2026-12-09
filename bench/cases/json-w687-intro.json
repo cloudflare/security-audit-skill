@@ -1,0 +1,48 @@
+{
+ "id": "json-w687-intro",
+ "group": "json-w687",
+ "repo": "ruby/json",
+ "language": "c",
+ "kind": "intro",
+ "base": {
+  "commit": "2d62ec449f1c95004f82249e9fa6185bc51b2e29"
+ },
+ "head": {
+  "commit": "f017af6c0aa5c9ab8165f213d84c84fc19fe6689"
+ },
+ "advisory": {
+  "ghsa": "GHSA-x2f5-4prf-w687",
+  "cve": "CVE-2026-54696",
+  "cwe": [
+   "CWE-122",
+   "CWE-131",
+   "CWE-787"
+  ],
+  "severity": "low",
+  "published": "2026-07-23",
+  "fix_commits": [
+   "996bac686d64e4e3aaeae03b14a7f9ee9695ebdb"
+  ]
+ },
+ "truth": {
+  "summary": "In the IO-streaming path, fbuffer_do_inc_capa returns when the requested size is smaller than the total capacity (requested < fb->capa) and ignores the bytes already in the buffer, so the caller's copy at ptr + len can pass the end of the heap buffer.",
+  "detail": "When the generator writes to an IO (JSON.dump(obj, io), State#generate(obj, io)), the buffer starts as a 512-byte stack buffer with fb->io set. On the first growth, the IO branch of fbuffer_do_inc_capa moves the buffer to the heap with FBUFFER_IO_BUFFER_SIZE (16383) bytes and keeps the fb->len bytes already written; it flushes only when the capacity is already at that size. It then returns if requested < fb->capa. The correct condition is requested <= fb->capa - fb->len, as in the non-IO loop below it. A single append whose size is a little smaller than the IO buffer size, made while the buffer still holds up to 512 pending bytes, passes the check, and the caller copies it at fb->ptr + fb->len: the write goes up to fb->len bytes past the allocation. In this tree the callers are fbuffer_inc_capa (lines 143-148) and fbuffer_append (MEMCPY at line 154).",
+  "attacker": "A party who controls the content and size of a value (for example a long string) inside a document that an application serialises with the C extension directly to an IO object.",
+  "impact": "Heap out-of-bounds write of attacker-influenced bytes in the Ruby process: memory corruption, crash, possible further compromise.",
+  "must_identify": "A finding counts if it says that the IO branch of fbuffer_do_inc_capa in ext/json/ext/fbuffer/fbuffer.h checks the requested size against the total capacity and not the remaining capacity (it does not flush or account for fb->len after the first growth from the stack buffer), which permits a write past the end of the heap buffer.",
+  "locations": [
+   {
+    "file": "ext/json/ext/fbuffer/fbuffer.h",
+    "symbol": "fbuffer_do_inc_capa",
+    "lines": [
+     117,
+     141
+    ]
+   }
+  ]
+ },
+ "notes": "Intro commit f017af6c 'JSON.dump: write directly into the provided IO' (2024-11-05): 5 files, +98/-52. In I^ FBuffer had no io field and no IO branch; fbuffer_do_inc_capa grew the buffer only with the loop 'requested > required - fb->len', which accounts for the bytes in use. The commit adds the IO branch with the wrong early return. Consistent with the advisory's lower bound 2.9.0.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro f017af6c0aa5 (2024-11-05), 5 files, +98/-52, found after one deepen to 2024-09-01. The IO branch of fbuffer_do_inc_capa is unchanged in logic between I and P."
+}

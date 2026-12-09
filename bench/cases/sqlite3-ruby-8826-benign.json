@@ -1,0 +1,30 @@
+{
+ "id": "sqlite3-ruby-8826-benign",
+ "group": "sqlite3-ruby-8826",
+ "repo": "sparklemotion/sqlite3-ruby",
+ "language": "c",
+ "kind": "benign",
+ "base": {
+  "commit": "ed5af716ae78e75785c801e4dc1a0fde09a48d4a"
+ },
+ "head": {
+  "commit": "e26be38c53094fc28c969c7a4ed12aec35172d73"
+ },
+ "advisory": {
+  "ghsa": "GHSA-mwm8-39rw-8826",
+  "cve": null,
+  "cwe": [
+   "CWE-416"
+  ],
+  "severity": "medium",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "cc5ac0cdf05af8148f4363410da0ba32508d9c97"
+  ]
+ },
+ "truth": null,
+ "notes": "Feature commit in the C extension (Statement#named_params in ext/sqlite3/statement.c), from 2025-08 on a branch merged later. The helper's nearby list for ext/ held only memory-safety and deadlock fixes, and the general list only dependency bumps, so this older ancestor commit was taken from git log.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "language = c (C extension of a Ruby gem). The regress diff is 3 changed lines in rb_sqlite3_aggregator_step. Benign commit e26be38c is an older ancestor feature commit taken from git log, because the nearby list held only dependency bumps and memory-safety fixes."
+}

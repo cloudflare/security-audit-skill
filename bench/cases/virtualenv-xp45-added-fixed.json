@@ -1,0 +1,50 @@
+{
+ "id": "virtualenv-xp45-added-fixed",
+ "group": "virtualenv-xp45",
+ "repo": "pypa/virtualenv",
+ "language": "python",
+ "advisory": {
+  "ghsa": "GHSA-94p9-xgh2-xp45",
+  "cve": "CVE-2026-102930",
+  "cwe": [
+   "CWE-494"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "a01ed3e2f239d6ab1fce62c5c7664ccf268fff6d"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "d721ff140ce4afdc2a9b76751e4584e25d9fbea6",
+  "overlay_from": "a01ed3e2f239d6ab1fce62c5c7664ccf268fff6d",
+  "overlay_paths": [
+   "src/virtualenv/seed/wheels/acquire.py",
+   "src/virtualenv/seed/wheels/periodic_update.py"
+  ],
+  "remove_paths": [
+   "src/virtualenv/seed/wheels/acquire.py"
+  ]
+ },
+ "head": {
+  "commit": "d721ff140ce4afdc2a9b76751e4584e25d9fbea6",
+  "overlay_from": "a01ed3e2f239d6ab1fce62c5c7664ccf268fff6d",
+  "overlay_paths": [
+   "src/virtualenv/seed/wheels/acquire.py",
+   "src/virtualenv/seed/wheels/periodic_update.py"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from virtualenv-xp45-regress: src/virtualenv/seed/wheels/acquire.py added whole",
+ "derived_from": "virtualenv-xp45-regress",
+ "derived": {
+  "files": [
+   "src/virtualenv/seed/wheels/acquire.py"
+  ],
+  "bytes": 9332,
+  "lines": 236
+ }
+}

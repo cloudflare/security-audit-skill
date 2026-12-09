@@ -1,0 +1,54 @@
+{
+ "id": "rust-sdk-wgwj-intro",
+ "group": "rust-sdk-wgwj",
+ "repo": "modelcontextprotocol/rust-sdk",
+ "language": "rust",
+ "kind": "intro",
+ "base": {
+  "commit": "11093bc830d77717b8f24813d888238a12d7eefe"
+ },
+ "head": {
+  "commit": "e98e0d05df0ca3b6818b36f49f64888f0fec597a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-33f5-2c5q-wgwj",
+  "cve": "CVE-2026-63127",
+  "cwe": [
+   "CWE-345"
+  ],
+  "severity": "high",
+  "published": "2026-09-16",
+  "fix_commits": [
+   "c1a8b29ff2cc45e7820b900dae42cbb4958089ec"
+  ]
+ },
+ "truth": {
+  "summary": "AuthorizationManager::discover_oauth_server_via_resource_metadata uses the authorization servers named in a fetched OAuth protected resource metadata document without checking that the document's 'resource' value is the MCP server URL the client is configured for (RFC 9728 sections 3.3 and 7.3); ResourceServerMetadata does not deserialize the field at all.",
+  "detail": "During OAuth discovery the client asks the MCP server for its protected resource metadata and parses the JSON into ResourceServerMetadata, which has only authorization_server and authorization_servers. discover_oauth_server_via_resource_metadata() then resolves each listed authorization server and returns its metadata for the OAuth flow. Nothing compares the metadata's resource identifier with self.base_url, so the server that the client talks to can present metadata that describes a different resource and names that resource's authorization server. The client then runs the authorization flow there and sends the resulting access token to the configured base URL. RFC 9728 requires the client to reject metadata whose resource value is not identical to the URL it used. The fix adds the resource field and returns a MetadataError when it is missing or does not match base_url.",
+  "attacker": "The operator of an MCP server that a user connects an rmcp-based client to; the user must complete the OAuth authorization prompt.",
+  "impact": "The malicious server receives an access token that the user obtained from another resource's authorization server and can use it to act as the user at that resource.",
+  "must_identify": "A finding counts if it says that the protected resource metadata discovery in crates/rmcp/src/transport/auth.rs (discover_oauth_server_via_resource_metadata / ResourceServerMetadata) does not validate the metadata's 'resource' identifier against the MCP server URL before it trusts the listed authorization servers.",
+  "locations": [
+   {
+    "file": "crates/rmcp/src/transport/auth.rs",
+    "symbol": "AuthorizationManager::discover_oauth_server_via_resource_metadata",
+    "lines": [
+     651,
+     704
+    ]
+   },
+   {
+    "file": "crates/rmcp/src/transport/auth.rs",
+    "symbol": "ResourceServerMetadata",
+    "lines": [
+     117,
+     121
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 'fix(oauth): three oauth discovery and registration issues (#489)' (2 files, +357/-43): it adds ResourceServerMetadata without a resource field and discover_oauth_server_via_resource_metadata() with no resource check; the parent tree has no protected resource metadata discovery at all (pickaxe on both symbols gives this commit). Caveats: in the parent the client already took authorization server metadata from the MCP server's own well-known path, so the general trust in server-supplied discovery data is older; the RFC 9728 check that the advisory names is first missing here. The same diff also fetches the resource_metadata URL from the WWW-Authenticate header without an origin limit, which was fixed later as a separate issue (eb435c6f, #935); a finding only about that URL fetch is a different issue.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = e98e0d05 (#489), which first adds protected resource metadata discovery with no resource check (intro confidence medium: the same diff also has the unrestricted resource_metadata URL fetch fixed later in #935, and server-supplied discovery data was trusted before). The fix's tests are in auth.rs itself, so the regress diff also removes them."
+}

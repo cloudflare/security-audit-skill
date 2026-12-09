@@ -1,0 +1,30 @@
+{
+ "id": "jackson-7rr6-fix",
+ "group": "jackson-7rr6",
+ "repo": "FasterXML/jackson-databind",
+ "language": "java",
+ "kind": "fix",
+ "base": {
+  "commit": "c628b357ed143d8492756d5c1458cfb9fbeb29ed"
+ },
+ "head": {
+  "commit": "2fc7bd9057dd051d7dea0e5fcad89822d0fa5ebd"
+ },
+ "advisory": {
+  "ghsa": "GHSA-vvgp-rfg2-7rr6",
+  "cve": "CVE-2026-77310",
+  "cwe": [
+   "CWE-918"
+  ],
+  "severity": "medium",
+  "published": "2026-09-28",
+  "fix_commits": [
+   "2fc7bd9057dd051d7dea0e5fcad89822d0fa5ebd"
+  ]
+ },
+ "truth": null,
+ "notes": "Original fix on the 2.18 branch (PR #6058). Adds InetAddressValidator (IP-literal parser adapted from Guava) and a guard before InetAddress.getByName(); also updates release notes and two test classes.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Fix 2fc7bd90 is the original commit on the 2.18 branch (project merges forward to 2.x and 3.x through merge commits), so the 2.18 pair is used. release-notes/VERSION-2.x is a changelog (fixinfo labels it source) and is not in the overlay. Regress diff = 5-line guard removed plus the whole InetAddressValidator.java helper deleted."
+}

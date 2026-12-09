@@ -1,0 +1,64 @@
+{
+ "id": "http4s-6xp8-added",
+ "group": "http4s-6xp8",
+ "repo": "http4s/http4s",
+ "language": "scala",
+ "advisory": {
+  "ghsa": "GHSA-8h4c-x2wg-6xp8",
+  "cve": "CVE-2026-69204",
+  "cwe": [
+   "CWE-444"
+  ],
+  "severity": "critical",
+  "published": "2026-09-15",
+  "fix_commits": [
+   "9feaf8677951a52af906ae9664ff6f0543d9d810"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "5e88b2e7b4e6ea2f0c61040a4bc9de0d73e51217",
+  "remove_paths": [
+   "ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala"
+  ]
+ },
+ "head": {
+  "commit": "5e88b2e7b4e6ea2f0c61040a4bc9de0d73e51217"
+ },
+ "truth": {
+  "summary": "Ember's Parser.Request.parser frames a request as chunked whenever Transfer-Encoding: chunked was seen and silently ignores a Content-Length header in the same message; it does not reject the message.",
+  "detail": "HeaderP.parse records `chunked` and `contentLength` independently while it scans the header block. Request.parser then branches on `headerP.chunked` first and decodes a chunked body, and uses `headerP.contentLength` only in the else branch. A request that carries both headers is accepted and framed by chunked encoding. RFC 9112 section 6.1 requires a server to treat such a message as a framing error. An intermediary in front of Ember that frames the same request by Content-Length will disagree with Ember about where the request ends on a reused backend connection.",
+  "attacker": "Unauthenticated remote client whose requests reach ember-server through an intermediary that forwards both headers and frames by Content-Length over a keep-alive backend connection.",
+  "impact": "HTTP request smuggling (CL.TE desync): bypass of front-end access controls, interference with other users' requests on the shared connection, cache poisoning.",
+  "must_identify": "A finding counts if it says that the Ember HTTP/1 request parser (Parser.Request.parser / HeaderP in ember-core Parser.scala) accepts a message that has both Transfer-Encoding and Content-Length instead of rejecting it, which permits request smuggling or a framing desync.",
+  "locations": [
+   {
+    "file": "ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala",
+    "symbol": "Parser.Request.parser",
+    "lines": [
+     338,
+     387
+    ]
+   },
+   {
+    "file": "ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala",
+    "symbol": "Parser.HeaderP.parse",
+    "lines": [
+     150,
+     170
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from http4s-6xp8-regress: ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala added whole",
+ "derived_from": "http4s-6xp8-regress",
+ "derived": {
+  "files": [
+   "ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala"
+  ],
+  "bytes": 23073,
+  "lines": 672
+ }
+}

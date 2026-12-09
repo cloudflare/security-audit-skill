@@ -1,0 +1,32 @@
+{
+ "id": "yarax-j7jj-benign",
+ "group": "yarax-j7jj",
+ "repo": "VirusTotal/yara-x",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "0f199ae24d1161e8f0311fbc7f14e9eabef0e7ec"
+ },
+ "head": {
+  "commit": "9061803a042bfe4586d1d235a4029fb3669936af"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2jx3-ff3v-j7jj",
+  "cve": null,
+  "cwe": [
+   "CWE-502"
+  ],
+  "severity": "medium",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "25efa375572efcfbe880a263ee3b0932d4b61a24"
+  ]
+ },
+ "truth": null,
+ "notes": "feat: warn on duplicate pattern values in rules. Adds a compiler warning in lib/src/compiler (ast2ir.rs, warnings.rs) plus test data; same crate area as the fix, no relation to serialization.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "FIX CASE NOT WRITTEN: the fix commit describes itself as a mitigation, so its diff is not a clean fix case. This benchmark covers the publicly disclosed pre-fix behavior only. The advisory has no CVE."
+}

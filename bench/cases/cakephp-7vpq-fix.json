@@ -1,0 +1,32 @@
+{
+ "id": "cakephp-7vpq-fix",
+ "group": "cakephp-7vpq",
+ "repo": "cakephp/cakephp",
+ "language": "php",
+ "kind": "fix",
+ "base": {
+  "commit": "ab608711674ac662af7315c5cdf1e0fbe2000e45"
+ },
+ "head": {
+  "commit": "138f2f61486532c29ee4d106da2a9848c1ff1ab3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-fxf7-vhh8-7vpq",
+  "cve": "CVE-2026-77635",
+  "cwe": [
+   "CWE-89"
+  ],
+  "severity": "critical",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "138f2f61486532c29ee4d106da2a9848c1ff1ab3",
+   "489a40fb7c6e597af33fe0f7264047afccb90d55",
+   "9f1ad970a3b72293d4a37e694276645f804e819f"
+  ]
+ },
+ "truth": null,
+ "notes": "5.x line fix 'Fix weakness in FunctionsBuilder::jsonValue() with postgres (#19530)': 1 source file (+1/-3) and a test. The other two advisory commits are the same patch on the 5.2 and 5.1 lines (489a40fb, 9f1ad970).",
+ "split": "test",
+ "flags": [],
+ "curation_note": "I = b54352e2a53d6869b700848ecd3fc7a1824fa951 'Add FunctionsBuilder::jsonValue()' (2024-01-16, squash of PR 17171 on 5.next, 5 files, 86 lines). F = 138f2f61 on 5.x; 489a40fb and 9f1ad970 are the same patch on the 5.2 and 5.1 lines. Clone deepened twice (2024-03-01, 2023-07-01)."
+}

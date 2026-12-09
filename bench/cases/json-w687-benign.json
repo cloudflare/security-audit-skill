@@ -1,0 +1,32 @@
+{
+ "id": "json-w687-benign",
+ "group": "json-w687",
+ "repo": "ruby/json",
+ "language": "c",
+ "kind": "benign",
+ "base": {
+  "commit": "6ec6e7baff137e67831a23090061e84bf028dbfc"
+ },
+ "head": {
+  "commit": "b11ce01ca6bb47c0f1aab1e72f293af70978711d"
+ },
+ "advisory": {
+  "ghsa": "GHSA-x2f5-4prf-w687",
+  "cve": "CVE-2026-54696",
+  "cwe": [
+   "CWE-122",
+   "CWE-131",
+   "CWE-787"
+  ],
+  "severity": "low",
+  "published": "2026-07-23",
+  "fix_commits": [
+   "996bac686d64e4e3aaeae03b14a7f9ee9695ebdb"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary commit in the generator (2026-02-03): removes the dead code paths for Ruby versions without integer unification (38 deleted lines in generator.c). Not related to the advisory.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro f017af6c0aa5 (2024-11-05), 5 files, +98/-52, found after one deepen to 2024-09-01. The IO branch of fbuffer_do_inc_capa is unchanged in logic between I and P."
+}

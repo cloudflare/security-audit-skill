@@ -1,0 +1,2 @@
+# The scripts parse the Markdown files line by line; keep LF endings on every checkout, Windows included.
+* text=auto eol=lf

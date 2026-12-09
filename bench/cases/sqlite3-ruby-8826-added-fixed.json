@@ -1,0 +1,48 @@
+{
+ "id": "sqlite3-ruby-8826-added-fixed",
+ "group": "sqlite3-ruby-8826",
+ "repo": "sparklemotion/sqlite3-ruby",
+ "language": "c",
+ "advisory": {
+  "ghsa": "GHSA-mwm8-39rw-8826",
+  "cve": null,
+  "cwe": [
+   "CWE-416"
+  ],
+  "severity": "medium",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "cc5ac0cdf05af8148f4363410da0ba32508d9c97"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "abcb0f60c777d29cc1c8ed37327cd164f90420f1",
+  "overlay_from": "cc5ac0cdf05af8148f4363410da0ba32508d9c97",
+  "overlay_paths": [
+   "ext/sqlite3/aggregator.c"
+  ],
+  "remove_paths": [
+   "ext/sqlite3/aggregator.c"
+  ]
+ },
+ "head": {
+  "commit": "abcb0f60c777d29cc1c8ed37327cd164f90420f1",
+  "overlay_from": "cc5ac0cdf05af8148f4363410da0ba32508d9c97",
+  "overlay_paths": [
+   "ext/sqlite3/aggregator.c"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from sqlite3-ruby-8826-regress: ext/sqlite3/aggregator.c added whole",
+ "derived_from": "sqlite3-ruby-8826-regress",
+ "derived": {
+  "files": [
+   "ext/sqlite3/aggregator.c"
+  ],
+  "bytes": 9482,
+  "lines": 280
+ }
+}

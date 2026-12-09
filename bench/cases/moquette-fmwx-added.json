@@ -1,0 +1,64 @@
+{
+ "id": "moquette-fmwx-added",
+ "group": "moquette-fmwx",
+ "repo": "moquette-io/moquette",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-9jjc-fw8x-fmwx",
+  "cve": "CVE-2026-85058",
+  "cwe": [
+   "CWE-862"
+  ],
+  "severity": "high",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "e23df019f6a11e22c7d2047d4f86d07095466c97"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "3f2e023913f0febc72181ffd39aa46fbaa15d47b",
+  "remove_paths": [
+   "broker/src/main/java/io/moquette/broker/PostOffice.java"
+  ]
+ },
+ "head": {
+  "commit": "3f2e023913f0febc72181ffd39aa46fbaa15d47b"
+ },
+ "truth": {
+  "summary": "PostOffice.publishWill() publishes a client's Last Will message to subscribers without the authorizator.canWrite() check that every normal PUBLISH path performs.",
+  "detail": "A client supplies the Will topic and payload in its CONNECT packet; SessionRegistry.createNewWill stores them without a write-permission check. When the connection is lost without DISCONNECT, MQTTConnection calls PostOffice.fireWill, which calls publishWill directly or through the will expiration service. publishWill builds the PUBLISH message from will.topic and passes it to publish2Subscribers. The QoS0, QoS1 and QoS2 receive paths in the same class call authorizator.canWrite(topic, username, clientId) and drop the message when it returns false; the Will path has no such call. The topic ACL is therefore not applied to Will messages.",
+  "attacker": "Any client that can connect to the broker (anonymous when allow_anonymous is on) and then drop its connection.",
+  "impact": "Messages with attacker-chosen payload are delivered on topics the ACL does not let the client write to.",
+  "must_identify": "A finding counts if it says that PostOffice.publishWill/fireWill publishes the Will message without an ACL write check (authorizator.canWrite) on the will topic.",
+  "locations": [
+   {
+    "file": "broker/src/main/java/io/moquette/broker/PostOffice.java",
+    "symbol": "PostOffice.publishWill",
+    "lines": [
+     324,
+     341
+    ]
+   },
+   {
+    "file": "broker/src/main/java/io/moquette/broker/PostOffice.java",
+    "symbol": "PostOffice.fireWill",
+    "lines": [
+     298,
+     314
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from moquette-fmwx-regress: broker/src/main/java/io/moquette/broker/PostOffice.java added whole",
+ "derived_from": "moquette-fmwx-regress",
+ "derived": {
+  "files": [
+   "broker/src/main/java/io/moquette/broker/PostOffice.java"
+  ],
+  "bytes": 53746,
+  "lines": 1169
+ }
+}

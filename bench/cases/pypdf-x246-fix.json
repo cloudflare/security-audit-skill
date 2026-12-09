@@ -1,0 +1,31 @@
+{
+ "id": "pypdf-x246-fix",
+ "group": "pypdf-x246",
+ "repo": "py-pdf/pypdf",
+ "language": "python",
+ "kind": "fix",
+ "base": {
+  "commit": "d35834b5373e80bda9b6d3537eac699170ca52fd"
+ },
+ "head": {
+  "commit": "82501d2993c6387833c4949d205caeb188f8bb9e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5jq2-8x83-x246",
+  "cve": "CVE-2026-102994",
+  "cwe": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "82501d2993c6387833c4949d205caeb188f8bb9e"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit including tests.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Four source files overlaid; pypdf/generic/_utils.py carries related performance changes from the same commit."
+}

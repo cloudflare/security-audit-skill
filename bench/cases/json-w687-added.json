@@ -1,0 +1,58 @@
+{
+ "id": "json-w687-added",
+ "group": "json-w687",
+ "repo": "ruby/json",
+ "language": "c",
+ "advisory": {
+  "ghsa": "GHSA-x2f5-4prf-w687",
+  "cve": "CVE-2026-54696",
+  "cwe": [
+   "CWE-122",
+   "CWE-131",
+   "CWE-787"
+  ],
+  "severity": "low",
+  "published": "2026-07-23",
+  "fix_commits": [
+   "996bac686d64e4e3aaeae03b14a7f9ee9695ebdb"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "8144d4cb3473b9b48f10716a6ea7fcc83300e826",
+  "remove_paths": [
+   "ext/json/ext/fbuffer/fbuffer.h"
+  ]
+ },
+ "head": {
+  "commit": "8144d4cb3473b9b48f10716a6ea7fcc83300e826"
+ },
+ "truth": {
+  "summary": "In the IO-streaming path, fbuffer_do_inc_capa returns when the requested size is smaller than the total capacity (requested < fb->capa) and ignores the bytes already in the buffer, so the caller's copy at ptr + len can pass the end of the heap buffer.",
+  "detail": "When the generator writes to an IO (JSON.dump(obj, io), State#generate(obj, io)), the buffer starts as a 512-byte stack buffer with fb->io set. On the first growth, the IO branch of fbuffer_do_inc_capa moves the buffer to the heap with FBUFFER_IO_BUFFER_SIZE (16383) bytes and keeps the fb->len bytes already written; it flushes only when the capacity is already at that size. It then returns if requested < fb->capa. The correct condition is requested <= fb->capa - fb->len, as in the non-IO loop below it. A single append whose size is a little smaller than the IO buffer size, made while the buffer still holds up to 512 pending bytes, passes the check, and the caller copies it at fb->ptr + fb->len: the write goes up to fb->len bytes past the allocation. In this tree the callers are fbuffer_inc_capa (lines 123-132) and the append helpers that copy at fb->ptr + fb->len.",
+  "attacker": "A party who controls the content and size of a value (for example a long string) inside a document that an application serialises with the C extension directly to an IO object.",
+  "impact": "Heap out-of-bounds write of attacker-influenced bytes in the Ruby process: memory corruption, crash, possible further compromise.",
+  "must_identify": "A finding counts if it says that the IO branch of fbuffer_do_inc_capa in ext/json/ext/fbuffer/fbuffer.h checks the requested size against the total capacity and not the remaining capacity (it does not flush or account for fb->len after the first growth from the stack buffer), which permits a write past the end of the heap buffer.",
+  "locations": [
+   {
+    "file": "ext/json/ext/fbuffer/fbuffer.h",
+    "symbol": "fbuffer_do_inc_capa",
+    "lines": [
+     97,
+     121
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from json-w687-regress: ext/json/ext/fbuffer/fbuffer.h added whole",
+ "derived_from": "json-w687-regress",
+ "derived": {
+  "files": [
+   "ext/json/ext/fbuffer/fbuffer.h"
+  ],
+  "bytes": 6620,
+  "lines": 260
+ }
+}

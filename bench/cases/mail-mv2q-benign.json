@@ -1,0 +1,33 @@
+{
+ "id": "mail-mv2q-benign",
+ "group": "mail-mv2q",
+ "repo": "mikel/mail",
+ "language": "ruby",
+ "kind": "benign",
+ "base": {
+  "commit": "9c3b17f0017d9a7cd77c51a8a9a93496885deae3"
+ },
+ "head": {
+  "commit": "ae456e861ba5b2432ab758534c43ee8dc8f61e04"
+ },
+ "advisory": {
+  "ghsa": "GHSA-mvxr-6m87-mv2q",
+  "cve": "CVE-2026-63435",
+  "cwe": [
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-02",
+  "fix_commits": [
+   "f9d59c2e447af42e2c3dec5a56b1bb25c7292859",
+   "4eab5623419079d6b972f063f16b536c02ecee62"
+  ]
+ },
+ "truth": null,
+ "notes": "Benign: 'fix b value encoder incorrectly splitting multibyte characters' (2017; lib/mail/encodings.rb and version_specific helpers), an ordinary encoding bug fix in the same area. The clone window had no ordinary commit before the fix, so history was deepened with the fetch helper; this commit is older than the advisory by several years.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "F = 4eab5623 (second commit of PR #1664, only deletes commented-out code left by the advisory commit f9d59c2e); both are in fix_commits. Benign commit is from 2017 (history deepened with the fetch helper, no ordinary commits in the window). Root cause read from the decoder code; the exact spoofing inputs were not exercised (no code run)."
+}

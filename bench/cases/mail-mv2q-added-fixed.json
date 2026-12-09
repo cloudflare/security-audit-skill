@@ -1,0 +1,51 @@
+{
+ "id": "mail-mv2q-added-fixed",
+ "group": "mail-mv2q",
+ "repo": "mikel/mail",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-mvxr-6m87-mv2q",
+  "cve": "CVE-2026-63435",
+  "cwe": [
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-02",
+  "fix_commits": [
+   "f9d59c2e447af42e2c3dec5a56b1bb25c7292859",
+   "4eab5623419079d6b972f063f16b536c02ecee62"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "d1d65b370b109b98e673a934e8b70a0c1f58cc59",
+  "overlay_from": "4eab5623419079d6b972f063f16b536c02ecee62",
+  "overlay_paths": [
+   "lib/mail/utilities.rb"
+  ],
+  "remove_paths": [
+   "lib/mail/utilities.rb"
+  ]
+ },
+ "head": {
+  "commit": "d1d65b370b109b98e673a934e8b70a0c1f58cc59",
+  "overlay_from": "4eab5623419079d6b972f063f16b536c02ecee62",
+  "overlay_paths": [
+   "lib/mail/utilities.rb"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from mail-mv2q-regress: lib/mail/utilities.rb added whole",
+ "derived_from": "mail-mv2q-regress",
+ "derived": {
+  "files": [
+   "lib/mail/utilities.rb"
+  ],
+  "bytes": 16614,
+  "lines": 576
+ }
+}

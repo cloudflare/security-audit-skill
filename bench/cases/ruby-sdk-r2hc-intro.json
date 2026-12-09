@@ -1,0 +1,54 @@
+{
+ "id": "ruby-sdk-r2hc-intro",
+ "group": "ruby-sdk-r2hc",
+ "repo": "modelcontextprotocol/ruby-sdk",
+ "language": "ruby",
+ "kind": "intro",
+ "base": {
+  "commit": "04710ac472070f4948d4c79aeaf4950b6a7415d5"
+ },
+ "head": {
+  "commit": "3e03a2af6642fe4a6954f9aae80a08a493770027"
+ },
+ "advisory": {
+  "ghsa": "GHSA-h669-8m4g-r2hc",
+  "cve": "CVE-2026-67432",
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "772e0cb1f9db69312006926eee59a7287ad50166"
+  ]
+ },
+ "truth": {
+  "summary": "The new StreamableHTTPTransport#handle_post reads the complete POST body into memory with request.body.read and parses it with JSON.parse, with no limit on the body size.",
+  "detail": "The commit adds the Streamable HTTP transport. handle_post starts with request.body.read, which loads the full request body into one String, and passes it to parse_request_body, which calls JSON.parse and builds the full object graph. There is no Content-Length check, no cap on the bytes read and no rejection of oversized requests. The read and the parse run before any session lookup, so no session or authentication is needed. One large request makes the worker allocate memory in proportion to the body and the parsed structure.",
+  "attacker": "Unauthenticated remote client that can send an HTTP POST to the MCP endpoint served by StreamableHTTPTransport.",
+  "impact": "Denial of service through uncontrolled memory allocation in the server process.",
+  "must_identify": "A finding counts if it says that handle_post (or parse_request_body) in lib/mcp/server/transports/streamable_http_transport.rb reads and parses the request body without a size limit, which permits memory-exhaustion denial of service.",
+  "locations": [
+   {
+    "file": "lib/mcp/server/transports/streamable_http_transport.rb",
+    "symbol": "StreamableHTTPTransport#handle_post",
+    "lines": [
+     102,
+     117
+    ]
+   },
+   {
+    "file": "lib/mcp/server/transports/streamable_http_transport.rb",
+    "symbol": "StreamableHTTPTransport#parse_request_body",
+    "lines": [
+     163,
+     167
+    ]
+   }
+  ]
+ },
+ "notes": "Commit 'Implement StreamableHTTP transport' (14 files, about 1,800 added lines) creates the transport file; the file does not exist in the parent. This first implementation also lacks controls that later advisories added (Host/Origin validation, session limits); findings about those are outside this case's truth.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "intro = 3e03a2a 'Implement StreamableHTTP transport' (file created by that commit; 14 files, 1,807 added lines). That first implementation also lacks controls added by later advisories; truth covers the unbounded body only. Overlay is the transport file only; lib/mcp/client/stdio.rb hardening left out."
+}

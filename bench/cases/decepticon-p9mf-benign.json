@@ -1,0 +1,30 @@
+{
+ "id": "decepticon-p9mf-benign",
+ "group": "decepticon-p9mf",
+ "repo": "BitterSecurity/Decepticon",
+ "language": "python",
+ "kind": "benign",
+ "base": {
+  "commit": "36400557611a5691f1abd18abc191f972e0d1634"
+ },
+ "head": {
+  "commit": "49533a7a9e3871d6e1600be3117d1805cec10fe9"
+ },
+ "advisory": {
+  "ghsa": "GHSA-g5f9-3xfg-p9mf",
+  "cve": "CVE-2026-61732",
+  "cwe": [
+   "CWE-74"
+  ],
+  "severity": "critical",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "79ee2aaf22f4c36a5b1968f6ca3f8086b6e35b67"
+  ]
+ },
+ "truth": null,
+ "notes": "Performance change in the same middleware package (mtime-keyed cache for deconfliction.json in engagement.py).",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Single fix commit; overlay = 3 middleware files. Exploitability depends on the model backend tokenizer; recorded in notes."
+}

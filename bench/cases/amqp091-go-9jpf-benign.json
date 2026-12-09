@@ -1,0 +1,30 @@
+{
+ "id": "amqp091-go-9jpf-benign",
+ "group": "amqp091-go-9jpf",
+ "repo": "rabbitmq/amqp091-go",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "9665ac62f1dfcb1076539edd2d54323772e611fc"
+ },
+ "head": {
+  "commit": "dbf5f6909aaf817c5533269a62af4ef453638846"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c5pq-fr2g-9jpf",
+  "cve": "CVE-2026-77411",
+  "cwe": [
+   "CWE-754"
+  ],
+  "severity": "critical",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "143c1ace5fa7344cee135e5c7d22970f0de68282"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary commit before the fix: 'chore: respect context cancellation in PublishWithContext function' (channel.go, client_test.go). Picked by hand from git log because the nearby helper returned no rows for this merge-based history; the parser hardening commits of 2026-06-16/17 were avoided.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "One-line fix in read.go. Benign commit dbf5f69 picked by hand from git log; the nearby helper returned no rows (merge-based history)."
+}

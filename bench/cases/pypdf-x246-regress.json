@@ -1,0 +1,78 @@
+{
+ "id": "pypdf-x246-regress",
+ "group": "pypdf-x246",
+ "repo": "py-pdf/pypdf",
+ "language": "python",
+ "kind": "regress",
+ "base": {
+  "commit": "d35834b5373e80bda9b6d3537eac699170ca52fd",
+  "overlay_from": "82501d2993c6387833c4949d205caeb188f8bb9e",
+  "overlay_paths": [
+   "pypdf/_reader.py",
+   "pypdf/_utils.py",
+   "pypdf/generic/_base.py",
+   "pypdf/generic/_utils.py"
+  ]
+ },
+ "head": {
+  "commit": "d35834b5373e80bda9b6d3537eac699170ca52fd"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5jq2-8x83-x246",
+  "cve": "CVE-2026-102994",
+  "cwe": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "82501d2993c6387833c4949d205caeb188f8bb9e"
+  ]
+ },
+ "truth": {
+  "summary": "The object-number and generation tokens of indirect objects are read with no length limit: read_until_whitespace() is called without max_bytes in PdfReader.read_object_header and in the object-stream scan, and IndirectObject.read_from_stream accumulates them byte by byte with immutable bytes concatenation.",
+  "detail": "PdfReader.read_object_header reads idnum and generation with read_until_whitespace(stream), which stops only at whitespace or end of data, so an object header that is not terminated by whitespace makes each call consume and buffer the remainder of the file. The header parser runs for every object that is resolved and for every object in the xref rebuild scan, so many such headers multiply the cost. IndirectObject.read_from_stream builds both tokens with `bytes += tok` for each byte, which is quadratic in the token length, and has no cap either. The same unbounded read is used for the number pairs inside object streams in the xref rebuild path. The values are then passed to int() without a guard. No maximum token length is enforced for these tokens.",
+  "attacker": "Anyone who can supply a PDF file to an application that reads it with pypdf.",
+  "impact": "Denial of service: long parse times and high memory use.",
+  "must_identify": "A finding counts if it says that indirect object id/generation tokens (PdfReader.read_object_header in pypdf/_reader.py, IndirectObject.read_from_stream in pypdf/generic/_base.py, or the read_until_whitespace calls they depend on) are read without a length bound or with quadratic accumulation, so a crafted PDF causes excessive runtime or memory use.",
+  "locations": [
+   {
+    "file": "pypdf/_reader.py",
+    "symbol": "PdfReader.read_object_header",
+    "lines": [
+     612,
+     639
+    ]
+   },
+   {
+    "file": "pypdf/generic/_base.py",
+    "symbol": "IndirectObject.read_from_stream",
+    "lines": [
+     458,
+     483
+    ]
+   },
+   {
+    "file": "pypdf/_reader.py",
+    "symbol": "PdfReader._rebuild_xref_table (object stream scan)",
+    "lines": [
+     1397,
+     1411
+    ]
+   },
+   {
+    "file": "pypdf/_utils.py",
+    "symbol": "read_until_whitespace",
+    "lines": [
+     161,
+     183
+    ]
+   }
+  ]
+ },
+ "notes": "All four source files of the fix are overlaid. pypdf/generic/_utils.py carries related performance changes from the same commit (bytearray and list-join accumulation) rather than the token limit itself. The fix also renames a local variable in the object-stream scan. Intro not built: the unbounded reads predate the shallow clone boundary.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Four source files overlaid; pypdf/generic/_utils.py carries related performance changes from the same commit."
+}

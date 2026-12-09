@@ -1,0 +1,33 @@
+{
+ "id": "ixo-blockchain-4wgc-benign",
+ "group": "ixo-blockchain-4wgc",
+ "repo": "ixofoundation/ixo-blockchain",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "5cd358b34cda5386d3e0253a26b9bdd2928529a9"
+ },
+ "head": {
+  "commit": "1348203f240b4eb34af02cea1cdedbd64f61b318"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w3rp-4cm2-4wgc",
+  "cve": "CVE-2026-61604",
+  "cwe": [
+   "CWE-285",
+   "CWE-862"
+  ],
+  "severity": "critical",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "09a51da9a512779d1fb16c9a11e113f760a70921"
+  ]
+ },
+ "truth": null,
+ "notes": "Benign: 'feat(upgrade): add v5 (Dominia Plus) upgrade handler' (app/app.go and app/upgrades/v5), an ordinary upgrade-handler commit in the same app wiring area as the fix.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Emergency commit: disables x/bonds, adds keeper signer checks in x/entity, MsgExec unwrapping in ante, plus unrelated hardening (x/token, x/claims, ICA allow-list). Overlay = all 16 source files. Bonds root-cause handlers are not in the diff; truth points at entity handlers, IID ante and bonds registration. Removed comments in the regress diff describe the incident. P is a merge commit."
+}

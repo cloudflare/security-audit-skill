@@ -1,0 +1,50 @@
+{
+ "id": "amqp091-go-9jpf-regress",
+ "group": "amqp091-go-9jpf",
+ "repo": "rabbitmq/amqp091-go",
+ "language": "go",
+ "kind": "regress",
+ "base": {
+  "commit": "fa10151469f44c6ace9a305a54be800e6c73eb48",
+  "overlay_from": "143c1ace5fa7344cee135e5c7d22970f0de68282",
+  "overlay_paths": [
+   "read.go"
+  ]
+ },
+ "head": {
+  "commit": "fa10151469f44c6ace9a305a54be800e6c73eb48"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c5pq-fr2g-9jpf",
+  "cve": "CVE-2026-77411",
+  "cwe": [
+   "CWE-754"
+  ],
+  "severity": "critical",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "143c1ace5fa7344cee135e5c7d22970f0de68282"
+  ]
+ },
+ "truth": {
+  "summary": "readLongstr returns an empty string with a nil error when the 32-bit length prefix exceeds the int32 maximum, without consuming or rejecting the bytes that follow, so the wire parser continues at the wrong stream position.",
+  "detail": "readLongstr in read.go reads a 4-byte big-endian length and then the string body. When the length is greater than 0x7FFFFFFF the function executes a bare return; with named results this yields (\"\", nil), which callers treat as a successful read of an empty string. The body bytes are not consumed and no error is raised. readLongstr is used for long-string method arguments, for table bodies (readTable) and for 'S' table fields (readField); method arguments are parsed straight from the connection reader, so the unread bytes are then interpreted as further arguments and as new frame headers. The missing control is an error return (ErrSyntax) for an out-of-range length.",
+  "attacker": "The remote AMQP peer of the client (a malicious or compromised broker, or an on-path party on a connection without TLS) that controls the bytes of an incoming frame.",
+  "impact": "Protocol desynchronisation: attacker-chosen payload bytes are parsed as AMQP frames or fields, which permits injection of forged frames and deliveries into the client connection, or connection failure.",
+  "must_identify": "A finding counts if it says that readLongstr in read.go returns success (empty string, nil error) for a length above the int32 limit instead of an error, so the stream or buffer is left unconsumed or misaligned and later data is parsed incorrectly.",
+  "locations": [
+   {
+    "file": "read.go",
+    "symbol": "readLongstr",
+    "lines": [
+     106,
+     122
+    ]
+   }
+  ]
+ },
+ "notes": "The fix is a one-line change in readLongstr (bare return -> return \"\", ErrSyntax); read_test.go is left out of the overlay. No intro case: blame of the replaced lines ends at the shallow-clone boundary (cc2fe97fc0c8).",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "One-line fix in read.go. Benign commit dbf5f69 picked by hand from git log; the nearby helper returned no rows (merge-based history)."
+}
