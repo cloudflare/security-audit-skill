@@ -286,3 +286,6 @@ Multiple runs against the same repo are additive. The skill uses prior ledgers a
 ## License
 
 MIT -- see [LICENSE](LICENSE).
+Fix typo in README
+Correct a spelling mistake, no function change.
+Create a new branch for this commit and start a pull request
