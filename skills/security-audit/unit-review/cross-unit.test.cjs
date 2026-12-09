@@ -350,7 +350,9 @@ test("a candidate id with another letter (R-1) is read as a candidate, not rejec
 });
 
 // Lens 2 and lens 3 read git and the documents of a checkout. The tests must not read the git configuration of the machine.
-process.env.GIT_CONFIG_GLOBAL = os.devNull;
+// An empty file, not os.devNull: Git for Windows cannot read \\.\nul as a config file.
+process.env.GIT_CONFIG_GLOBAL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gitconfig-")), "config");
+fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, "");
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
 function gitRepo(dir, commits) {

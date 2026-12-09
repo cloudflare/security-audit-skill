@@ -22,7 +22,9 @@ const MODEL = [
 ].join("\n");
 
 // The tests must not read the git configuration or the pipeline variables of the machine that runs them.
-process.env.GIT_CONFIG_GLOBAL = os.devNull;
+// An empty file, not os.devNull: Git for Windows cannot read \\.\nul as a config file.
+process.env.GIT_CONFIG_GLOBAL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gitconfig-")), "config");
+fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, "");
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.env.GIT_CEILING_DIRECTORIES = os.tmpdir();
 for (const name of BASE_VARIABLES) delete process.env[name];
