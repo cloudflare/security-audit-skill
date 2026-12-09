@@ -1,0 +1,33 @@
+{
+  "name": "security-audit-skill",
+  "description": "The Cloudflare security-audit agent skill for coding agents.",
+  "owner": {
+    "name": "Cloudflare",
+    "url": "https://www.cloudflare.com"
+  },
+  "plugins": [
+    {
+      "name": "security-audit",
+      "displayName": "Security Audit",
+      "source": "./",
+      "description": "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, or pen tests.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Cloudflare",
+        "url": "https://www.cloudflare.com"
+      },
+      "homepage": "https://blog.cloudflare.com/build-your-own-vulnerability-harness",
+      "repository": "https://github.com/cloudflare/security-audit-skill",
+      "license": "MIT",
+      "category": "security",
+      "keywords": [
+        "security",
+        "audit",
+        "vulnerability",
+        "code-review",
+        "penetration-testing",
+        "cloudflare"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "security-audit",
+  "version": "0.1.0",
+  "displayName": "Security Audit",
+  "description": "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, or pen tests.",
+  "author": {
+    "name": "Cloudflare",
+    "url": "https://www.cloudflare.com"
+  },
+  "homepage": "https://blog.cloudflare.com/build-your-own-vulnerability-harness",
+  "repository": "https://github.com/cloudflare/security-audit-skill",
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "audit",
+    "vulnerability",
+    "code-review",
+    "penetration-testing",
+    "cloudflare"
+  ],
+  "icon": "./logo.svg"
+}

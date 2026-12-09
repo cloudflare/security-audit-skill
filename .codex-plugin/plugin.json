@@ -1,0 +1,44 @@
+{
+  "name": "security-audit",
+  "version": "0.1.0",
+  "description": "Security guidance and multi-phase vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons.",
+  "author": {
+    "name": "Cloudflare",
+    "url": "https://www.cloudflare.com"
+  },
+  "homepage": "https://blog.cloudflare.com/build-your-own-vulnerability-harness",
+  "repository": "https://github.com/cloudflare/security-audit-skill",
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "audit",
+    "vulnerability",
+    "code-review",
+    "penetration-testing",
+    "cloudflare"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Security Audit",
+    "shortDescription": "Multi-phase security audits with verified findings",
+    "longDescription": "Turns a coding agent into a security auditor. The skill orchestrates isolated agents through reconnaissance, coverage-led hunting, candidate validation, structured output, independent record verification, and target-neutral reporting.\n\nUse it for security questions, focused reviews, vulnerability research, security audits, or pen tests. A direct codebase audit or pen-test request uses the complete six-phase workflow and writes machine-readable findings plus reports. Security questions and focused vulnerability work use guidance mode unless report artifacts are requested.\n\nThis is the skill that seeded Cloudflare's vulnerability discovery harness. Findings are independently verified: confirmed records need a complete source trace and a bounded observed result; unresolved work stays needs_validation with no severity.",
+    "developerName": "Cloudflare",
+    "category": "Security",
+    "capabilities": [
+      "Security audit workflow",
+      "Vulnerability review",
+      "Verified findings reports"
+    ],
+    "websiteURL": "https://blog.cloudflare.com/build-your-own-vulnerability-harness",
+    "privacyPolicyURL": "https://www.cloudflare.com/privacypolicy/",
+    "termsOfServiceURL": "https://www.cloudflare.com/website-terms/",
+    "defaultPrompt": [
+      "Security audit this codebase",
+      "Find security vulnerabilities in ./src",
+      "Do a security review and write report artifacts"
+    ],
+    "brandColor": "#F6821F",
+    "composerIcon": "./logo.svg",
+    "logo": "./logo.svg"
+  }
+}

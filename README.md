@@ -73,6 +73,31 @@ All finished runs found the same core defects. Run time and findings vary betwee
 
 Settings: any capable model. Reasoning effort `high` gives the most depth; `medium` cuts the cost and the time. Use the same model and effort for the driver and every agent. `DELEGATION.md` (`Notes for each harness`) lists what to check in each harness before a large audit.
 
+### Agent Skills marketplace
+
+An agent-agnostic [Agent Skills](https://agentskills.io/) marketplace lives at
+[`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). It
+registers the `security-audit` plugin already in this repository, so coding
+agents can install the skill from this repo as well as by copying it as above.
+
+**Install (generic):** point your agent's marketplace/plugin loader at this
+repository (or at `.agents/plugins/marketplace.json`) and install the
+`security-audit` plugin.
+
+**Codex:**
+
+```sh
+codex plugin marketplace add cloudflare/security-audit-skill
+codex plugin add security-audit@security-audit-skill
+```
+
+**Claude Code:**
+
+```
+/plugin marketplace add cloudflare/security-audit-skill
+/plugin install security-audit@security-audit-skill
+```
+
 ### What it does
 
 The agent chooses the mode from the request (`SKILL.md`, `Choose a workflow`). A security question or a focused review uses guidance mode: the agent reads the parts of the skill that fit and writes no audit files. A request for a threat model file gets one draft (`THREAT-MODEL.md`). The other three are workflows. The first two are one design: they share the reviewer rules, the finding contract, and the repository's threat model, and each uses the output of the other.
