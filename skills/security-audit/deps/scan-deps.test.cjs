@@ -366,3 +366,31 @@ test("a blocked network is named as a warning and an error, not read as no advis
   assert.equal(written.length, 1);
   assert.match(written[0], /^advise: WARNING: git could not start \(EPERM spawnSync git\): the harness sandbox can block it\./);
 });
+
+test(".npmrc registry checks match only the public registry.npmjs.org origin", () => {
+  const yarn = '# yarn lockfile v1\n\n"@corp/pkg@^1.0.0":\n  version "1.0.0"\n\nlodash@^4.17.21:\n  version "4.17.21"\n';
+  for (const reg of [
+    "https://registry.npmjs.org.corp.internal/",
+    "https://artifactory.corp.internal/registry.npmjs.org/",
+    "https://npm.corp.internal/?mirror=registry.npmjs.org",
+    "https://user:pass@registry.npmjs.org/",
+    "http://registry.npmjs.org/",
+  ]) {
+    const repoGlobal = repoWith({ ".npmrc": `registry=${reg}\n`, "yarn.lock": yarn });
+    const resGlobal = collect(parseArgs(["--repo", repoGlobal, "--out", os.tmpdir()]));
+    assert.equal(resGlobal.packages.filter((p) => !p.private).length, 0, `global ${reg} must mark all packages private`);
+
+    const repoScope = repoWith({ ".npmrc": `@corp:registry=${reg}\n`, "yarn.lock": yarn });
+    const resScope = collect(parseArgs(["--repo", repoScope, "--out", os.tmpdir()]));
+    assert.deepEqual(resScope.packages.filter((p) => !p.private).map((p) => p.name), ["lodash"], `scoped ${reg} must keep @corp private`);
+  }
+  for (const pub of [
+    "https://registry.npmjs.org/",
+    "https://REGISTRY.NPMJS.ORG:443/",
+    '"https://registry.npmjs.org"',
+  ]) {
+    const repoPub = repoWith({ ".npmrc": `registry=${pub}\r\n@corp:registry=${pub}\r\n`, "yarn.lock": yarn });
+    const resPub = collect(parseArgs(["--repo", repoPub, "--out", os.tmpdir()]));
+    assert.deepEqual(resPub.packages.filter((p) => !p.private).map((p) => p.name).sort(), ["@corp/pkg", "lodash"], `public ${pub} must remain public`);
+  }
+});
