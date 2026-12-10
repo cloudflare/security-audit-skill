@@ -66,6 +66,8 @@ const fs = require("fs");
 const path = require("path");
 const planner = require("../unit-review/plan-units.cjs");
 const safeGit = require("../safe-git.cjs");
+const { readInRepo } = require("../safe-fs.cjs");
+const { parseJsonc } = require("../jsonc.cjs");
 
 const OSV = "https://api.osv.dev/v1";
 const PUBLIC_GO_HOSTS = ["github.com", "gitlab.com", "bitbucket.org", "golang.org", "google.golang.org", "gopkg.in", "go.uber.org", "go.opentelemetry.io",
@@ -105,7 +107,11 @@ function trackedFiles(repo) {
   }
 }
 
-const read = (repo, file) => fs.readFileSync(path.join(repo, file), "utf8");
+// A tracked file can be a link out of the checkout, a device or a FIFO: read only a regular file inside it, with a
+// bound. `readStrict` throws (a lockfile that is not read is reported); `read` gives "" for a file that is refused.
+const READ_LIMIT = 64 * 1024 * 1024;
+const readStrict = (repo, file) => readInRepo(repo, file, READ_LIMIT);
+const read = (repo, file) => { try { return readStrict(repo, file); } catch { return ""; } };
 
 // --- parsers: each returns [{ ecosystem, name, version, source? }] ---
 
@@ -160,29 +166,7 @@ function yarnLock(text) {
 }
 
 /** JSON with comments and trailing commas (the text lockfile of Bun) as JSON. Strings are kept as they are. */
-function jsonc(text) {
-  let out = "";
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i];
-    if (c === '"') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j;
-    } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i += 1;
-      out += "\n";
-    } else if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end < 0 ? text.length : end + 1;
-    } else if (c === ",") {
-      let j = i + 1;
-      while (/\s/.test(text[j] || "")) j += 1;
-      if (text[j] !== "}" && text[j] !== "]") out += c;
-    } else out += c;
-  }
-  return JSON.parse(out);
-}
+const jsonc = parseJsonc;
 
 // bun.lock: `packages` maps a key (a name, or `parent/name` for a nested copy) to ["name@version", registry, {...}, integrity].
 // The version of a workspace, git, or file package is its specifier (`workspace:...`, `github:...`, `file:...`).
@@ -601,7 +585,7 @@ function collect(opts) {
     const parser = LOCKFILES.find(([re]) => re.test(file));
     if (!parser) continue;
     let list;
-    try { list = parser[1](read(opts.repo, file)); } catch (error) { lockfiles.push({ file, error: error.message.slice(0, 200) }); continue; }
+    try { list = parser[1](readStrict(opts.repo, file)); } catch (error) { lockfiles.push({ file, error: error.message.slice(0, 200) }); continue; }
     lockfiles.push({ file, packages: list.length });
     list = list.filter((p) => {
       if (!own.has(ownKey(p.ecosystem, p.name))) return true;
@@ -795,10 +779,109 @@ async function archiveUrl(fetch, p) {
   return null; // swift: no registry archive
 }
 
+// The hosts that may serve the archive of each ecosystem, also after a redirect: a registry can name a dist or
+// archive URL that its maintainer chose (Packagist, PyPI, pub), and the auditor's machine fetches nothing else.
+const ARCHIVE_HOSTS = Object.freeze({
+  npm: ["registry.npmjs.org"],
+  go: ["proxy.golang.org", "storage.googleapis.com"],
+  cargo: ["static.crates.io"],
+  pypi: ["files.pythonhosted.org"],
+  maven: ["repo1.maven.org", "repo.maven.apache.org"],
+  rubygems: ["rubygems.org", "index.rubygems.org", "rubygems.global.ssl.fastly.net"],
+  hex: ["repo.hex.pm"],
+  nuget: ["api.nuget.org"],
+  pub: ["pub.dev", "pub.dartlang.org", "storage.googleapis.com", "pub-packages.storage.googleapis.com"],
+  packagist: ["api.github.com", "codeload.github.com", "gitlab.com", "bitbucket.org"],
+});
+const ARCHIVE_LIMITS = Object.freeze({ downloadBytes: 200 * 1024 * 1024, unpackedBytes: 1024 * 1024 * 1024, entries: 50000, redirects: 5 });
+
+function assertArchiveHost(ecosystem, url) {
+  let u;
+  try { u = new URL(url); } catch { throw new Error("the archive URL does not parse"); }
+  if (u.protocol !== "https:") throw new Error(`the archive URL is not https (${u.protocol})`);
+  if (u.username || u.password || u.port) throw new Error("the archive URL has a user, a password or a port");
+  if (!(ARCHIVE_HOSTS[ecosystem] || []).includes(u.hostname.toLowerCase())) throw new Error(`the archive host ${u.hostname} is not an archive host of ${ecosystem}`);
+  return u.href;
+}
+
+/** Downloads one archive: https on the hosts of the ecosystem at each redirect, at most `limit` bytes. */
+async function downloadArchive(fetch, ecosystem, url, limit = ARCHIVE_LIMITS.downloadBytes) {
+  let at = assertArchiveHost(ecosystem, url);
+  for (let hop = 0; ; hop += 1) {
+    const res = await fetch(at, { redirect: "manual", headers: { "user-agent": "security-audit-skill scan-deps" } });
+    const location = res.headers && typeof res.headers.get === "function" ? res.headers.get("location") : null;
+    if (res.status >= 300 && res.status < 400 && location) {
+      if (hop >= ARCHIVE_LIMITS.redirects) throw new Error("too many redirects");
+      at = assertArchiveHost(ecosystem, new URL(location, at).href);
+      continue;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const length = res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("content-length")) : NaN;
+    if (Number.isFinite(length) && length > limit) throw new Error(`the archive is larger than ${limit} bytes`);
+    if (res.body && typeof res.body[Symbol.asyncIterator] === "function") {
+      const parts = [];
+      let n = 0;
+      for await (const chunk of res.body) {
+        n += chunk.length;
+        if (n > limit) throw new Error(`the archive is larger than ${limit} bytes`);
+        parts.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(parts, n);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > limit) throw new Error(`the archive is larger than ${limit} bytes`);
+    return buf;
+  }
+}
+
+/** Checks the listing of an archive before it is unpacked: the number of entries and their total size. */
+function assertArchiveListing(kind, file, limits = ARCHIVE_LIMITS) {
+  const run = (cmd, args) => childProcess.execFileSync(cmd, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  let entries = 0;
+  let bytes = 0;
+  if (kind === "zip") {
+    const lines = run("unzip", ["-Z", "-l", file]).split("\n");
+    for (const line of lines) {
+      // -rw-r--r--  3.0 unx     1234 tx     567 defN 24-Jan-01 12:00 path
+      const m = /^[-dlrwxsStT?]{10}\s+\S+\s+\S+\s+(\d+)\s/.exec(line);
+      if (m) { entries += 1; bytes += Number(m[1]); }
+    }
+  } else {
+    const args = kind === "tgz" ? ["-tvzf", file] : ["-tvf", file];
+    for (const line of run("tar", args).split("\n")) {
+      if (!line.trim()) continue;
+      entries += 1;
+      const m = /^\S+\s+\S+\s+(\d+)\s/.exec(line);
+      if (m) bytes += Number(m[1]);
+    }
+  }
+  if (entries > limits.entries) throw new Error(`the archive has more than ${limits.entries} entries`);
+  if (bytes > limits.unpackedBytes) throw new Error(`the archive unpacks to more than ${limits.unpackedBytes} bytes`);
+}
+
+/**
+ * Removes every entry of an unpacked tree that is not a directory or a regular file (symbolic links, FIFOs, devices):
+ * a link in a package could point the agents that read the tree at a file outside it. Returns the removed paths.
+ */
+function removeLinks(root) {
+  const removed = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const stat = fs.lstatSync(full);
+      if (stat.isDirectory()) walk(full);
+      else if (!stat.isFile()) { fs.rmSync(full, { force: true }); removed.push(path.relative(root, full)); }
+    }
+  };
+  walk(root);
+  return removed;
+}
+
 async function fetchSources(fetch, list, dir) {
   fs.mkdirSync(dir, { recursive: true });
   const done = [];
   const failed = [];
+  const notes = [];
   const unique = [...new Map(list.map((a) => [`${a.ecosystem} ${a.package} ${a.version}`, a])).values()];
   for (const a of unique) {
     const name = `${a.ecosystem}-${a.package.replace(/[^A-Za-z0-9._-]+/g, "_")}-${String(a.version).replace(/[^A-Za-z0-9._+~!-]+/g, "_")}`;
@@ -809,24 +892,36 @@ async function fetchSources(fetch, list, dir) {
       if (fs.existsSync(target)) { done.push(name); continue; }
       const where = await archiveUrl(fetch, { ecosystem: a.ecosystem, name: a.package, version: a.version });
       if (!where) { failed.push(`${name}: no archive for this ecosystem`); continue; }
-      const res = await fetch(where.url, { headers: { "user-agent": "security-audit-skill scan-deps" } });
-      if (!res.ok) { failed.push(`${name}: HTTP ${res.status}`); continue; }
       const file = `${target}.${where.kind}`;
-      fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-      fs.mkdirSync(target);
-      // Unpack only: no install script, no build. tar and unzip refuse absolute paths and `..` by default.
-      if (where.kind === "zip") childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
-      else if (where.kind === "tar") {
-        // A .gem or a Hex tarball is a plain tar that holds the source as one inner .tar.gz.
-        childProcess.execFileSync("tar", ["-xf", file, "-C", target, "--no-same-owner", "--no-same-permissions", where.inner]);
-        childProcess.execFileSync("tar", ["-xzf", path.join(target, where.inner), "-C", target, "--no-same-owner", "--no-same-permissions"]);
-        fs.rmSync(path.join(target, where.inner));
-      } else childProcess.execFileSync("tar", ["-xzf", file, "-C", target, "--no-same-owner", "--no-same-permissions"]);
-      fs.rmSync(file);
+      fs.writeFileSync(file, await downloadArchive(fetch, a.ecosystem, where.url));
+      try {
+        assertArchiveListing(where.kind, file);
+        fs.mkdirSync(target);
+        // Unpack only: no install script, no build. tar and unzip refuse absolute paths and `..` by default.
+        if (where.kind === "zip") childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
+        else if (where.kind === "tar") {
+          // A .gem or a Hex tarball is a plain tar that holds the source as one inner .tar.gz.
+          childProcess.execFileSync("tar", ["-xf", file, "-C", target, "--no-same-owner", "--no-same-permissions", where.inner]);
+          const inner = path.join(target, where.inner);
+          const stat = fs.lstatSync(inner);
+          if (!stat.isFile()) throw new Error(`${where.inner} is not a regular file`);
+          if (stat.size > ARCHIVE_LIMITS.downloadBytes) throw new Error(`${where.inner} is larger than ${ARCHIVE_LIMITS.downloadBytes} bytes`);
+          assertArchiveListing("tgz", inner);
+          childProcess.execFileSync("tar", ["-xzf", inner, "-C", target, "--no-same-owner", "--no-same-permissions"]);
+          fs.rmSync(inner);
+        } else childProcess.execFileSync("tar", ["-xzf", file, "-C", target, "--no-same-owner", "--no-same-permissions"]);
+        const links = removeLinks(target);
+        if (links.length) notes.push(`${name}: ${links.length} symbolic link(s) or special file(s) removed after unpacking`);
+      } catch (error) {
+        fs.rmSync(target, { recursive: true, force: true });
+        throw error;
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
       done.push(name);
     } catch (error) { failed.push(`${name}: ${error.message.slice(0, 120)}`); }
   }
-  return { dir: path.resolve(dir), done, failed };
+  return { dir: path.resolve(dir), done, failed, notes };
 }
 
 /**
@@ -848,7 +943,7 @@ async function archiveSizes(fetch, list) {
       }
       const where = await archiveUrl(fetch, p);
       if (!where) continue;
-      const res = await fetch(where.url, { method: "HEAD", headers: { "user-agent": "security-audit-skill scan-deps" } });
+      const res = await fetch(assertArchiveHost(p.ecosystem, where.url), { method: "HEAD", redirect: "manual", headers: { "user-agent": "security-audit-skill scan-deps" } });
       const n = res.ok && res.headers ? Number(res.headers.get("content-length")) : NaN;
       if (Number.isFinite(n) && n > 0) out[key] = n;
     } catch { /* size unknown */ }
@@ -886,7 +981,7 @@ function render(result) {
     for (const [key, n] of Object.entries(result.sizes)) lines.push(`- ${key}: ${sizeText(n)}`);
     lines.push("");
   }
-  if (result.sources) lines.push("## Sources for the reachability check", "", `Unpacked in \`${result.sources.dir}\`: ${result.sources.done.length}. Failed: ${result.sources.failed.join("; ") || "none"}.`, "");
+  if (result.sources) lines.push("## Sources for the reachability check", "", `Unpacked in \`${result.sources.dir}\`: ${result.sources.done.length}. Failed: ${result.sources.failed.join("; ") || "none"}.${(result.sources.notes || []).length ? ` Removed: ${result.sources.notes.join("; ")}.` : ""}`, "");
   return `${lines.join("\n")}\n`;
 }
 
@@ -947,5 +1042,5 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { EXIT, archiveSizes, archiveUrl, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, isPrivate, jsonc, latest, mixLock, npmLock, nugetLock, packageResolved, parseArgs,
+module.exports = { ARCHIVE_HOSTS, EXIT, archiveSizes, archiveUrl, assertArchiveHost, assertArchiveListing, downloadArchive, fetchSources, removeLinks, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, isPrivate, jsonc, latest, mixLock, npmLock, nugetLock, packageResolved, parseArgs,
   pnpmLock, pomXml, pubspecLock, render, requirements, run, sizeText, tomlPackages, yarnLock };

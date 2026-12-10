@@ -94,7 +94,7 @@ node "$SKILL_DIR/delegate/run-agents.cjs" --harness <harness> --packets "$OUT/pl
 
 | `--harness` | Agent | Limits that the script sets | Tested by the skill |
 |---|---|---|---|
-| `opencode` | `opencode run` | an agent configuration that allows only read, search, and list on the named directories; external tool servers off | yes |
+| `opencode` | `opencode run` | an agent configuration that allows only read, search, and list on the named directories; external tool servers off (a configuration file that does not parse stops the run); each agent starts outside any git worktree, which opencode would open as its project | yes |
 | `claude` | Claude Code, `claude -p` | `--tools Read,Grep,Glob` (no other built-in tool), skills off, `--permission-mode dontAsk` with path rules `Read(//<dir>/**)` for the named directories only; Bash, Write, Edit, web, and Task denied; no external tool servers; the self-test fails when the agent lists another tool | yes (self-test: shell, write, and a read outside are denied) |
 | `codex` | Codex, `codex exec` | its read-only OS sandbox: no writes, no network; browser, apps, and web search off; no external tool servers. It keeps a shell and subagent tools, and can read outside the named directories: only the prompt stops it from starting agents | yes (self-test: the write is denied; the rest is reported) |
 | `command` | any command line: `--command "<line>"` with `{prompt_file}`, `{prompt}`, `{model}`, `{workdir}`; its standard output is the reply | none: the command must apply the limits above | no |

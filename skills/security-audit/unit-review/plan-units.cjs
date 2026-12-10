@@ -58,7 +58,7 @@ const crypto = require("crypto");
 const { execFileSync } = require("child_process");
 const safeGit = require("../safe-git.cjs");
 // The threat model files and the file rules of diff review mode.
-const { ALWAYS_REVIEW, THREAT_MODEL_PATHS, classify, findThreatModelPath, visible, parseThreatModel, focusThreatModel } = require("../diff-review/build-packet.cjs");
+const { ALWAYS_REVIEW, THREAT_MODEL_PATHS, assertOneDataRegion, classify, findThreatModelPath, neutralizeMarkers, visible, parseThreatModel, focusThreatModel } = require("../diff-review/build-packet.cjs");
 
 const PLAN_VERSION = 1;
 const EXIT_NOTHING_TO_REVIEW = 10;
@@ -351,7 +351,7 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
   const out = [classes.withParts(instructions.trim(), { MARKER: DATA_MARKER, BUDGET: opts.budget }, path.join(__dirname, "..")), "", classSection, ""];
   if (companions) out.push(companions, "");
   if (defaults) out.push(defaults, "");
-  if (context) out.push(context, "");
+  if (context) out.push(neutralizeMarkers(context), "");
   out.push(DATA_MARKER, "");
   out.push("## Audit", "");
   out.push(`- Unit ${unit.id}, one of ${units.length}. ${unit.files.length} file${unit.files.length === 1 ? "" : "s"}, ${unit.files.reduce((n, f) => n + f.lines, 0)} lines.`);
@@ -362,7 +362,8 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
   if (model) {
     out.push(`## Threat model (\`${visible(tm.path)}\`)`, "");
     if (model.touched.length) out.push(`Surfaces that match files of this unit: ${model.touched.join(", ")}.`, "");
-    out.push(model.text.trim(), "");
+    // The threat model is text of the repository: no line of it may read as the start or the end of the data.
+    out.push(neutralizeMarkers(model.text.trim().split("\n").map((line) => visible(line.replace(/\r$/, ""))).join("\n")), "");
   } else {
     out.push("## Threat model", "", "No threat model file. State the attacker that you assume.", "");
   }
@@ -372,7 +373,7 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
     out.push("## Findings of the last audit", "");
     out.push(`The last audit${plan.baseline && plan.baseline.commit ? ` (commit ${plan.baseline.commit.slice(0, 12)})` : ""} reported these defects in files of this unit. The files can be different now, and a line number is from that audit.`, "");
     for (const k of previous) {
-      out.push(`- ${k.id} \`${visible(k.file)}${k.line ? `:${k.line}` : ""}\` [${k.severity}] ${k.category ? `${k.category}: ` : ""}${k.title}${k.missing_control ? ` Missing control: ${k.missing_control}` : ""}`);
+      out.push(`- ${k.id} \`${visible(k.file)}${k.line ? `:${k.line}` : ""}\` [${k.severity}] ${visible(`${k.category ? `${k.category}: ` : ""}${k.title}${k.missing_control ? ` Missing control: ${k.missing_control}` : ""}`.replace(/\s+/g, " "))}`);
     }
     out.push("");
   }
@@ -390,7 +391,9 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
     out.push("--- end of file ---", "");
   }
   out.push(gate.endMarker(DATA_MARKER), "");
-  return out.join("\n");
+  const packet = out.join("\n");
+  assertOneDataRegion(packet, DATA_MARKER, gate.endMarker(DATA_MARKER));
+  return packet;
 }
 
 function loadBaseline(file) {

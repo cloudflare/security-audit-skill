@@ -402,7 +402,8 @@ test("lists added, deleted, renamed, binary, and odd-named files from a real dif
   });
   const { meta, packet } = buildIn(repo);
   assert.deepEqual(section(packet, "Files in the change"), [
-    "- blob.dat [modified +0 -0] not shown (binary)",
+    // A binary file at a reviewed path without a binary extension stays in the review as missing coverage.
+    "- blob.dat [modified +0 -0] not shown; the content is binary (a NUL byte) or too large to show; read the file at head",
     "- img/logo.png [modified +0 -0] not shown (binary)",
     "- src/added.js [added +1 -0] diff below",
     "- src/gone.js [deleted +0 -1] diff below",
@@ -868,7 +869,10 @@ test("--head WORKTREE reads a link as its target and does not read a large or bi
   fs.symlinkSync("/etc/hostname", path.join(repo, "src/link.js"));
   const { meta, packet } = buildIn(repo, "--head", "WORKTREE");
   assert.deepEqual(meta.files.map((f) => [f.path, f.role, f.added]),
-    [["src/blob.js", "skip", 0], ["src/empty.js", "review", 0], ["src/huge.js", "skip", 0], ["src/link.js", "review", 1]]);
+    [["src/blob.js", "review", 0], ["src/empty.js", "review", 0], ["src/huge.js", "review", 0], ["src/link.js", "review", 1]]);
+  // The packet cannot show the binary and the large file: they count as missing coverage, not as reviewed.
+  assert.deepEqual(meta.files.filter((f) => f.missing_lines > 0).map((f) => f.path), ["src/blob.js", "src/huge.js"]);
+  assert.equal(meta.coverage.complete, false);
   assert.deepEqual(section(packet, "Diff").filter((line) => /^ +\d+ \+/.test(line)), ["    1 +/etc/hostname"]);
 });
 

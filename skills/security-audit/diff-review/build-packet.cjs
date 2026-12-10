@@ -78,13 +78,14 @@ const LIMITS = Object.freeze({
   selectionFileBytes: 160000,
 });
 
+const BINARY_EXTENSION = /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|pdf|woff2?|ttf|otf|eot|mp[34]|mov|avi|wav|ogg|zip|gz|tgz|bz2|xz|7z|jar|war|class|so|dylib|dll|exe|bin|wasm|pyc|o|a|keystore|jks)$/i;
 // Files whose content is not shown. The change to them is still listed.
 const SKIP_RULES = [
   ["lockfile", /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|go\.sum|composer\.lock|Gemfile\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|pdm\.lock|flake\.lock|mix\.lock|packages\.lock\.json|gradle\.lockfile|pubspec\.lock|Podfile\.lock)$/],
   // `external` is a common name for first-party code below the top level.
   ["vendored", /(^|\/)(vendor|vendors|node_modules|third_party|third-party|thirdparty|bower_components)\/|^external\//],
   ["generated", /(\.min\.(js|css)|\.map|\.pb\.go|_pb2(_grpc)?\.py|\.pb\.(cc|h)|\.generated\.[a-z]+|\.g\.dart|\.snap)$|(^|\/)(__snapshots__|__generated__|generated|dist|\.yarn)\//],
-  ["binary", /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|pdf|woff2?|ttf|otf|eot|mp[34]|mov|avi|wav|ogg|zip|gz|tgz|bz2|xz|7z|jar|war|class|so|dylib|dll|exe|bin|wasm|pyc|o|a|keystore|jks)$/i],
+  ["binary", BINARY_EXTENSION],
   ["translation", /\.(po|pot|xlf|xliff|resx)$/i],
 ];
 // Test and document paths. The directory names ignore case. The file-name suffixes do not: `FooTest.java`
@@ -332,9 +333,9 @@ function neutralizeMarkers(text) {
 }
 
 /** Throws unless the packet holds the start and the end line of its data exactly once each. */
-function assertOneDataRegion(packet) {
+function assertOneDataRegion(packet, start = DATA_MARKER, end = gate.PACKET_DATA_END) {
   const lines = packet.split("\n");
-  for (const marker of [DATA_MARKER, gate.PACKET_DATA_END]) {
+  for (const marker of [start, end]) {
     const n = lines.filter((l) => l === marker).length;
     if (n !== 1) throw new Error(`the packet holds the line ${marker} ${n} times, not once`);
   }
@@ -605,6 +606,7 @@ function formatRanges(ranges, max = LIMITS.listedRanges) {
 
 /** The changed lines of a file that the packet does not hold, as the file list states them. */
 function missingText(file) {
+  if (file.binaryContent) return "the content is binary (a NUL byte) or too large to show; read the file at head";
   if (file.status === "deleted") return `${file.missingLines} removed line${file.missingLines === 1 ? "" : "s"} of the deleted file`;
   return `changed lines at head: ${formatRanges(file.missing)}`;
 }
@@ -689,12 +691,21 @@ function build(opts) {
     file.demoted = file.status === "renamed" && file.role !== "review" && file.oldPath !== null && !file.binary
       && classify({ path: file.oldPath, binary: false }).role === "review";
     if (file.demoted) Object.assign(file, { role: "review", reason: null });
+    // A file that is binary by content (a NUL byte), at a path that is reviewed and without a binary extension, is
+    // not dropped: its diff cannot be shown, so it counts as missing coverage and the gate does not pass the change.
+    file.binaryContent = file.binary && file.status !== "deleted" && !BINARY_EXTENSION.test(file.path)
+      && classify({ path: file.path, binary: false }).role === "review";
+    if (file.binaryContent) Object.assign(file, { role: "review", reason: null });
     file.ranges = file.status === "deleted" ? [] : changedRanges(file);
     // A rename can move a file from a path that is not reviewed to a path that is, with or without a change of content.
     file.promoted = file.status === "renamed" && file.role === "review" && file.oldPath !== null
       && (classify({ path: file.oldPath, binary: file.binary }).role !== "review" || (ALWAYS_REVIEW.test(file.path) && !ALWAYS_REVIEW.test(file.oldPath)));
   }
-  const review = files.filter((f) => f.role === "review" && (f.hunks.length > 0 || f.modeChange || f.promoted));
+  const review = files.filter((f) => f.role === "review" && (f.hunks.length > 0 || f.modeChange || f.promoted || f.binaryContent));
+  const binaryContent = files.filter((f) => f.binaryContent);
+  if (binaryContent.length) {
+    warnings.push(`${binaryContent.length} reviewed file${binaryContent.length === 1 ? " is" : "s are"} binary (a NUL byte) or too large to show, at a source path: ${binaryContent.slice(0, 5).map((f) => f.path).join(", ")}${binaryContent.length > 5 ? ", ..." : ""}. The packet cannot show the change, so the review is not complete; a human reviews ${binaryContent.length === 1 ? "it" : "them"}`);
+  }
 
   // Threat model: read from the base so that the change under review cannot rewrite its own rules.
   const tm = { path: null, source: "none", sha256: null, changedInDiff: false, structured: false, text: null };
@@ -790,7 +801,8 @@ function build(opts) {
   for (const file of review) {
     file.included = "listed";
     file.missing = file.status === "deleted" ? [] : file.ranges;
-    file.missingLines = file.added + file.deleted;
+    // git counts no line of a binary diff: one line stands for the change that the packet cannot show.
+    file.missingLines = file.binaryContent ? Math.max(1, file.added + file.deleted) : file.added + file.deleted;
   }
   for (const file of order) {
     const rendered = fits ? whole.get(file)
@@ -902,6 +914,7 @@ function build(opts) {
   const rows = files.slice(0, LIMITS.listedFiles).map((f) => {
     const notes = [];
     if (f.role !== "review") notes.push(`not shown (${f.reason})`);
+    else if (f.binaryContent) notes.push(`not shown; ${missingText(f)}`);
     else if (f.hunks.length === 0) notes.push("no lines changed");
     else if (f.included === "full") notes.push("diff below");
     else if (f.included === "partial") notes.push(`diff below is partial; not below: ${missingText(f)}`);
@@ -1024,6 +1037,6 @@ function hostInstructions(instructionsPath = path.join(__dirname, "instructions.
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
 module.exports = {
-  ALWAYS_REVIEW, BUDGET_MAX, DATA_MARKER, EXIT_NOTHING_TO_REVIEW, HOST_INSTRUCTIONS, THREAT_MODEL_PATHS, build, changedRanges, classify, compileGlob,
-  findThreatModelPath, focusThreatModel, hostInstructions, hostMethod, parseArgs, parseDiff, parseThreatModel, unquoteGitPath, visible,
+  ALWAYS_REVIEW, BUDGET_MAX, DATA_MARKER, EXIT_NOTHING_TO_REVIEW, HOST_INSTRUCTIONS, THREAT_MODEL_PATHS, assertOneDataRegion, build, changedRanges, classify, compileGlob,
+  findThreatModelPath, focusThreatModel, hostInstructions, hostMethod, neutralizeMarkers, parseArgs, parseDiff, parseThreatModel, unquoteGitPath, visible,
 };
