@@ -50,6 +50,11 @@ const LIMITS = Object.freeze({
   uniqueSetBytes: 5 * 1024 * 1024,
   validationErrors: 100,
   sourceFileBytes: 64 * 1024 * 1024,
+  // Line numbers above this are not real source locations, and a consumer
+  // reading the report into a 32-bit integer cannot hold them. The schema only
+  // bounds `line` from below, and `Number.isInteger` is true for 1e21 and
+  // 1e308, which JSON re-serializes in exponential form.
+  sourceLine: 2147483647,
 });
 const USAGE = [
   "Usage: node validate-findings.cjs [--repo <dir>] <path-to-findings.json>",
@@ -519,8 +524,8 @@ function collectFindingSemanticErrors(findings) {
       if (!hasOwn(finding, field) || !Array.isArray(finding[field])) continue;
       finding[field].forEach((entry, entryIndex) => {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
-        if (hasOwn(entry, "line") && (!Number.isInteger(entry.line) || entry.line < 1)) {
-          errors.push(`${base}.${field}[${entryIndex}].line: must be a positive integer`);
+        if (hasOwn(entry, "line") && (!Number.isInteger(entry.line) || entry.line < 1 || entry.line > LIMITS.sourceLine)) {
+          errors.push(`${base}.${field}[${entryIndex}].line: must be a positive integer no greater than ${LIMITS.sourceLine}`);
         }
         if (hasOwn(entry, "file") && !isSafeRelativeSourcePath(entry.file)) {
           errors.push(`${base}.${field}[${entryIndex}].file: must be a safe repository-relative source path`);
@@ -777,7 +782,7 @@ function collectSourceLocationErrors(findings, repoRoot) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
         // The schema and semantic checks already report a missing or malformed file or line.
         if (!hasOwn(entry, "file") || !isSafeRelativeSourcePath(entry.file)) return;
-        if (!hasOwn(entry, "line") || !Number.isInteger(entry.line) || entry.line < 1) return;
+        if (!hasOwn(entry, "line") || !Number.isInteger(entry.line) || entry.line < 1 || entry.line > LIMITS.sourceLine) return;
 
         const base = `$[${index}].${field}[${entryIndex}]`;
         if (!inspected.has(entry.file)) inspected.set(entry.file, inspectSourceFile(root, entry.file));
