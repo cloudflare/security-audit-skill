@@ -101,7 +101,7 @@ An agent that runs this mode inside its own session is the driver of the steps. 
 
 2. **Start one sub-agent for each packet.** First tell the user how many agents you will start, the model, and the estimate in `Reviewer settings`, and start them when the user approves ([DELEGATION.md](DELEGATION.md)). Before the first one, check these (the notes for each harness are in [DELEGATION.md](DELEGATION.md), `Notes for each harness`):
 
-   - Use the generic agent type of the harness, or its restricted packet reader where [DELEGATION.md](DELEGATION.md) specifies one. Do not use an agent with a different output schema or a smaller model.
+   - Use the restricted packet reader of the harness where [DELEGATION.md](DELEGATION.md) specifies one (Claude Code, OMP), else its generic agent type. Do not use an agent with a different output schema or a smaller model.
    - Set the model (the model of the session, unless the user names another) and the effort for each sub-agent, and check them in the session data of the harness after the first group. Give the merge the same `--model` and `--effort`.
    - Run the self-test of [DELEGATION.md](DELEGATION.md) (`The limits of each agent`) with the same agent type, and stop when a limit does not hold.
    - In a session that runs without a user, do not set a timer or a wake-up: wait for the agents to end.
@@ -227,7 +227,7 @@ Each unit packet holds the ordinary attack classes of `ATTACK-CLASSES.md`, and u
 
 A unit that holds the configuration of a known framework or server (for example `superset_config.py` or a Django `settings.py`) also gets the section of that framework from `FRAMEWORK-DEFAULTS.md`: the security defaults that the reviewer checks where the configuration does not override them. The planner chooses them with no model, within the limits of `FRAMEWORK_LIMITS` in `framework-defaults.cjs`; a section marked `Kind: supplement` (a build tool such as Vite) is added after the frameworks and does not take the place of one. A diff review packet gets the companion and framework sections by the same rules, from the changed files at head. `plan.json` lists them for each unit (`units[].frameworks`). The file holds the frameworks, the `Files:` and `Imports:` lines that detect each, and the defaults; the `Candidate rules` say how to cite a default.
 
-When the repository has `.security-audit/context.md`, or the planner gets `--org-context <file>`, each packet also gets the topics of that file whose `Signals:` words the code of the unit uses, at most 2 KB (SKILL.md, "Use the organisation context file"). `plan.json` names the file and its hash (`org_context`) and the topics of each unit (`units[].org_context`). A new or changed file makes every unit of an incremental audit stale, as a changed threat model does. `cross-unit.cjs` takes the same option, and selects topics by the words of the items of each prompt.
+When the planner gets `--org-context <file>`, or `--repo-context` and the repository has `.security-audit/context.md`, each packet also gets the topics of that file whose `Signals:` words the code of the unit uses, at most 2 KB (SKILL.md, "Use the organisation context file"). `plan.json` names the file and its hash (`org_context`) and the topics of each unit (`units[].org_context`). A new or changed file makes every unit of an incremental audit stale, as a changed threat model does. `cross-unit.cjs` takes the same option, and selects topics by the words of the items of each prompt.
 
 ## History lens
 

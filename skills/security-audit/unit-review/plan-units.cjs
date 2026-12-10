@@ -20,8 +20,10 @@
  *   --threat-model <file>   threat model file (default: the first of the standard paths that exists, else the
  *                           tracked file that diff-review/build-packet.cjs findThreatModelPath chooses)
  *   --no-threat-model       do not use a threat model
- *   --org-context <file>    organisation context file (default: .security-audit/context.md of the repository when it
- *                           exists; org-context.cjs). Each packet gets the topics that the words of its files select
+ *   --org-context <file>    organisation context file (org-context.cjs). Each packet gets the topics that the words
+ *                           of its files select
+ *   --repo-context          use .security-audit/context.md of the repository as the context file when there is no
+ *                           --org-context. Only for a repository whose authors you trust: its text steers the reviewers
  *   --instructions <file>   reviewer instructions (default: instructions.md beside this script)
  *   --baseline <file>       baseline of an earlier audit: a unit whose files did not change is marked `current`,
  *                           and each packet lists the findings that the audit had in the files of its unit
@@ -100,6 +102,7 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (arg === "--no-threat-model") opts.useThreatModel = false;
+    else if (arg === "--repo-context") opts.repoContext = true;
     else if (arg === "--stale-only") opts.staleOnly = true;
     else if (arg === "--scope" || arg === "--exclude" || values[arg]) {
       if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
@@ -275,9 +278,12 @@ function findThreatModel(repo, opts) {
   if (!opts.useThreatModel) return { path: null, text: null };
   const candidates = opts.threatModel ? [opts.threatModel] : [...THREAT_MODEL_PATHS, findThreatModelPath(trackedFiles(repo))].filter(Boolean);
   for (const candidate of candidates) {
-    const full = path.resolve(repo, candidate);
-    if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-      return { path: path.relative(repo, full).split(path.sep).join("/"), text: fs.readFileSync(full, "utf8") };
+    // A file that the user names may be anywhere. A file that the repository supplies must resolve inside it: a
+    // tracked link to a file of the machine (a key, a note) would otherwise go into every packet.
+    const full = opts.threatModel ? path.resolve(repo, candidate) : gate.resolveInRepo(repo, candidate);
+    if (full && fs.existsSync(full) && fs.statSync(full).isFile()) {
+      const shown = opts.threatModel ? path.relative(repo, full) : candidate;
+      return { path: shown.split(path.sep).join("/"), text: fs.readFileSync(full, "utf8") };
     }
   }
   if (opts.threatModel) throw new Error(`threat model ${opts.threatModel} not found`);
@@ -426,7 +432,7 @@ function build(opts) {
   const tm = findThreatModel(repo, opts);
   const surfaces = tm.text === null ? [] : parseThreatModel(tm.text);
   const tmHash = tm.text === null ? null : crypto.createHash("sha256").update(tm.text).digest("hex");
-  const context = orgContext.readContext(repo, opts.orgContext);
+  const context = orgContext.readContext(repo, opts.orgContext, opts.repoContext === true);
   // A new, changed, or removed context file makes every unit stale, as a changed threat model does.
   const contextChanged = Boolean(baseline) && ((baseline.org_context || {}).sha256 || null) !== (context ? context.sha256 : null);
   // A `paths:` entry that matches no file of the checkout names code that moved or a path that is written wrong.
@@ -515,6 +521,9 @@ function main(argv) {
   const scope = plan.scope.length ? `, scope ${scopeText(plan.scope)}${plan.scope_source === "baseline" ? " (from the baseline)" : ""}` : "";
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   process.stdout.write(`${count(plan.units.length, "unit")}, ${count(files, "file")}, ${count(plan.packets, "packet")} in ${path.join(opts.out, "packets")}${scope}\n`);
+  // Every file of the scope that no reviewer reads, by reason: a "no finding" covers only the reviewed files.
+  const skippedReasons = Object.entries(plan.skipped || {}).filter(([, v]) => v.count);
+  if (skippedReasons.length) process.stdout.write(`not reviewed: ${skippedReasons.map(([reason, v]) => `${v.count} ${reason}`).join(", ")} (plan.json, skipped)\n`);
   const unmatched = plan.threat_model ? plan.threat_model.unmatched_paths : [];
   if (unmatched.length) {
     const shown = unmatched.slice(0, 5).map((u) => `${u.surface} ${JSON.stringify(u.glob)}`).join(", ");

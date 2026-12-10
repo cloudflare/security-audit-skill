@@ -83,8 +83,10 @@
  *   --known <f>         a cross-unit.json of an earlier round or pass (more than one time): its new findings go into
  *                       the index of each prompt, so that the agents do not report them again, and step 2 drops a
  *                       new finding at the same file, category, and title. --unresolved adds its file by itself.
- *   --org-context <f>   organisation context file (default: .security-audit/context.md of --repo when it exists;
- *                       org-context.cjs): each prompt of step 1 gets the topics that the words of its items select
+ *   --org-context <f>   organisation context file (org-context.cjs): each prompt of step 1 gets the topics that the
+ *                       words of its items select
+ *   --repo-context      use .security-audit/context.md of --repo when there is no --org-context. Only for a
+ *                       repository whose authors you trust
  *   --instructions <f>  the agent's instructions (default cross-unit.md beside this script)
  *   --packets <dir>     step 2: the directory of step 1
  *   --replies <dir>     step 2: one reply for each prompt: x001.json (or .txt, .md), or the agent's event stream
@@ -139,6 +141,7 @@ function parseArgs(argv) {
     if (arg === "--history") { opts.history = true; continue; }
     if (arg === "--all-advisories") { opts.allAdvisories = true; continue; }
     if (arg === "--chains") { opts.chains = true; continue; }
+    if (arg === "--repo-context") { opts.repoContext = true; continue; }
     if (!values[arg] && !numbers[arg] && arg !== "--context" && arg !== "--known") throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
     const value = argv[i + 1];
@@ -348,8 +351,10 @@ function statedInvariants(repo) {
     if (byKind[doc.kind].length >= INVARIANTS.statements) continue;
     let text;
     try {
-      if (fs.statSync(path.join(repo, doc.file)).size > INVARIANTS.fileBytes) continue;
-      text = fs.readFileSync(path.join(repo, doc.file), "utf8");
+      // A tracked link can name a file outside the repository: read only a file that resolves inside it.
+      const real = gate.resolveInRepo(repo, doc.file);
+      if (!real || fs.statSync(real).size > INVARIANTS.fileBytes) continue;
+      text = fs.readFileSync(real, "utf8");
     } catch { continue; }
     // A block is a paragraph, a bullet with its continuation lines, or a table row; a statement is one sentence of it.
     const blocks = [];
@@ -1051,7 +1056,7 @@ function writePackets(opts) {
   if (!Array.isArray(report.findings)) throw new Error(`${opts.report} is not a findings.json of merge-units.cjs`);
   for (const dir of opts.context) if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`--context ${dir} is not a directory`);
   const instructions = fs.readFileSync(opts.instructions || path.join(__dirname, "cross-unit.md"), "utf8");
-  const context = orgContext.readContext(opts.repo, opts.orgContext);
+  const context = orgContext.readContext(opts.repo, opts.orgContext, opts.repoContext === true);
   if (context && context.skipped.length) process.stderr.write(`cross-unit: ${context.source}: ${context.skipped.length} topics without a Signals: line with words or without text are not used: ${context.skipped.slice(0, 5).join(", ")}\n`);
   // The stated invariants (lens 3) ride in the prompts of round 1; round 2 takes those that round 1 left unresolved.
   const stated = opts.advisories || !opts.repo ? [] : statedInvariants(opts.repo);

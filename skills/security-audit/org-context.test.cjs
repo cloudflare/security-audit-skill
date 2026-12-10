@@ -89,7 +89,11 @@ test("the planner puts the matching topics of the repository file into the packe
   assert.doesNotMatch(none.packet("api/user.js"), /Organisation context/);
   // The repository file.
   writeFiles(repo, { [REPO_FILE]: CONTEXT });
-  const withFile = plan();
+  // Without --repo-context the file of the repository is not used: its author controls it.
+  const ignored = plan();
+  assert.ok(!("org_context" in ignored.p));
+  assert.doesNotMatch(ignored.packet("api/user.js"), /Organisation context/);
+  const withFile = plan(["--repo-context"]);
   assert.equal(withFile.p.org_context.source, REPO_FILE);
   assert.deepEqual(withFile.p.org_context.skipped, ["No signals"]);
   const text = withFile.packet("api/user.js");
@@ -109,9 +113,9 @@ test("the planner puts the matching topics of the repository file into the packe
   const baseline = path.join(temp("org-base-"), "baseline.json");
   const files = Object.fromEntries(Object.entries(none.p.files).map(([f, r]) => [f, { blob: r.blob }]));
   fs.writeFileSync(baseline, JSON.stringify({ files, findings: [] }));
-  assert.ok(plan(["--baseline", baseline]).p.units.every((u) => u.current === false), "the file is new");
+  assert.ok(plan(["--repo-context", "--baseline", baseline]).p.units.every((u) => u.current === false), "the file is new");
   fs.writeFileSync(baseline, JSON.stringify({ files, findings: [], org_context: { sha256: withFile.p.org_context.sha256 } }));
-  const same = plan(["--baseline", baseline]).p;
+  const same = plan(["--repo-context", "--baseline", baseline]).p;
   assert.ok(same.units.filter((u) => !u.files.includes(REPO_FILE)).every((u) => u.current === true), "the same file");
 });
 

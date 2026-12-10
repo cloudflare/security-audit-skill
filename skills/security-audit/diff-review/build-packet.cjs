@@ -104,7 +104,7 @@ const DOC_FILE = new RegExp(
   "|\\.(md|mdx|markdown|rst|adoc|txt)$");
 // Text files that steer an agent or a pipeline are reviewed even when they look like documentation.
 // An issue template or a pull request template steers neither: it is documentation.
-const ALWAYS_REVIEW = /(^|\/)(\.github\/(?!(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)(\/|\.md$))|\.gitlab|\.claude\/|\.cursor|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|SKILL\.md$|prompts?\/|(requirements|constraints)[^/]*\.txt$|CMakeLists\.txt$|robots\.txt$|security\.txt$|CODEOWNERS$)/i;
+const ALWAYS_REVIEW = /(^|\/)(\.gitattributes$|\.github\/(?!(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)(\/|\.md$))|\.gitlab|\.claude\/|\.cursor|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|SKILL\.md$|prompts?\/|(requirements|constraints)[^/]*\.txt$|CMakeLists\.txt$|robots\.txt$|security\.txt$|CODEOWNERS$)/i;
 
 class UsageError extends Error {}
 
@@ -280,6 +280,46 @@ function parseDiff(text) {
   }
   for (const f of files) if (!f.path) f.path = f.oldPath;
   return files.filter((f) => f.path);
+}
+
+/** True when the first 8000 bytes of a buffer hold no NUL byte: git's own test for a text file. */
+function looksText(buffer) {
+  return Boolean(buffer) && !buffer.subarray(0, 8000).includes(0);
+}
+
+/**
+ * Replaces each file of `files` that the diff printed as binary, but whose content is text, by its diff with --text.
+ * Returns the number of files replaced. The content is the head blob (the base blob for a deletion); in WORKTREE
+ * mode the file of the working tree, not followed when it is a link.
+ */
+function textDiffOfFalseBinaries(git, top, files, range, from, headSha, context) {
+  const blob = (rev, p) => (p ? git(["cat-file", "-p", `${rev}:${p}`], { allowFail: true, raw: true }) : null);
+  const suspects = files.filter((f) => f.binary).filter((f) => {
+    let data;
+    if (f.status === "deleted") data = blob(from, f.oldPath || f.path);
+    else if (headSha) data = blob(headSha, f.path);
+    else {
+      try {
+        const full = path.join(top, f.path);
+        const stat = fs.lstatSync(full);
+        data = stat.isFile() && stat.size <= LIMITS.untrackedFileBytes ? fs.readFileSync(full) : null;
+      } catch (_) { data = null; }
+    }
+    return looksText(data);
+  });
+  if (!suspects.length) return 0;
+  const specs = [...new Set(suspects.flatMap((f) => [f.path, f.oldPath].filter(Boolean)))].map((p) => `:(literal)${p}`);
+  const text = git(["diff", "--no-ext-diff", "--no-textconv", "--text", "-M", `-U${context}`, ...range, "--", ...specs], { allowFail: true });
+  if (text === null) return 0;
+  const again = new Map(parseDiff(text).map((f) => [f.path, f]));
+  let n = 0;
+  for (const f of suspects) {
+    const g = again.get(f.path);
+    if (!g || g.binary) continue;
+    files[files.indexOf(f)] = g;
+    n += 1;
+  }
+  return n;
 }
 
 function classify(file) {
@@ -609,6 +649,11 @@ function build(opts) {
   const range = worktree ? [from] : [from, headSha];
   const diffText = git(["diff", "--no-ext-diff", "--no-textconv", "-M", `-U${opts.context}`, ...range, "--"]);
   const files = parseDiff(diffText);
+  // git takes the diff attributes from the head: a change can add `* -diff` to its .gitattributes, and git then
+  // prints every file of it as binary, which this script skips. A file that git calls binary is diffed again as text
+  // when its content holds no NUL byte, as git decides without attributes.
+  const relabelled = textDiffOfFalseBinaries(git, top, files, range, from, headSha, opts.context);
+  if (relabelled) warnings.push(`git printed ${relabelled} text file${relabelled === 1 ? "" : "s"} of the change as binary (a .gitattributes rule): ${relabelled === 1 ? "it is" : "they are"} reviewed as text`);
   if (worktree) {
     // `git diff <base>` does not list a new file that is not staged.
     const untracked = git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z", ":/"]).split("\0").filter(Boolean);
@@ -649,7 +694,7 @@ function build(opts) {
       if (!candidate) return null;
     }
     const text = rev === null
-      ? (fs.existsSync(path.join(top, candidate)) ? fs.readFileSync(path.join(top, candidate), "utf8") : null)
+      ? (() => { const real = gate.resolveInRepo(top, candidate); return real ? fs.readFileSync(real, "utf8") : null; })()
       : git(["show", `${rev}:${candidate}`], { allowFail: true });
     return text === null ? null : { path: candidate, text };
   };

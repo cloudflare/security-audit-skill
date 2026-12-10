@@ -48,8 +48,11 @@
  * a path, VCS, or private repository package is not), NuGet packages when no NuGet.config names another package
  * source, Dart packages hosted on pub.dev, Swift packages at a release version on a public git host, and Hex packages
  * of the hexpm repository. Git and path sources are never sent. Every other package is listed under `not_checked`.
- * Only the configuration in the checkout is read: a user-level setting (~/.npmrc, ~/.m2/settings.xml, a user
- * NuGet.config) is not seen. Name such packages with --private.
+ * The configuration of the checkout is read, plus the user's ~/.npmrc, ~/.yarnrc.yml and pip/uv configuration and the
+ * NPM_CONFIG_REGISTRY, YARN_NPM_REGISTRY_SERVER, PIP_*INDEX_URL, UV_*INDEX*, GOPRIVATE, GONOPROXY and GONOSUMDB
+ * variables. A Go module with the same host/owner/ as a module of the checkout is treated as private unless
+ * --public-host names that owner. Other user-level settings (~/.m2/settings.xml, a user NuGet.config) are not seen:
+ * name such packages with --private.
  *
  * A package of the repository itself (the name of a package.json, the [package] of a Cargo.toml, the project of a
  * pyproject.toml, the module of a go.mod) is not a dependency: it is not in `packages`, deps.json names it in `own`,
@@ -112,7 +115,9 @@ function pnpmLock(text) {
     if (/^\S/.test(line)) { section = line.replace(/:.*$/, ""); continue; }
     if (section !== "packages") continue;
     const m = /^ {2}'?\/?((?:@[^@/\s']+\/)?[^@\s'(]+)[@/]([0-9][^\s'(:]*)/.exec(line);
-    if (m) out.push({ ecosystem: "npm", name: m[1], version: m[2] });
+    if (m) { out.push({ ecosystem: "npm", name: m[1], version: m[2] }); continue; }
+    const r = /^ {4}resolution:\s*\{.*\b(tarball|repo):\s*['"]?([^'",}\s]+)/.exec(line);
+    if (r && out.length) out[out.length - 1].source = r[2];
   }
   return out;
 }
@@ -133,13 +138,22 @@ function npmLock(text) {
 function yarnLock(text) {
   const out = [];
   let names = null;
+  let first = 0;
+  let last = 0;
   for (const line of text.split("\n")) {
     if (/^\S.*:$/.test(line) && !line.startsWith("#")) {
+      first = out.length; last = 0;
       names = line.slice(0, -1).split(",").map((s) => s.trim().replace(/^"|"$/g, "")).map((s) => s.replace(/@(npm:)?[^@]*$/, "")).filter(Boolean);
       continue;
     }
     const m = /^ {2}version:? "?([^"\s]+)"?/.exec(line);
-    if (m && names) { for (const name of new Set(names)) out.push({ ecosystem: "npm", name, version: m[1] }); names = null; }
+    if (m && names) { for (const name of new Set(names)) out.push({ ecosystem: "npm", name, version: m[1] }); last = out.length; names = null; continue; }
+    // v1: `resolved "https://registry.yarnpkg.com/..."`; v2+: `resolution: "name@npm:1.0.0"` (a non-npm protocol is not the registry).
+    const r = /^ {2}(resolved|resolution):? "?([^"\s]+)"?/.exec(line);
+    if (r && last) {
+      const src = r[1] === "resolved" ? r[2] : (/@npm:[^@]*$/.test(r[2]) ? "npm:" : r[2]);
+      for (let i = first; i < last; i += 1) out[i].source = src;
+    }
   }
   return out;
 }
@@ -428,19 +442,74 @@ function ownNames(repo, files) {
   return own;
 }
 
-/** npm scopes and registries that an .npmrc of the checkout maps away from the public registry. */
+const PUBLIC_NPM_REGISTRY = /^https?:\/\/registry\.(npmjs\.org|yarnpkg\.com)\/?$/;
+
+/** The text of a user-level configuration file, or "" when there is none. Never sent anywhere. */
+function readUserFile(name) {
+  const home = process.env.HOME || process.env.USERPROFILE;
+  if (!home) return "";
+  try { return fs.readFileSync(path.join(home, name), "utf8"); } catch { return ""; }
+}
+
+/**
+ * npm scopes and registries that map away from the public registry: an .npmrc or .yarnrc.yml of the checkout, the
+ * user's ~/.npmrc and ~/.yarnrc.yml, and NPM_CONFIG_REGISTRY. pnpm and npm read .npmrc; Yarn 2+ reads .yarnrc.yml.
+ */
 function npmPrivate(repo, files) {
   const scopes = new Set();
   let allPrivate = false;
-  for (const file of files.filter((f) => /(^|\/)\.npmrc$/.test(f))) {
-    for (const line of read(repo, file).split("\n")) {
+  const npmrc = (text) => {
+    for (const line of text.split("\n")) {
       const scope = /^\s*(@[^:\s]+):registry\s*=\s*(\S+)/.exec(line);
-      if (scope && !/registry\.npmjs\.org/.test(scope[2])) scopes.add(scope[1]);
+      if (scope && !PUBLIC_NPM_REGISTRY.test(scope[2])) scopes.add(scope[1]);
       const reg = /^\s*registry\s*=\s*(\S+)/.exec(line);
-      if (reg && !/registry\.npmjs\.org/.test(reg[1])) allPrivate = true;
+      if (reg && !PUBLIC_NPM_REGISTRY.test(reg[1])) allPrivate = true;
     }
-  }
+  };
+  const yarnrc = (text) => {
+    let scope = null;
+    for (const line of text.split("\n")) {
+      const top = /^npmRegistryServer:\s*["']?([^"'\s#]+)/.exec(line);
+      if (top && !PUBLIC_NPM_REGISTRY.test(top[1])) allPrivate = true;
+      const s = /^ {2}["']?@?([A-Za-z0-9._-]+)["']?:\s*$/.exec(line);
+      if (s) { scope = `@${s[1]}`; continue; }
+      if (/^\S/.test(line)) scope = null;
+      const reg = /^ {4}npmRegistryServer:\s*["']?([^"'\s#]+)/.exec(line);
+      if (scope && reg && !PUBLIC_NPM_REGISTRY.test(reg[1])) scopes.add(scope);
+    }
+  };
+  for (const file of files.filter((f) => /(^|\/)\.npmrc$/.test(f))) npmrc(read(repo, file));
+  for (const file of files.filter((f) => /(^|\/)\.yarnrc\.yml$/.test(f))) yarnrc(read(repo, file));
+  npmrc(readUserFile(".npmrc"));
+  yarnrc(readUserFile(".yarnrc.yml"));
+  if (process.env.NPM_CONFIG_REGISTRY && !PUBLIC_NPM_REGISTRY.test(process.env.NPM_CONFIG_REGISTRY)) allPrivate = true;
+  if (process.env.YARN_NPM_REGISTRY_SERVER && !PUBLIC_NPM_REGISTRY.test(process.env.YARN_NPM_REGISTRY_SERVER)) allPrivate = true;
   return { scopes, allPrivate };
+}
+
+/** Why no PyPI package is sent: the checkout, pip's environment or the user's pip/uv configuration names another index. */
+function pypiPrivate(repo, files) {
+  const other = /--(extra-)?index-url|\[\[tool\.(poetry\.source|uv\.index|pdm\.source)\]\]|\[\[(index|source)\]\]|^\s*(extra-)?index-url\s*=|^\s*url\s*=\s*"https?:\/\//m;
+  for (const file of files.filter((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pip\.ini|pyproject\.toml|uv\.toml|pdm\.toml|Pipfile)$/.test(f))) {
+    const text = read(repo, file);
+    // A Pipfile always names its [[source]]: only one that is not pypi.org counts.
+    if (/Pipfile$/.test(file)) { if ([...text.matchAll(/^\s*url\s*=\s*"([^"]+)"/gm)].some(([, u]) => !/^https:\/\/pypi\.org\/simple\/?$/.test(u))) return `${file} names an index that is not PyPI`; continue; }
+    if (other.test(text)) return `${file} configures another package index`;
+  }
+  if (process.env.PIP_INDEX_URL || process.env.PIP_EXTRA_INDEX_URL || process.env.UV_INDEX_URL || process.env.UV_EXTRA_INDEX_URL || process.env.UV_INDEX) return "the environment configures another package index";
+  for (const f of [".pip/pip.conf", ".config/pip/pip.conf", ".config/uv/uv.toml"]) if (other.test(readUserFile(f))) return `~/${f} configures another package index`;
+  return null;
+}
+
+/** The owners (host/owner/) of the Go modules of the checkout itself: their sibling modules are likely private. */
+function goOwners(repo, files) {
+  const owners = new Set();
+  for (const file of files.filter((f) => /(^|\/)go\.mod$/.test(f))) {
+    const m = /^\s*module\s+"?([^"\s]+)/m.exec(read(repo, file));
+    const parts = m ? m[1].split("/") : [];
+    if (parts.length >= 3 && PUBLIC_GIT_HOSTS.includes(parts[0])) owners.add(`${parts[0]}/${parts[1]}/`);
+  }
+  return owners;
 }
 
 /** Why no Maven package is sent: the checkout names a repository or mirror that is not Maven Central. Null when none. */
@@ -483,18 +552,26 @@ function isPrivate(p, ctx) {
     if (ctx.npm.allPrivate) return "an .npmrc sets a registry that is not the public one";
     const scope = p.name.startsWith("@") ? p.name.split("/")[0] : null;
     if (scope && ctx.npm.scopes.has(scope)) return `an .npmrc maps ${scope} to another registry`;
-    if (p.source && !/^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//.test(p.source)) return "resolved from another source";
+    if (p.source && !/^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//.test(p.source) && !/^npm:/.test(p.source)) return "resolved from another source";
     if (/^(git|github|gitlab|bitbucket|file|link|workspace|https?)[:+]/.test(p.version)) return "not a registry version";
     return null;
   }
   if (p.ecosystem === "go") {
     if (p.name === "stdlib") return p.minimum ? "the go line is a minimum version, not the toolchain of the build: check the toolchain in CI" : null;
-    if ((process.env.GOPRIVATE || "").split(",").filter(Boolean).some((g) => p.name.startsWith(g.replace(/\*.*$/, "")))) return "in GOPRIVATE";
+    for (const v of ["GOPRIVATE", "GONOPROXY", "GONOSUMDB"]) if ((process.env[v] || "").split(",").filter(Boolean).some((g) => p.name.startsWith(g.replace(/\*.*$/, "")))) return `in ${v}`;
+    const owner = [...ctx.goOwners].find((o) => p.name.startsWith(o));
+    if (owner && !ctx.publicHost.includes(owner.slice(0, -1))) return `same owner as a module of the checkout (${owner}); name it with --public-host ${owner.slice(0, -1)} if it is public`;
     const host = p.name.split("/")[0];
     return [...PUBLIC_GO_HOSTS, ...ctx.publicHost].includes(host) ? null : `module host ${host} is not known to be public (--public-host)`;
   }
   if (p.ecosystem === "cargo") return !p.source || /crates\.io-index|index\.crates\.io/.test(p.source) ? (p.source ? null : "a path or workspace crate") : "not from crates.io";
-  if (p.ecosystem === "pypi") return ctx.pypiIndex ? "the checkout configures another package index" : (p.source && /git|path|directory|file/.test(p.source) ? "not from PyPI" : null);
+  if (p.ecosystem === "pypi") {
+    if (ctx.pypiIndex) return ctx.pypiIndex;
+    if (p.source && /git|path|directory|file|editable|virtual|url\s*=/.test(p.source)) return "not from PyPI";
+    const reg = /registry\s*=\s*"([^"]+)"/.exec(p.source || "");
+    if (reg && !/^https:\/\/(pypi\.org|files\.pythonhosted\.org)\//.test(reg[1])) return "from another index";
+    return null;
+  }
   if (p.ecosystem === "maven") return p.source === "system" ? "a system-scope file" : ctx.maven || null;
   if (p.ecosystem === "rubygems") return /^gem( https?:\/\/rubygems\.org\/?)+$/.test(p.source) ? null : "not from rubygems.org";
   if (p.ecosystem === "packagist") return p.source !== "packagist" ? "not from Packagist" : (/^dev-|-dev$/.test(p.version) ? "a branch, not a release" : null);
@@ -514,7 +591,7 @@ function collect(opts) {
   const files = trackedFiles(opts.repo);
   const { direct, dev } = directNames(opts.repo, files);
   const ctx = { userPrivate: opts.private, publicHost: opts.publicHost, npm: npmPrivate(opts.repo, files), maven: mavenPrivate(opts.repo, files), nuget: nugetPrivate(opts.repo, files),
-    pypiIndex: files.some((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml)$/.test(f) && /(--(extra-)?index-url|\[\[tool\.(poetry|uv)\.source\]\]|index-url\s*=)/.test(read(opts.repo, f))) };
+    pypiIndex: pypiPrivate(opts.repo, files), goOwners: goOwners(opts.repo, files) };
   const own = ownNames(opts.repo, files);
   const ownFound = new Set();
   const seen = new Map();
@@ -616,9 +693,33 @@ async function advisories(fetch, packages) {
   return out;
 }
 
+/**
+ * A package name and version from a lockfile of the checkout are untrusted: they become part of a registry URL and of
+ * a directory name. Throws unless both are plain coordinates: no `..` segment, no leading `/`, no `\\`, `?`, `#`, `%`,
+ * whitespace or control character. A name may hold `/` (npm scope, Go module path) and `:` (Maven group:artifact).
+ */
+function assertSafeCoordinates(p) {
+  const name = String(p.name || "");
+  const version = String(p.version || "");
+  if (!name || name.length > 214 || !/^[A-Za-z0-9@][A-Za-z0-9@._~:/+!-]*$/.test(name) || name.split(/[/:]/).some((s) => s === "" || s === "." || s === "..")) {
+    throw new Error(`refused: unsafe package name ${JSON.stringify(name.slice(0, 80))}`);
+  }
+  if (!version || version.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._+~!-]*$/.test(version) || version.includes("..")) {
+    throw new Error(`refused: unsafe version ${JSON.stringify(version.slice(0, 80))} of ${name}`);
+  }
+}
+
+/** Throws unless `target` is a direct child of `dir`. */
+function assertInside(dir, target) {
+  const root = path.resolve(dir);
+  const full = path.resolve(target);
+  if (path.dirname(full) !== root) throw new Error(`refused: ${full} is outside ${root}`);
+}
+
 const goEscape = (m) => m.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`);
 
 async function latest(fetch, p) {
+  if (!(p.ecosystem === "go" && p.name === "stdlib")) assertSafeCoordinates({ name: p.name, version: p.version || "0" });
   if (p.ecosystem === "npm") { const d = await getJson(fetch, `https://registry.npmjs.org/-/package/${p.name.replace("/", "%2f")}/dist-tags`); return d && d.latest; }
   if (p.ecosystem === "go") {
     if (p.name === "stdlib") { const d = await getJson(fetch, "https://go.dev/dl/?mode=json"); return d && d[0] && d[0].version.replace(/^go/, ""); }
@@ -669,6 +770,7 @@ async function outdated(fetch, packages) {
 
 /** The registry archive of one package version, or null for an ecosystem that has none here. */
 async function archiveUrl(fetch, p) {
+  assertSafeCoordinates(p);
   if (p.ecosystem === "npm") return { url: `https://registry.npmjs.org/${p.name}/-/${p.name.split("/").pop()}-${p.version}.tgz`, kind: "tgz" };
   if (p.ecosystem === "go" && p.name !== "stdlib") return { url: `https://proxy.golang.org/${goEscape(p.name)}/@v/${p.version}.zip`, kind: "zip" };
   if (p.ecosystem === "cargo") return { url: `https://static.crates.io/crates/${p.name}/${p.name}-${p.version}.crate`, kind: "tgz" };
@@ -698,10 +800,12 @@ async function fetchSources(fetch, list, dir) {
   const failed = [];
   const unique = [...new Map(list.map((a) => [`${a.ecosystem} ${a.package} ${a.version}`, a])).values()];
   for (const a of unique) {
-    const name = `${a.ecosystem}-${a.package.replace(/[^A-Za-z0-9._-]+/g, "_")}-${a.version}`;
+    const name = `${a.ecosystem}-${a.package.replace(/[^A-Za-z0-9._-]+/g, "_")}-${String(a.version).replace(/[^A-Za-z0-9._+~!-]+/g, "_")}`;
     const target = path.join(dir, name);
-    if (fs.existsSync(target)) { done.push(name); continue; }
     try {
+      assertSafeCoordinates({ name: a.package, version: a.version });
+      assertInside(dir, target);
+      if (fs.existsSync(target)) { done.push(name); continue; }
       const where = await archiveUrl(fetch, { ecosystem: a.ecosystem, name: a.package, version: a.version });
       if (!where) { failed.push(`${name}: no archive for this ecosystem`); continue; }
       const res = await fetch(where.url, { headers: { "user-agent": "security-audit-skill scan-deps" } });
