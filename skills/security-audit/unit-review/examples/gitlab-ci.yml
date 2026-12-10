@@ -57,15 +57,32 @@ security-unit-review:
   script:
     - *get-skill
     # The work is done outside the checkout: the planner reads each file of the checkout that git does not ignore.
-    # The last baseline is the artifact of this job in the latest successful pipeline of the default branch. When
-    # that pipeline did not run this job, no baseline is found and the audit reads every unit. If your GitLab does
-    # not accept the job token for this request, use a masked token with the `read_api` scope.
+    # The last baseline is the artifact of this job in the latest successful push or schedule pipeline of the default
+    # branch that ran it. When there is none, the audit reads every unit. If your GitLab does not accept the job
+    # token for the pipeline list, set BASELINE_READ_TOKEN: a masked token with the `read_api` scope.
     - |
+      # The baseline steers the audit, so it comes only from a branch pipeline of the default branch (not a tag of
+      # the same name, not a merge request pipeline) that a push or a schedule started. Also protect the tags (`*`)
+      # of the project, so that a member who cannot push to the default branch cannot push a ref of its name.
+      fetch_baseline() {  # $1 the job name, $2 the artifact path, $3 the output file
+        api="$CI_API_V4_URL/projects/$CI_PROJECT_ID"
+        auth="JOB-TOKEN: $CI_JOB_TOKEN"
+        if [ -n "${BASELINE_READ_TOKEN:-}" ]; then auth="PRIVATE-TOKEN: $BASELINE_READ_TOKEN"; fi
+        ids="$(curl --fail --silent --show-error --header "$auth" \
+            "$api/pipelines?ref=$CI_DEFAULT_BRANCH&scope=branches&status=success&order_by=id&sort=desc&per_page=20" |
+          node -e 'let s="";process.stdin.on("data",(d)=>{s+=d;}).on("end",()=>{for(const p of JSON.parse(s||"[]"))if(p.ref===process.argv[1]&&(p.source==="push"||p.source==="schedule"))console.log(p.id);});' "$CI_DEFAULT_BRANCH")" || return 1
+        for pid in $ids; do
+          job="$(curl --fail --silent --show-error --header "$auth" "$api/pipelines/$pid/jobs?scope[]=success&per_page=100" |
+            node -e 'let s="";process.stdin.on("data",(d)=>{s+=d;}).on("end",()=>{const j=JSON.parse(s||"[]").find((x)=>x.name===process.argv[1]);if(j)console.log(j.id);});' "$1")" || continue
+          [ -n "$job" ] || continue
+          curl --fail --silent --show-error --location --header "$auth" --output "$3" "$api/jobs/$job/artifacts/$2" && return 0
+        done
+        return 1
+      }
       OUT="$(mktemp -d)"
       mkdir -p "$OUT/results"
       last="$OUT/last-baseline.json"
-      if ! curl --fail --silent --show-error --location --header "JOB-TOKEN: $CI_JOB_TOKEN" --output "$last" \
-          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$CI_DEFAULT_BRANCH/raw/security-audit-report/baseline.json?job=$CI_JOB_NAME"; then
+      if ! fetch_baseline "$CI_JOB_NAME" security-audit-report/baseline.json "$last"; then
         echo "No baseline of an earlier audit is available: this audit reads every unit."
         rm -f "$last"
       fi

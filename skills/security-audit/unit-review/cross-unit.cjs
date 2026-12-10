@@ -100,6 +100,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const gate = require("../diff-review/gate.cjs");
+const safeGit = require("../safe-git.cjs");
 const units = require("./merge-units.cjs");
 const classes = require("../attack-classes.cjs");
 const planner = require("./plan-units.cjs");
@@ -269,7 +270,7 @@ const DEP_BUMP = /\b(bump|update|upgrade)s?\b[^:]*\b(packages?|dependenc|version
 const MANIFEST = /(^|\/)(package\.json|go\.(mod|sum)|Cargo\.toml|requirements[^/]*\.txt|pyproject\.toml|Gemfile|pom\.xml|build\.gradle(\.kts)?|[^/]*\.lock|\.nvmrc|\.node-version|\.tool-versions)$/;
 
 function gitText(repo, args) {
-  try { return execFileSync("git", ["-C", repo, ...args], { maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8"); } catch (error) {
+  try { return execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), ...args], { maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8"); } catch (error) {
     planner.gitStartWarning(error, "cross-unit");
     throw error;
   }
@@ -285,7 +286,7 @@ function historySeeds(repo) {
   try { commits = Number(gitText(repo, ["rev-list", "--count", "HEAD"]).trim()) || 0; } catch { return { commits: 0, seeds: [], reason: "not a git checkout" }; }
   if (commits < 2) return { commits, seeds: [], reason: "no history (one commit)" };
   let log;
-  try { log = gitText(repo, ["log", "--no-merges", "-i", "-E", `--grep=${FIX_GREP}`, "-n", String(HISTORY.scan), "--date=short", "--format=%H%x1f%ad%x1f%s%x1f%b%x1e"]); } catch { return { commits, seeds: [], reason: "git log failed" }; }
+  try { log = gitText(repo, ["log", "--no-show-signature", "--no-merges", "-i", "-E", `--grep=${FIX_GREP}`, "-n", String(HISTORY.scan), "--date=short", "--format=%H%x1f%ad%x1f%s%x1f%b%x1e"]); } catch { return { commits, seeds: [], reason: "git log failed" }; }
   const candidates = [];
   log.split("\x1e").forEach((record, order) => {
     const [sha, date, subject = "", body = ""] = record.replace(/^\n+/, "").split("\x1f");
@@ -298,11 +299,11 @@ function historySeeds(repo) {
   const seeds = [];
   for (const c of candidates.slice(0, HISTORY.tries)) {
     if (seeds.length >= HISTORY.commits) break;
-    const files = gitText(repo, ["show", "--format=", "--name-only", "-z", c.sha]).split("\0").filter(Boolean);
+    const files = gitText(repo, ["show", "--no-show-signature", "--no-textconv", "--no-ext-diff", "--format=", "--name-only", "-z", c.sha]).split("\0").filter(Boolean);
     const code = files.filter((f) => planner.roleOfPath(f).review && !MANIFEST.test(f));
     if (!code.length) continue;
     const diff = [];
-    for (const line of gitText(repo, ["show", "--format=", "--no-color", "--unified=1", c.sha, "--", ...code.slice(0, HISTORY.files)]).split("\n")) {
+    for (const line of gitText(repo, ["show", "--no-show-signature", "--no-textconv", "--no-ext-diff", "--format=", "--no-color", "--unified=1", c.sha, "--", ...code.slice(0, HISTORY.files)]).split("\n")) {
       if (diff.length >= HISTORY.diffLines) break;
       if (line.startsWith("+++ ")) diff.push(`file ${line.replace(/^\+\+\+ (b\/)?/, "")}`);
       else if (/^(@@|[+-])/.test(line) && !line.startsWith("--- ")) diff.push(line.slice(0, HISTORY.line));
@@ -476,8 +477,11 @@ function sourceDirs(contexts, ecosystem, name, versions) {
   const out = [];
   for (const dir of contexts) {
     for (const v of versions) {
-      const d = path.resolve(dir, `${ecosystem}-${String(name).replace(/[^A-Za-z0-9._-]+/g, "_")}-${v}`);
-      if (!fs.existsSync(d)) continue;
+      // The names of scan-deps --fetch-sources. Each part comes from a lockfile of the checkout: it is cleaned, and the
+      // directory must be a direct child of the context directory, so a version such as `1/../../..` names nothing.
+      const part = (x, re) => String(x).replace(re, "_");
+      const d = path.resolve(dir, `${part(ecosystem, /[^A-Za-z0-9._-]+/g)}-${part(name, /[^A-Za-z0-9._-]+/g)}-${part(v, /[^A-Za-z0-9._+~!-]+/g)}`);
+      if (path.dirname(d) !== path.resolve(dir) || !fs.existsSync(d)) continue;
       let entries = [];
       try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { /* unreadable */ }
       out.push(entries.length === 1 && entries[0].isDirectory() ? path.join(d, entries[0].name) : d);

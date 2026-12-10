@@ -243,6 +243,9 @@ const HARNESSES = {
       // No subagents, browser, apps, image generation, goals, web search, or external tool servers.
       ...["apps", "browser_use", "browser_use_external", "in_app_browser", "computer_use", "image_generation", "goals"].flatMap((f) => ["--disable", f]),
       "-c", "web_search=\"disabled\"", "-c", "mcp_servers={}",
+      // With --write, the sandbox may write only the --write directories (and the new, empty work directory of this
+      // one agent), not a directory that a later agent starts in.
+      ...(opts.write.length ? ["-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(opts.write.map((d) => path.resolve(d)))}`] : []),
       "-C", work, "--output-last-message", replyFile, "-m", opts.model, prompt] }),
     reply: (raw, replyFile) => {
       const text = fs.existsSync(replyFile) ? fs.readFileSync(replyFile, "utf8") : "";
@@ -300,8 +303,11 @@ function jsonLines(file) {
 
 /** Runs one agent. Resolves with { code, killed, reply }. */
 function runAgent(opts, prompt, rawFile) {
-  const work = path.join(opts.replies, ".work");
-  fs.mkdirSync(work, { recursive: true });
+  // Each agent starts in a new, empty directory of its own: a file that one agent writes there (an AGENTS.md, for
+  // example) cannot become the project instructions of a later agent. The directory is removed when the agent ends.
+  const parent = path.join(opts.replies, ".work");
+  fs.mkdirSync(parent, { recursive: true });
+  const work = fs.mkdtempSync(path.join(parent, "agent-"));
   const harness = HARNESSES[opts.harness];
   const replyFile = `${rawFile}.reply`;
   const { cmd, args, env } = harness.start(opts, prompt, work, replyFile);
@@ -312,7 +318,13 @@ function runAgent(opts, prompt, rawFile) {
     let killed = false;
     // Some agent command lines do not stop on SIGTERM: kill the whole process group.
     const timer = setTimeout(() => { killed = true; try { process.kill(-child.pid, "SIGKILL"); } catch { /* ended */ } }, opts.timeout * 1000);
-    const done = (code) => { clearTimeout(timer); try { fs.closeSync(out); fs.closeSync(err); } catch { /* closed */ } resolve({ code, killed, reply: harness.reply(rawFile, replyFile, { code, killed }) }); };
+    const done = (code) => {
+      clearTimeout(timer);
+      try { fs.closeSync(out); fs.closeSync(err); } catch { /* closed */ }
+      const reply = harness.reply(rawFile, replyFile, { code, killed });
+      try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left for the user */ }
+      resolve({ code, killed, reply });
+    };
     child.on("error", () => done(127));
     child.on("exit", done);
   });

@@ -29,6 +29,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const planner = require("./unit-review/plan-units.cjs");
+const safeGit = require("./safe-git.cjs");
 const crossUnit = require("./unit-review/cross-unit.cjs");
 const scanDeps = require("./deps/scan-deps.cjs");
 const parsers = require("./deps/parsers.cjs");
@@ -96,7 +97,7 @@ function parseArgs(argv) {
 }
 
 function git(repo, args) {
-  try { return childProcess.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (error) { planner.gitStartWarning(error, "advise"); return ""; }
+  try { return childProcess.execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (error) { planner.gitStartWarning(error, "advise"); return ""; }
 }
 
 /** Can the code of the repository run offline? A guess from the files that a build needs. */

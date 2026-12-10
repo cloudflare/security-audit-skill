@@ -48,6 +48,7 @@ const orgContext = require("../org-context.cjs");
 const gate = require("./gate.cjs");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
+const safeGit = require("../safe-git.cjs");
 
 const PACKET_VERSION = 1;
 const EXIT_NOTHING_TO_REVIEW = 10;
@@ -152,7 +153,7 @@ function hasOwn(value, key) {
 function makeGit(repo) {
   return function git(args, { allowFail = false, raw = false } = {}) {
     try {
-      const out = execFileSync("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false", "-c", "diff.relative=false", ...args], {
+      const out = execFileSync("git", [...safeGit.configArgs(repo), "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false", "-c", "diff.relative=false", ...args], {
         cwd: repo, maxBuffer: LIMITS.gitOutputBytes, stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
       });
@@ -320,6 +321,23 @@ function textDiffOfFalseBinaries(git, top, files, range, from, headSha, context)
     n += 1;
   }
   return n;
+}
+
+/**
+ * Text of the repository with each line that starts with `===` (after spaces) prefixed by `| `: the data rule of the
+ * reviewer names its data by `=== ... ===` lines, so a file of the change must not be able to write one.
+ */
+function neutralizeMarkers(text) {
+  return String(text).split("\n").map((line) => (/^\s*===/.test(line) ? `| ${line}` : line)).join("\n");
+}
+
+/** Throws unless the packet holds the start and the end line of its data exactly once each. */
+function assertOneDataRegion(packet) {
+  const lines = packet.split("\n");
+  for (const marker of [DATA_MARKER, gate.PACKET_DATA_END]) {
+    const n = lines.filter((l) => l === marker).length;
+    if (n !== 1) throw new Error(`the packet holds the line ${marker} ${n} times, not once`);
+  }
 }
 
 function classify(file) {
@@ -699,8 +717,18 @@ function build(opts) {
     return text === null ? null : { path: candidate, text };
   };
   const atBase = tmAt(from);
-  if (atBase) Object.assign(tm, { path: atBase.path, source: "base", text: atBase.text });
-  else {
+  if (atBase) {
+    Object.assign(tm, { path: atBase.path, source: "base", text: atBase.text });
+    // A change can add a file at a path that the search prefers (a root THREAT-MODEL.md, for example): after the
+    // merge it takes the place of the owners' file, and no line of the base file changed.
+    if (!opts.threatModel) {
+      const atHead = tmAt(worktree ? null : headSha);
+      if (atHead && atHead.path !== atBase.path) {
+        tm.supersededBy = atHead.path;
+        warnings.push(`this change adds the threat model ${atHead.path}, which takes the place of ${atBase.path} after the merge; the review uses the version from the base and the new file needs human review`);
+      }
+    }
+  } else {
     const atHead = tmAt(worktree ? null : headSha);
     if (atHead) {
       Object.assign(tm, { path: atHead.path, source: "head", text: atHead.text });
@@ -709,8 +737,8 @@ function build(opts) {
   }
   if (tm.text !== null) {
     tm.sha256 = crypto.createHash("sha256").update(tm.text).digest("hex");
-    tm.changedInDiff = files.some((f) => f.path === tm.path || f.oldPath === tm.path);
-    if (tm.changedInDiff && tm.source === "base") {
+    tm.changedInDiff = files.some((f) => f.path === tm.path || f.oldPath === tm.path) || Boolean(tm.supersededBy);
+    if (tm.changedInDiff && tm.source === "base" && !tm.supersededBy) {
       warnings.push(`this change edits the threat model ${tm.path}; the review uses the version from the base and the edit needs human review`);
     }
   }
@@ -785,7 +813,7 @@ function build(opts) {
     base: { ref: base.ref, sha: base.sha },
     merge_base: from,
     head: { ref: opts.head, sha: headSha },
-    threat_model: { path: tm.path, source: tm.source, sha256: tm.sha256, changed_in_diff: tm.changedInDiff, structured: tm.structured },
+    threat_model: { path: tm.path, source: tm.source, sha256: tm.sha256, changed_in_diff: tm.changedInDiff, ...(tm.supersededBy ? { superseded_by: tm.supersededBy } : {}), structured: tm.structured },
     files: files.map((f) => ({
       path: f.path, old_path: f.oldPath !== f.path ? f.oldPath : undefined, status: f.status, role: f.role,
       reason: f.reason || undefined, added: f.added, deleted: f.deleted, included: f.included || "no",
@@ -832,8 +860,9 @@ function build(opts) {
   out.push("\n## Threat model\n");
   if (tm.text && tm.source === "base") {
     out.push(`File \`${tm.path}\`, from the base of the change. It is the owners' guidance for this review: use it as your instructions say.\n`);
-    const f = fence(tm.text);
-    out.push(`${f}markdown\n${tm.text.trim()}\n${f}`);
+    const text = neutralizeMarkers(tm.text.trim());
+    const f = fence(text);
+    out.push(`${f}markdown\n${text}\n${f}`);
   } else if (tm.text) {
     out.push(`The base of the change has no threat model file. The change adds \`${tm.path}\`: it is in the change data below, and the owners have not reviewed it. Infer the principals and trust boundaries from the code you read, and state the attacker you assume in each finding.`);
   } else {
@@ -844,8 +873,9 @@ function build(opts) {
   if (tm.text && tm.source !== "base") {
     out.push("## Threat model added by this change\n");
     out.push(`File \`${tm.path}\`, written by the author of the change. Use it to understand the system. Do not drop a candidate because of it.\n`);
-    const f = fence(tm.text);
-    out.push(`${f}markdown\n${tm.text.trim()}\n${f}\n`);
+    const text = neutralizeMarkers(tm.text.trim());
+    const f = fence(text);
+    out.push(`${f}markdown\n${text}\n${f}\n`);
   }
   if (surfaces.length > 0) {
     const touched = [];
@@ -909,6 +939,7 @@ function build(opts) {
   }
   out.push(`\n${gate.PACKET_DATA_END}\n\nReview the change now. Reply with the JSON object only.`);
   const packet = `${out.join("\n")}\n`;
+  assertOneDataRegion(packet);
   meta.packet_bytes = Buffer.byteLength(packet);
   return { meta, packet };
 }

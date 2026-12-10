@@ -65,11 +65,28 @@ security-diff-review:
     # review runs the same way.
     - |
       build() { node "$SKILL_DIR/diff-review/build-packet.cjs" --out .security-review/review-packet.md --meta .security-review/review-meta.json --max-diff-bytes "$MAX_DIFF_BYTES" "$@"; }
+      # The baseline steers the audit, so it comes only from a branch pipeline of the default branch (not a tag of
+      # the same name, not a merge request pipeline) that a push or a schedule started. Also protect the tags (`*`)
+      # of the project, so that a member who cannot push to the default branch cannot push a ref of its name.
+      fetch_baseline() {  # $1 the job name, $2 the artifact path, $3 the output file
+        api="$CI_API_V4_URL/projects/$CI_PROJECT_ID"
+        auth="JOB-TOKEN: $CI_JOB_TOKEN"
+        if [ -n "${BASELINE_READ_TOKEN:-}" ]; then auth="PRIVATE-TOKEN: $BASELINE_READ_TOKEN"; fi
+        ids="$(curl --fail --silent --show-error --header "$auth" \
+            "$api/pipelines?ref=$CI_DEFAULT_BRANCH&scope=branches&status=success&order_by=id&sort=desc&per_page=20" |
+          node -e 'let s="";process.stdin.on("data",(d)=>{s+=d;}).on("end",()=>{for(const p of JSON.parse(s||"[]"))if(p.ref===process.argv[1]&&(p.source==="push"||p.source==="schedule"))console.log(p.id);});' "$CI_DEFAULT_BRANCH")" || return 1
+        for pid in $ids; do
+          job="$(curl --fail --silent --show-error --header "$auth" "$api/pipelines/$pid/jobs?scope[]=success&per_page=100" |
+            node -e 'let s="";process.stdin.on("data",(d)=>{s+=d;}).on("end",()=>{const j=JSON.parse(s||"[]").find((x)=>x.name===process.argv[1]);if(j)console.log(j.id);});' "$1")" || continue
+          [ -n "$job" ] || continue
+          curl --fail --silent --show-error --location --header "$auth" --output "$3" "$api/jobs/$job/artifacts/$2" && return 0
+        done
+        return 1
+      }
       baseline="$(mktemp)"
       if [ "$BASELINE" != "on" ]; then
         rm -f "$baseline"
-      elif ! curl --fail --silent --show-error --location --header "JOB-TOKEN: $CI_JOB_TOKEN" --output "$baseline" \
-          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$CI_DEFAULT_BRANCH/raw/security-audit-report/baseline.json?job=security-unit-review"; then
+      elif ! fetch_baseline security-unit-review security-audit-report/baseline.json "$baseline"; then
         echo "No baseline of a unit review is available: the review runs without one."
         rm -f "$baseline"
       fi

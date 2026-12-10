@@ -65,6 +65,7 @@ const childProcess = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const planner = require("../unit-review/plan-units.cjs");
+const safeGit = require("../safe-git.cjs");
 
 const OSV = "https://api.osv.dev/v1";
 const PUBLIC_GO_HOSTS = ["github.com", "gitlab.com", "bitbucket.org", "golang.org", "google.golang.org", "gopkg.in", "go.uber.org", "go.opentelemetry.io",
@@ -96,7 +97,7 @@ function parseArgs(argv) {
 
 function trackedFiles(repo) {
   try {
-    return childProcess.execFileSync("git", ["-C", repo, "ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean)
+    return childProcess.execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), "ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean)
       .filter((f) => !/(^|\/)(node_modules|vendor|third_party)\//.test(f));
   } catch (error) {
     if (planner.gitStartWarning(error, "scan-deps")) throw new Error(`git could not start (${error.code}): the lockfiles of ${repo} are not read`);
