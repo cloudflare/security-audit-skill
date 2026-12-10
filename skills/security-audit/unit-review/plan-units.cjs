@@ -20,8 +20,10 @@
  *   --threat-model <file>   threat model file (default: the first of the standard paths that exists, else the
  *                           tracked file that diff-review/build-packet.cjs findThreatModelPath chooses)
  *   --no-threat-model       do not use a threat model
- *   --org-context <file>    organisation context file (default: .security-audit/context.md of the repository when it
- *                           exists; org-context.cjs). Each packet gets the topics that the words of its files select
+ *   --org-context <file>    organisation context file (org-context.cjs). Each packet gets the topics that the words
+ *                           of its files select
+ *   --repo-context          use .security-audit/context.md of the repository as the context file when there is no
+ *                           --org-context. Only for a repository whose authors you trust: its text steers the reviewers
  *   --instructions <file>   reviewer instructions (default: instructions.md beside this script)
  *   --baseline <file>       baseline of an earlier audit: a unit whose files did not change is marked `current`,
  *                           and each packet lists the findings that the audit had in the files of its unit
@@ -54,8 +56,9 @@ const orgContext = require("../org-context.cjs");
 const classSection = `${classes.candidateRules(path.join(__dirname, ".."))}\n\n${classes.reviewerSection(path.join(__dirname, ".."))}`;
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
+const safeGit = require("../safe-git.cjs");
 // The threat model files and the file rules of diff review mode.
-const { ALWAYS_REVIEW, THREAT_MODEL_PATHS, classify, findThreatModelPath, visible, parseThreatModel, focusThreatModel } = require("../diff-review/build-packet.cjs");
+const { ALWAYS_REVIEW, THREAT_MODEL_PATHS, assertOneDataRegion, classify, findThreatModelPath, neutralizeMarkers, visible, parseThreatModel, focusThreatModel } = require("../diff-review/build-packet.cjs");
 
 const PLAN_VERSION = 1;
 const EXIT_NOTHING_TO_REVIEW = 10;
@@ -100,6 +103,7 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (arg === "--no-threat-model") opts.useThreatModel = false;
+    else if (arg === "--repo-context") opts.repoContext = true;
     else if (arg === "--stale-only") opts.staleOnly = true;
     else if (arg === "--scope" || arg === "--exclude" || values[arg]) {
       if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
@@ -139,7 +143,7 @@ function gitStartWarning(error, who) {
 
 function listFiles(repo) {
   try {
-    const out = execFileSync("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    const out = execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
       { maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
     const names = out.toString("utf8").split("\0").filter(Boolean);
     if (names.length) return { files: [...new Set(names)], source: "git" };
@@ -159,14 +163,14 @@ function listFiles(repo) {
 /** The files that git tracks, relative to the repository directory. Empty when it is not a git repository. */
 function trackedFiles(repo) {
   try {
-    const out = execFileSync("git", ["-C", repo, "ls-files", "-z", "--cached"], { maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), "ls-files", "-z", "--cached"], { maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
     return out.toString("utf8").split("\0").filter(Boolean);
   } catch (error) { gitStartWarning(error, "plan-units"); return []; }
 }
 
 function commitOf(repo) {
   try {
-    return execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() || null;
+    return execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), "rev-parse", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() || null;
   } catch (_) { return null; }
 }
 
@@ -275,9 +279,12 @@ function findThreatModel(repo, opts) {
   if (!opts.useThreatModel) return { path: null, text: null };
   const candidates = opts.threatModel ? [opts.threatModel] : [...THREAT_MODEL_PATHS, findThreatModelPath(trackedFiles(repo))].filter(Boolean);
   for (const candidate of candidates) {
-    const full = path.resolve(repo, candidate);
-    if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-      return { path: path.relative(repo, full).split(path.sep).join("/"), text: fs.readFileSync(full, "utf8") };
+    // A file that the user names may be anywhere. A file that the repository supplies must resolve inside it: a
+    // tracked link to a file of the machine (a key, a note) would otherwise go into every packet.
+    const full = opts.threatModel ? path.resolve(repo, candidate) : gate.resolveInRepo(repo, candidate);
+    if (full && fs.existsSync(full) && fs.statSync(full).isFile()) {
+      const shown = opts.threatModel ? path.relative(repo, full) : candidate;
+      return { path: shown.split(path.sep).join("/"), text: fs.readFileSync(full, "utf8") };
     }
   }
   if (opts.threatModel) throw new Error(`threat model ${opts.threatModel} not found`);
@@ -344,7 +351,7 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
   const out = [classes.withParts(instructions.trim(), { MARKER: DATA_MARKER, BUDGET: opts.budget }, path.join(__dirname, "..")), "", classSection, ""];
   if (companions) out.push(companions, "");
   if (defaults) out.push(defaults, "");
-  if (context) out.push(context, "");
+  if (context) out.push(neutralizeMarkers(context), "");
   out.push(DATA_MARKER, "");
   out.push("## Audit", "");
   out.push(`- Unit ${unit.id}, one of ${units.length}. ${unit.files.length} file${unit.files.length === 1 ? "" : "s"}, ${unit.files.reduce((n, f) => n + f.lines, 0)} lines.`);
@@ -355,7 +362,8 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
   if (model) {
     out.push(`## Threat model (\`${visible(tm.path)}\`)`, "");
     if (model.touched.length) out.push(`Surfaces that match files of this unit: ${model.touched.join(", ")}.`, "");
-    out.push(model.text.trim(), "");
+    // The threat model is text of the repository: no line of it may read as the start or the end of the data.
+    out.push(neutralizeMarkers(model.text.trim().split("\n").map((line) => visible(line.replace(/\r$/, ""))).join("\n")), "");
   } else {
     out.push("## Threat model", "", "No threat model file. State the attacker that you assume.", "");
   }
@@ -365,7 +373,7 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
     out.push("## Findings of the last audit", "");
     out.push(`The last audit${plan.baseline && plan.baseline.commit ? ` (commit ${plan.baseline.commit.slice(0, 12)})` : ""} reported these defects in files of this unit. The files can be different now, and a line number is from that audit.`, "");
     for (const k of previous) {
-      out.push(`- ${k.id} \`${visible(k.file)}${k.line ? `:${k.line}` : ""}\` [${k.severity}] ${k.category ? `${k.category}: ` : ""}${k.title}${k.missing_control ? ` Missing control: ${k.missing_control}` : ""}`);
+      out.push(`- ${k.id} \`${visible(k.file)}${k.line ? `:${k.line}` : ""}\` [${k.severity}] ${visible(`${k.category ? `${k.category}: ` : ""}${k.title}${k.missing_control ? ` Missing control: ${k.missing_control}` : ""}`.replace(/\s+/g, " "))}`);
     }
     out.push("");
   }
@@ -383,7 +391,9 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
     out.push("--- end of file ---", "");
   }
   out.push(gate.endMarker(DATA_MARKER), "");
-  return out.join("\n");
+  const packet = out.join("\n");
+  assertOneDataRegion(packet, DATA_MARKER, gate.endMarker(DATA_MARKER));
+  return packet;
 }
 
 function loadBaseline(file) {
@@ -426,7 +436,7 @@ function build(opts) {
   const tm = findThreatModel(repo, opts);
   const surfaces = tm.text === null ? [] : parseThreatModel(tm.text);
   const tmHash = tm.text === null ? null : crypto.createHash("sha256").update(tm.text).digest("hex");
-  const context = orgContext.readContext(repo, opts.orgContext);
+  const context = orgContext.readContext(repo, opts.orgContext, opts.repoContext === true);
   // A new, changed, or removed context file makes every unit stale, as a changed threat model does.
   const contextChanged = Boolean(baseline) && ((baseline.org_context || {}).sha256 || null) !== (context ? context.sha256 : null);
   // A `paths:` entry that matches no file of the checkout names code that moved or a path that is written wrong.
@@ -494,7 +504,7 @@ function skillPinWarnings(invoked, skillDir = path.join(__dirname, "..")) {
     lines.push(`plan-units: WARNING: the skill directory ${called} is reached through a symlink: its target can change during the audit. Copy it with the links resolved (cp -rL ${called} <dir>), or use SKILL_DIR=${real} for every later step.`);
   }
   let status = "";
-  try { status = execFileSync("git", ["-C", real, "status", "--porcelain", "--", "."], { stdio: ["ignore", "pipe", "ignore"] }).toString("utf8"); } catch (error) { gitStartWarning(error, "plan-units"); }
+  try { status = execFileSync("git", ["-C", real, ...safeGit.configArgs(real), "status", "--porcelain", "--", "."], { stdio: ["ignore", "pipe", "ignore"] }).toString("utf8"); } catch (error) { gitStartWarning(error, "plan-units"); }
   if (status.trim()) {
     lines.push(`plan-units: WARNING: the skill directory ${real} is a git tree with uncommitted changes (${status.trim().split("\n").length} files): the files can change during the audit. Copy it with the links resolved (cp -rL ${real} <dir>), and use the copy as SKILL_DIR for every step.`);
   }
@@ -515,6 +525,9 @@ function main(argv) {
   const scope = plan.scope.length ? `, scope ${scopeText(plan.scope)}${plan.scope_source === "baseline" ? " (from the baseline)" : ""}` : "";
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   process.stdout.write(`${count(plan.units.length, "unit")}, ${count(files, "file")}, ${count(plan.packets, "packet")} in ${path.join(opts.out, "packets")}${scope}\n`);
+  // Every file of the scope that no reviewer reads, by reason: a "no finding" covers only the reviewed files.
+  const skippedReasons = Object.entries(plan.skipped || {}).filter(([, v]) => v.count);
+  if (skippedReasons.length) process.stdout.write(`not reviewed: ${skippedReasons.map(([reason, v]) => `${v.count} ${reason}`).join(", ")} (plan.json, skipped)\n`);
   const unmatched = plan.threat_model ? plan.threat_model.unmatched_paths : [];
   if (unmatched.length) {
     const shown = unmatched.slice(0, 5).map((u) => `${u.surface} ${JSON.stringify(u.glob)}`).join(", ");

@@ -48,8 +48,11 @@
  * a path, VCS, or private repository package is not), NuGet packages when no NuGet.config names another package
  * source, Dart packages hosted on pub.dev, Swift packages at a release version on a public git host, and Hex packages
  * of the hexpm repository. Git and path sources are never sent. Every other package is listed under `not_checked`.
- * Only the configuration in the checkout is read: a user-level setting (~/.npmrc, ~/.m2/settings.xml, a user
- * NuGet.config) is not seen. Name such packages with --private.
+ * The configuration of the checkout is read, plus the user's ~/.npmrc, ~/.yarnrc.yml and pip/uv configuration and the
+ * NPM_CONFIG_REGISTRY, YARN_NPM_REGISTRY_SERVER, PIP_*INDEX_URL, UV_*INDEX*, GOPRIVATE, GONOPROXY and GONOSUMDB
+ * variables. A Go module with the same host/owner/ as a module of the checkout is treated as private unless
+ * --public-host names that owner. Other user-level settings (~/.m2/settings.xml, a user NuGet.config) are not seen:
+ * name such packages with --private.
  *
  * A package of the repository itself (the name of a package.json, the [package] of a Cargo.toml, the project of a
  * pyproject.toml, the module of a go.mod) is not a dependency: it is not in `packages`, deps.json names it in `own`,
@@ -62,6 +65,9 @@ const childProcess = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const planner = require("../unit-review/plan-units.cjs");
+const safeGit = require("../safe-git.cjs");
+const { readInRepo } = require("../safe-fs.cjs");
+const { parseJsonc } = require("../jsonc.cjs");
 
 const OSV = "https://api.osv.dev/v1";
 const PUBLIC_GO_HOSTS = ["github.com", "gitlab.com", "bitbucket.org", "golang.org", "google.golang.org", "gopkg.in", "go.uber.org", "go.opentelemetry.io",
@@ -93,7 +99,7 @@ function parseArgs(argv) {
 
 function trackedFiles(repo) {
   try {
-    return childProcess.execFileSync("git", ["-C", repo, "ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean)
+    return childProcess.execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), "ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean)
       .filter((f) => !/(^|\/)(node_modules|vendor|third_party)\//.test(f));
   } catch (error) {
     if (planner.gitStartWarning(error, "scan-deps")) throw new Error(`git could not start (${error.code}): the lockfiles of ${repo} are not read`);
@@ -101,7 +107,11 @@ function trackedFiles(repo) {
   }
 }
 
-const read = (repo, file) => fs.readFileSync(path.join(repo, file), "utf8");
+// A tracked file can be a link out of the checkout, a device or a FIFO: read only a regular file inside it, with a
+// bound. `readStrict` throws (a lockfile that is not read is reported); `read` gives "" for a file that is refused.
+const READ_LIMIT = 64 * 1024 * 1024;
+const readStrict = (repo, file) => readInRepo(repo, file, READ_LIMIT);
+const read = (repo, file) => { try { return readStrict(repo, file); } catch { return ""; } };
 
 // --- parsers: each returns [{ ecosystem, name, version, source? }] ---
 
@@ -112,7 +122,9 @@ function pnpmLock(text) {
     if (/^\S/.test(line)) { section = line.replace(/:.*$/, ""); continue; }
     if (section !== "packages") continue;
     const m = /^ {2}'?\/?((?:@[^@/\s']+\/)?[^@\s'(]+)[@/]([0-9][^\s'(:]*)/.exec(line);
-    if (m) out.push({ ecosystem: "npm", name: m[1], version: m[2] });
+    if (m) { out.push({ ecosystem: "npm", name: m[1], version: m[2] }); continue; }
+    const r = /^ {4}resolution:\s*\{.*\b(tarball|repo):\s*['"]?([^'",}\s]+)/.exec(line);
+    if (r && out.length) out[out.length - 1].source = r[2];
   }
   return out;
 }
@@ -133,41 +145,28 @@ function npmLock(text) {
 function yarnLock(text) {
   const out = [];
   let names = null;
+  let first = 0;
+  let last = 0;
   for (const line of text.split("\n")) {
     if (/^\S.*:$/.test(line) && !line.startsWith("#")) {
+      first = out.length; last = 0;
       names = line.slice(0, -1).split(",").map((s) => s.trim().replace(/^"|"$/g, "")).map((s) => s.replace(/@(npm:)?[^@]*$/, "")).filter(Boolean);
       continue;
     }
     const m = /^ {2}version:? "?([^"\s]+)"?/.exec(line);
-    if (m && names) { for (const name of new Set(names)) out.push({ ecosystem: "npm", name, version: m[1] }); names = null; }
+    if (m && names) { for (const name of new Set(names)) out.push({ ecosystem: "npm", name, version: m[1] }); last = out.length; names = null; continue; }
+    // v1: `resolved "https://registry.yarnpkg.com/..."`; v2+: `resolution: "name@npm:1.0.0"` (a non-npm protocol is not the registry).
+    const r = /^ {2}(resolved|resolution):? "?([^"\s]+)"?/.exec(line);
+    if (r && last) {
+      const src = r[1] === "resolved" ? r[2] : (/@npm:[^@]*$/.test(r[2]) ? "npm:" : r[2]);
+      for (let i = first; i < last; i += 1) out[i].source = src;
+    }
   }
   return out;
 }
 
 /** JSON with comments and trailing commas (the text lockfile of Bun) as JSON. Strings are kept as they are. */
-function jsonc(text) {
-  let out = "";
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i];
-    if (c === '"') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j;
-    } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i += 1;
-      out += "\n";
-    } else if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end < 0 ? text.length : end + 1;
-    } else if (c === ",") {
-      let j = i + 1;
-      while (/\s/.test(text[j] || "")) j += 1;
-      if (text[j] !== "}" && text[j] !== "]") out += c;
-    } else out += c;
-  }
-  return JSON.parse(out);
-}
+const jsonc = parseJsonc;
 
 // bun.lock: `packages` maps a key (a name, or `parent/name` for a nested copy) to ["name@version", registry, {...}, integrity].
 // The version of a workspace, git, or file package is its specifier (`workspace:...`, `github:...`, `file:...`).
@@ -428,19 +427,74 @@ function ownNames(repo, files) {
   return own;
 }
 
-/** npm scopes and registries that an .npmrc of the checkout maps away from the public registry. */
+const PUBLIC_NPM_REGISTRY = /^https?:\/\/registry\.(npmjs\.org|yarnpkg\.com)\/?$/;
+
+/** The text of a user-level configuration file, or "" when there is none. Never sent anywhere. */
+function readUserFile(name) {
+  const home = process.env.HOME || process.env.USERPROFILE;
+  if (!home) return "";
+  try { return fs.readFileSync(path.join(home, name), "utf8"); } catch { return ""; }
+}
+
+/**
+ * npm scopes and registries that map away from the public registry: an .npmrc or .yarnrc.yml of the checkout, the
+ * user's ~/.npmrc and ~/.yarnrc.yml, and NPM_CONFIG_REGISTRY. pnpm and npm read .npmrc; Yarn 2+ reads .yarnrc.yml.
+ */
 function npmPrivate(repo, files) {
   const scopes = new Set();
   let allPrivate = false;
-  for (const file of files.filter((f) => /(^|\/)\.npmrc$/.test(f))) {
-    for (const line of read(repo, file).split("\n")) {
+  const npmrc = (text) => {
+    for (const line of text.split("\n")) {
       const scope = /^\s*(@[^:\s]+):registry\s*=\s*(\S+)/.exec(line);
-      if (scope && !/registry\.npmjs\.org/.test(scope[2])) scopes.add(scope[1]);
+      if (scope && !PUBLIC_NPM_REGISTRY.test(scope[2])) scopes.add(scope[1]);
       const reg = /^\s*registry\s*=\s*(\S+)/.exec(line);
-      if (reg && !/registry\.npmjs\.org/.test(reg[1])) allPrivate = true;
+      if (reg && !PUBLIC_NPM_REGISTRY.test(reg[1])) allPrivate = true;
     }
-  }
+  };
+  const yarnrc = (text) => {
+    let scope = null;
+    for (const line of text.split("\n")) {
+      const top = /^npmRegistryServer:\s*["']?([^"'\s#]+)/.exec(line);
+      if (top && !PUBLIC_NPM_REGISTRY.test(top[1])) allPrivate = true;
+      const s = /^ {2}["']?@?([A-Za-z0-9._-]+)["']?:\s*$/.exec(line);
+      if (s) { scope = `@${s[1]}`; continue; }
+      if (/^\S/.test(line)) scope = null;
+      const reg = /^ {4}npmRegistryServer:\s*["']?([^"'\s#]+)/.exec(line);
+      if (scope && reg && !PUBLIC_NPM_REGISTRY.test(reg[1])) scopes.add(scope);
+    }
+  };
+  for (const file of files.filter((f) => /(^|\/)\.npmrc$/.test(f))) npmrc(read(repo, file));
+  for (const file of files.filter((f) => /(^|\/)\.yarnrc\.yml$/.test(f))) yarnrc(read(repo, file));
+  npmrc(readUserFile(".npmrc"));
+  yarnrc(readUserFile(".yarnrc.yml"));
+  if (process.env.NPM_CONFIG_REGISTRY && !PUBLIC_NPM_REGISTRY.test(process.env.NPM_CONFIG_REGISTRY)) allPrivate = true;
+  if (process.env.YARN_NPM_REGISTRY_SERVER && !PUBLIC_NPM_REGISTRY.test(process.env.YARN_NPM_REGISTRY_SERVER)) allPrivate = true;
   return { scopes, allPrivate };
+}
+
+/** Why no PyPI package is sent: the checkout, pip's environment or the user's pip/uv configuration names another index. */
+function pypiPrivate(repo, files) {
+  const other = /--(extra-)?index-url|\[\[tool\.(poetry\.source|uv\.index|pdm\.source)\]\]|\[\[(index|source)\]\]|^\s*(extra-)?index-url\s*=|^\s*url\s*=\s*"https?:\/\//m;
+  for (const file of files.filter((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pip\.ini|pyproject\.toml|uv\.toml|pdm\.toml|Pipfile)$/.test(f))) {
+    const text = read(repo, file);
+    // A Pipfile always names its [[source]]: only one that is not pypi.org counts.
+    if (/Pipfile$/.test(file)) { if ([...text.matchAll(/^\s*url\s*=\s*"([^"]+)"/gm)].some(([, u]) => !/^https:\/\/pypi\.org\/simple\/?$/.test(u))) return `${file} names an index that is not PyPI`; continue; }
+    if (other.test(text)) return `${file} configures another package index`;
+  }
+  if (process.env.PIP_INDEX_URL || process.env.PIP_EXTRA_INDEX_URL || process.env.UV_INDEX_URL || process.env.UV_EXTRA_INDEX_URL || process.env.UV_INDEX) return "the environment configures another package index";
+  for (const f of [".pip/pip.conf", ".config/pip/pip.conf", ".config/uv/uv.toml"]) if (other.test(readUserFile(f))) return `~/${f} configures another package index`;
+  return null;
+}
+
+/** The owners (host/owner/) of the Go modules of the checkout itself: their sibling modules are likely private. */
+function goOwners(repo, files) {
+  const owners = new Set();
+  for (const file of files.filter((f) => /(^|\/)go\.mod$/.test(f))) {
+    const m = /^\s*module\s+"?([^"\s]+)/m.exec(read(repo, file));
+    const parts = m ? m[1].split("/") : [];
+    if (parts.length >= 3 && PUBLIC_GIT_HOSTS.includes(parts[0])) owners.add(`${parts[0]}/${parts[1]}/`);
+  }
+  return owners;
 }
 
 /** Why no Maven package is sent: the checkout names a repository or mirror that is not Maven Central. Null when none. */
@@ -483,18 +537,26 @@ function isPrivate(p, ctx) {
     if (ctx.npm.allPrivate) return "an .npmrc sets a registry that is not the public one";
     const scope = p.name.startsWith("@") ? p.name.split("/")[0] : null;
     if (scope && ctx.npm.scopes.has(scope)) return `an .npmrc maps ${scope} to another registry`;
-    if (p.source && !/^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//.test(p.source)) return "resolved from another source";
+    if (p.source && !/^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//.test(p.source) && !/^npm:/.test(p.source)) return "resolved from another source";
     if (/^(git|github|gitlab|bitbucket|file|link|workspace|https?)[:+]/.test(p.version)) return "not a registry version";
     return null;
   }
   if (p.ecosystem === "go") {
     if (p.name === "stdlib") return p.minimum ? "the go line is a minimum version, not the toolchain of the build: check the toolchain in CI" : null;
-    if ((process.env.GOPRIVATE || "").split(",").filter(Boolean).some((g) => p.name.startsWith(g.replace(/\*.*$/, "")))) return "in GOPRIVATE";
+    for (const v of ["GOPRIVATE", "GONOPROXY", "GONOSUMDB"]) if ((process.env[v] || "").split(",").filter(Boolean).some((g) => p.name.startsWith(g.replace(/\*.*$/, "")))) return `in ${v}`;
+    const owner = [...ctx.goOwners].find((o) => p.name.startsWith(o));
+    if (owner && !ctx.publicHost.includes(owner.slice(0, -1))) return `same owner as a module of the checkout (${owner}); name it with --public-host ${owner.slice(0, -1)} if it is public`;
     const host = p.name.split("/")[0];
     return [...PUBLIC_GO_HOSTS, ...ctx.publicHost].includes(host) ? null : `module host ${host} is not known to be public (--public-host)`;
   }
   if (p.ecosystem === "cargo") return !p.source || /crates\.io-index|index\.crates\.io/.test(p.source) ? (p.source ? null : "a path or workspace crate") : "not from crates.io";
-  if (p.ecosystem === "pypi") return ctx.pypiIndex ? "the checkout configures another package index" : (p.source && /git|path|directory|file/.test(p.source) ? "not from PyPI" : null);
+  if (p.ecosystem === "pypi") {
+    if (ctx.pypiIndex) return ctx.pypiIndex;
+    if (p.source && /git|path|directory|file|editable|virtual|url\s*=/.test(p.source)) return "not from PyPI";
+    const reg = /registry\s*=\s*"([^"]+)"/.exec(p.source || "");
+    if (reg && !/^https:\/\/(pypi\.org|files\.pythonhosted\.org)\//.test(reg[1])) return "from another index";
+    return null;
+  }
   if (p.ecosystem === "maven") return p.source === "system" ? "a system-scope file" : ctx.maven || null;
   if (p.ecosystem === "rubygems") return /^gem( https?:\/\/rubygems\.org\/?)+$/.test(p.source) ? null : "not from rubygems.org";
   if (p.ecosystem === "packagist") return p.source !== "packagist" ? "not from Packagist" : (/^dev-|-dev$/.test(p.version) ? "a branch, not a release" : null);
@@ -514,7 +576,7 @@ function collect(opts) {
   const files = trackedFiles(opts.repo);
   const { direct, dev } = directNames(opts.repo, files);
   const ctx = { userPrivate: opts.private, publicHost: opts.publicHost, npm: npmPrivate(opts.repo, files), maven: mavenPrivate(opts.repo, files), nuget: nugetPrivate(opts.repo, files),
-    pypiIndex: files.some((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml)$/.test(f) && /(--(extra-)?index-url|\[\[tool\.(poetry|uv)\.source\]\]|index-url\s*=)/.test(read(opts.repo, f))) };
+    pypiIndex: pypiPrivate(opts.repo, files), goOwners: goOwners(opts.repo, files) };
   const own = ownNames(opts.repo, files);
   const ownFound = new Set();
   const seen = new Map();
@@ -523,7 +585,7 @@ function collect(opts) {
     const parser = LOCKFILES.find(([re]) => re.test(file));
     if (!parser) continue;
     let list;
-    try { list = parser[1](read(opts.repo, file)); } catch (error) { lockfiles.push({ file, error: error.message.slice(0, 200) }); continue; }
+    try { list = parser[1](readStrict(opts.repo, file)); } catch (error) { lockfiles.push({ file, error: error.message.slice(0, 200) }); continue; }
     lockfiles.push({ file, packages: list.length });
     list = list.filter((p) => {
       if (!own.has(ownKey(p.ecosystem, p.name))) return true;
@@ -616,9 +678,33 @@ async function advisories(fetch, packages) {
   return out;
 }
 
+/**
+ * A package name and version from a lockfile of the checkout are untrusted: they become part of a registry URL and of
+ * a directory name. Throws unless both are plain coordinates: no `..` segment, no leading `/`, no `\\`, `?`, `#`, `%`,
+ * whitespace or control character. A name may hold `/` (npm scope, Go module path) and `:` (Maven group:artifact).
+ */
+function assertSafeCoordinates(p) {
+  const name = String(p.name || "");
+  const version = String(p.version || "");
+  if (!name || name.length > 214 || !/^[A-Za-z0-9@][A-Za-z0-9@._~:/+!-]*$/.test(name) || name.split(/[/:]/).some((s) => s === "" || s === "." || s === "..")) {
+    throw new Error(`refused: unsafe package name ${JSON.stringify(name.slice(0, 80))}`);
+  }
+  if (!version || version.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._+~!-]*$/.test(version) || version.includes("..")) {
+    throw new Error(`refused: unsafe version ${JSON.stringify(version.slice(0, 80))} of ${name}`);
+  }
+}
+
+/** Throws unless `target` is a direct child of `dir`. */
+function assertInside(dir, target) {
+  const root = path.resolve(dir);
+  const full = path.resolve(target);
+  if (path.dirname(full) !== root) throw new Error(`refused: ${full} is outside ${root}`);
+}
+
 const goEscape = (m) => m.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`);
 
 async function latest(fetch, p) {
+  if (!(p.ecosystem === "go" && p.name === "stdlib")) assertSafeCoordinates({ name: p.name, version: p.version || "0" });
   if (p.ecosystem === "npm") { const d = await getJson(fetch, `https://registry.npmjs.org/-/package/${p.name.replace("/", "%2f")}/dist-tags`); return d && d.latest; }
   if (p.ecosystem === "go") {
     if (p.name === "stdlib") { const d = await getJson(fetch, "https://go.dev/dl/?mode=json"); return d && d[0] && d[0].version.replace(/^go/, ""); }
@@ -669,6 +755,7 @@ async function outdated(fetch, packages) {
 
 /** The registry archive of one package version, or null for an ecosystem that has none here. */
 async function archiveUrl(fetch, p) {
+  assertSafeCoordinates(p);
   if (p.ecosystem === "npm") return { url: `https://registry.npmjs.org/${p.name}/-/${p.name.split("/").pop()}-${p.version}.tgz`, kind: "tgz" };
   if (p.ecosystem === "go" && p.name !== "stdlib") return { url: `https://proxy.golang.org/${goEscape(p.name)}/@v/${p.version}.zip`, kind: "zip" };
   if (p.ecosystem === "cargo") return { url: `https://static.crates.io/crates/${p.name}/${p.name}-${p.version}.crate`, kind: "tgz" };
@@ -692,36 +779,149 @@ async function archiveUrl(fetch, p) {
   return null; // swift: no registry archive
 }
 
+// The hosts that may serve the archive of each ecosystem, also after a redirect: a registry can name a dist or
+// archive URL that its maintainer chose (Packagist, PyPI, pub), and the auditor's machine fetches nothing else.
+const ARCHIVE_HOSTS = Object.freeze({
+  npm: ["registry.npmjs.org"],
+  go: ["proxy.golang.org", "storage.googleapis.com"],
+  cargo: ["static.crates.io"],
+  pypi: ["files.pythonhosted.org"],
+  maven: ["repo1.maven.org", "repo.maven.apache.org"],
+  rubygems: ["rubygems.org", "index.rubygems.org", "rubygems.global.ssl.fastly.net"],
+  hex: ["repo.hex.pm"],
+  nuget: ["api.nuget.org"],
+  pub: ["pub.dev", "pub.dartlang.org", "storage.googleapis.com", "pub-packages.storage.googleapis.com"],
+  packagist: ["api.github.com", "codeload.github.com", "gitlab.com", "bitbucket.org"],
+});
+const ARCHIVE_LIMITS = Object.freeze({ downloadBytes: 200 * 1024 * 1024, unpackedBytes: 1024 * 1024 * 1024, entries: 50000, redirects: 5 });
+
+function assertArchiveHost(ecosystem, url) {
+  let u;
+  try { u = new URL(url); } catch { throw new Error("the archive URL does not parse"); }
+  if (u.protocol !== "https:") throw new Error(`the archive URL is not https (${u.protocol})`);
+  if (u.username || u.password || u.port) throw new Error("the archive URL has a user, a password or a port");
+  if (!(ARCHIVE_HOSTS[ecosystem] || []).includes(u.hostname.toLowerCase())) throw new Error(`the archive host ${u.hostname} is not an archive host of ${ecosystem}`);
+  return u.href;
+}
+
+/** Downloads one archive: https on the hosts of the ecosystem at each redirect, at most `limit` bytes. */
+async function downloadArchive(fetch, ecosystem, url, limit = ARCHIVE_LIMITS.downloadBytes) {
+  let at = assertArchiveHost(ecosystem, url);
+  for (let hop = 0; ; hop += 1) {
+    const res = await fetch(at, { redirect: "manual", headers: { "user-agent": "security-audit-skill scan-deps" } });
+    const location = res.headers && typeof res.headers.get === "function" ? res.headers.get("location") : null;
+    if (res.status >= 300 && res.status < 400 && location) {
+      if (hop >= ARCHIVE_LIMITS.redirects) throw new Error("too many redirects");
+      at = assertArchiveHost(ecosystem, new URL(location, at).href);
+      continue;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const length = res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("content-length")) : NaN;
+    if (Number.isFinite(length) && length > limit) throw new Error(`the archive is larger than ${limit} bytes`);
+    if (res.body && typeof res.body[Symbol.asyncIterator] === "function") {
+      const parts = [];
+      let n = 0;
+      for await (const chunk of res.body) {
+        n += chunk.length;
+        if (n > limit) throw new Error(`the archive is larger than ${limit} bytes`);
+        parts.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(parts, n);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > limit) throw new Error(`the archive is larger than ${limit} bytes`);
+    return buf;
+  }
+}
+
+/** Checks the listing of an archive before it is unpacked: the number of entries and their total size. */
+function assertArchiveListing(kind, file, limits = ARCHIVE_LIMITS) {
+  const run = (cmd, args) => childProcess.execFileSync(cmd, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  let entries = 0;
+  let bytes = 0;
+  if (kind === "zip") {
+    const lines = run("unzip", ["-Z", "-l", file]).split("\n");
+    for (const line of lines) {
+      // -rw-r--r--  3.0 unx     1234 tx     567 defN 24-Jan-01 12:00 path
+      const m = /^[-dlrwxsStT?]{10}\s+\S+\s+\S+\s+(\d+)\s/.exec(line);
+      if (m) { entries += 1; bytes += Number(m[1]); }
+    }
+  } else {
+    const args = kind === "tgz" ? ["-tvzf", file] : ["-tvf", file];
+    for (const line of run("tar", args).split("\n")) {
+      if (!line.trim()) continue;
+      entries += 1;
+      const m = /^\S+\s+\S+\s+(\d+)\s/.exec(line);
+      if (m) bytes += Number(m[1]);
+    }
+  }
+  if (entries > limits.entries) throw new Error(`the archive has more than ${limits.entries} entries`);
+  if (bytes > limits.unpackedBytes) throw new Error(`the archive unpacks to more than ${limits.unpackedBytes} bytes`);
+}
+
+/**
+ * Removes every entry of an unpacked tree that is not a directory or a regular file (symbolic links, FIFOs, devices):
+ * a link in a package could point the agents that read the tree at a file outside it. Returns the removed paths.
+ */
+function removeLinks(root) {
+  const removed = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const stat = fs.lstatSync(full);
+      if (stat.isDirectory()) walk(full);
+      else if (!stat.isFile()) { fs.rmSync(full, { force: true }); removed.push(path.relative(root, full)); }
+    }
+  };
+  walk(root);
+  return removed;
+}
+
 async function fetchSources(fetch, list, dir) {
   fs.mkdirSync(dir, { recursive: true });
   const done = [];
   const failed = [];
+  const notes = [];
   const unique = [...new Map(list.map((a) => [`${a.ecosystem} ${a.package} ${a.version}`, a])).values()];
   for (const a of unique) {
-    const name = `${a.ecosystem}-${a.package.replace(/[^A-Za-z0-9._-]+/g, "_")}-${a.version}`;
+    const name = `${a.ecosystem}-${a.package.replace(/[^A-Za-z0-9._-]+/g, "_")}-${String(a.version).replace(/[^A-Za-z0-9._+~!-]+/g, "_")}`;
     const target = path.join(dir, name);
-    if (fs.existsSync(target)) { done.push(name); continue; }
     try {
+      assertSafeCoordinates({ name: a.package, version: a.version });
+      assertInside(dir, target);
+      if (fs.existsSync(target)) { done.push(name); continue; }
       const where = await archiveUrl(fetch, { ecosystem: a.ecosystem, name: a.package, version: a.version });
       if (!where) { failed.push(`${name}: no archive for this ecosystem`); continue; }
-      const res = await fetch(where.url, { headers: { "user-agent": "security-audit-skill scan-deps" } });
-      if (!res.ok) { failed.push(`${name}: HTTP ${res.status}`); continue; }
       const file = `${target}.${where.kind}`;
-      fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-      fs.mkdirSync(target);
-      // Unpack only: no install script, no build. tar and unzip refuse absolute paths and `..` by default.
-      if (where.kind === "zip") childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
-      else if (where.kind === "tar") {
-        // A .gem or a Hex tarball is a plain tar that holds the source as one inner .tar.gz.
-        childProcess.execFileSync("tar", ["-xf", file, "-C", target, "--no-same-owner", "--no-same-permissions", where.inner]);
-        childProcess.execFileSync("tar", ["-xzf", path.join(target, where.inner), "-C", target, "--no-same-owner", "--no-same-permissions"]);
-        fs.rmSync(path.join(target, where.inner));
-      } else childProcess.execFileSync("tar", ["-xzf", file, "-C", target, "--no-same-owner", "--no-same-permissions"]);
-      fs.rmSync(file);
+      fs.writeFileSync(file, await downloadArchive(fetch, a.ecosystem, where.url));
+      try {
+        assertArchiveListing(where.kind, file);
+        fs.mkdirSync(target);
+        // Unpack only: no install script, no build. tar and unzip refuse absolute paths and `..` by default.
+        if (where.kind === "zip") childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
+        else if (where.kind === "tar") {
+          // A .gem or a Hex tarball is a plain tar that holds the source as one inner .tar.gz.
+          childProcess.execFileSync("tar", ["-xf", file, "-C", target, "--no-same-owner", "--no-same-permissions", where.inner]);
+          const inner = path.join(target, where.inner);
+          const stat = fs.lstatSync(inner);
+          if (!stat.isFile()) throw new Error(`${where.inner} is not a regular file`);
+          if (stat.size > ARCHIVE_LIMITS.downloadBytes) throw new Error(`${where.inner} is larger than ${ARCHIVE_LIMITS.downloadBytes} bytes`);
+          assertArchiveListing("tgz", inner);
+          childProcess.execFileSync("tar", ["-xzf", inner, "-C", target, "--no-same-owner", "--no-same-permissions"]);
+          fs.rmSync(inner);
+        } else childProcess.execFileSync("tar", ["-xzf", file, "-C", target, "--no-same-owner", "--no-same-permissions"]);
+        const links = removeLinks(target);
+        if (links.length) notes.push(`${name}: ${links.length} symbolic link(s) or special file(s) removed after unpacking`);
+      } catch (error) {
+        fs.rmSync(target, { recursive: true, force: true });
+        throw error;
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
       done.push(name);
     } catch (error) { failed.push(`${name}: ${error.message.slice(0, 120)}`); }
   }
-  return { dir: path.resolve(dir), done, failed };
+  return { dir: path.resolve(dir), done, failed, notes };
 }
 
 /**
@@ -743,7 +943,7 @@ async function archiveSizes(fetch, list) {
       }
       const where = await archiveUrl(fetch, p);
       if (!where) continue;
-      const res = await fetch(where.url, { method: "HEAD", headers: { "user-agent": "security-audit-skill scan-deps" } });
+      const res = await fetch(assertArchiveHost(p.ecosystem, where.url), { method: "HEAD", redirect: "manual", headers: { "user-agent": "security-audit-skill scan-deps" } });
       const n = res.ok && res.headers ? Number(res.headers.get("content-length")) : NaN;
       if (Number.isFinite(n) && n > 0) out[key] = n;
     } catch { /* size unknown */ }
@@ -781,7 +981,7 @@ function render(result) {
     for (const [key, n] of Object.entries(result.sizes)) lines.push(`- ${key}: ${sizeText(n)}`);
     lines.push("");
   }
-  if (result.sources) lines.push("## Sources for the reachability check", "", `Unpacked in \`${result.sources.dir}\`: ${result.sources.done.length}. Failed: ${result.sources.failed.join("; ") || "none"}.`, "");
+  if (result.sources) lines.push("## Sources for the reachability check", "", `Unpacked in \`${result.sources.dir}\`: ${result.sources.done.length}. Failed: ${result.sources.failed.join("; ") || "none"}.${(result.sources.notes || []).length ? ` Removed: ${result.sources.notes.join("; ")}.` : ""}`, "");
   return `${lines.join("\n")}\n`;
 }
 
@@ -842,5 +1042,5 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { EXIT, archiveSizes, archiveUrl, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, isPrivate, jsonc, latest, mixLock, npmLock, nugetLock, packageResolved, parseArgs,
+module.exports = { ARCHIVE_HOSTS, EXIT, archiveSizes, archiveUrl, assertArchiveHost, assertArchiveListing, downloadArchive, fetchSources, removeLinks, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, isPrivate, jsonc, latest, mixLock, npmLock, nugetLock, packageResolved, parseArgs,
   pnpmLock, pomXml, pubspecLock, render, requirements, run, sizeText, tomlPackages, yarnLock };

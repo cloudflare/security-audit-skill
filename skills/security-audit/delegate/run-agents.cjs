@@ -53,6 +53,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const gate = require("../diff-review/gate.cjs");
+const { parseJsonc } = require("../jsonc.cjs");
 
 const AGENT = "auditreader";
 const READ_TOOLS = ["read", "glob", "grep", "list"];
@@ -115,7 +116,11 @@ function parseArgs(argv) {
   return opts;
 }
 
-/** The MCP servers of the user's opencode configuration, by name and type. Only the names and types are read. */
+/**
+ * The MCP servers of the user's opencode configuration, by name and type. Only the names and types are read. A
+ * configuration file that exists and does not parse stops the run: the agents would start with MCP servers that the
+ * script did not disable.
+ */
 function mcpServers() {
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
   const servers = {};
@@ -123,7 +128,9 @@ function mcpServers() {
     const file = path.join(base, "opencode", name);
     if (!fs.existsSync(file)) continue;
     let config;
-    try { config = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, "")); } catch { continue; }
+    try { config = parseJsonc(fs.readFileSync(file, "utf8")); } catch (error) {
+      throw new Error(`${file} does not parse (${error.message.slice(0, 120)}): its MCP servers cannot be disabled for the agents, so no agent starts. Fix the file and run again`);
+    }
     for (const [server, value] of Object.entries((config && config.mcp) || {})) servers[server] = value && value.type === "local" ? "local" : "remote";
   }
   return servers;
@@ -153,8 +160,7 @@ function opencodeEnv(opts) {
 function checkOpenCodeModel(opts) {
   // Do not gate the standalone 2.x reviewer on a catalog with unverified configuration semantics.
   if (opts.harness !== "opencode" || opencodeMajor() !== 1) return true;
-  const cwd = path.join(opts.replies, ".work");
-  fs.mkdirSync(cwd, { recursive: true });
+  const cwd = workParent(opts);
   const model = opts.model;
   const provider = model.split("/", 1)[0];
   const catalog = childProcess.spawnSync("opencode", ["models", provider], {
@@ -243,6 +249,9 @@ const HARNESSES = {
       // No subagents, browser, apps, image generation, goals, web search, or external tool servers.
       ...["apps", "browser_use", "browser_use_external", "in_app_browser", "computer_use", "image_generation", "goals"].flatMap((f) => ["--disable", f]),
       "-c", "web_search=\"disabled\"", "-c", "mcp_servers={}",
+      // With --write, the sandbox may write only the --write directories (and the new, empty work directory of this
+      // one agent), not a directory that a later agent starts in.
+      ...(opts.write.length ? ["-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(opts.write.map((d) => path.resolve(d)))}`] : []),
       "-C", work, "--output-last-message", replyFile, "-m", opts.model, prompt] }),
     reply: (raw, replyFile) => {
       const text = fs.existsSync(replyFile) ? fs.readFileSync(replyFile, "utf8") : "";
@@ -298,10 +307,43 @@ function jsonLines(file) {
   return text.split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e && typeof e === "object");
 }
 
+/** The git worktree that holds `dir` (a parent directory with .git), or null. */
+function enclosingWorktree(dir) {
+  let at;
+  try { at = fs.realpathSync(dir); } catch { at = path.resolve(dir); }
+  for (;;) {
+    if (fs.existsSync(path.join(at, ".git"))) return at;
+    const up = path.dirname(at);
+    if (up === at) return null;
+    at = up;
+  }
+}
+
+/**
+ * The directory that holds the work directories of the agents. opencode takes the git worktree that encloses its
+ * working directory as its project root, and applies the external_directory rules only outside it: a worktree around
+ * replies/.work would open all of it to the read tools. For opencode the work directories are then made in the
+ * temporary directory of the system, outside any worktree.
+ */
+function workParent(opts) {
+  let parent = path.join(opts.replies, ".work");
+  fs.mkdirSync(parent, { recursive: true });
+  if (opts.harness !== "opencode") return parent;
+  if (enclosingWorktree(parent)) {
+    parent = path.join(os.tmpdir(), "security-audit-work");
+    fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+    const tree = enclosingWorktree(parent);
+    if (tree) throw new Error(`the work directories of the agents would be inside the git worktree ${tree}, which opencode opens to its read tools: give --replies outside any git worktree`);
+  }
+  return parent;
+}
+
 /** Runs one agent. Resolves with { code, killed, reply }. */
 function runAgent(opts, prompt, rawFile) {
-  const work = path.join(opts.replies, ".work");
-  fs.mkdirSync(work, { recursive: true });
+  // Each agent starts in a new, empty directory of its own: a file that one agent writes there (an AGENTS.md, for
+  // example) cannot become the project instructions of a later agent. The directory is removed when the agent ends.
+  const parent = workParent(opts);
+  const work = fs.mkdtempSync(path.join(parent, "agent-"));
   const harness = HARNESSES[opts.harness];
   const replyFile = `${rawFile}.reply`;
   const { cmd, args, env } = harness.start(opts, prompt, work, replyFile);
@@ -312,7 +354,13 @@ function runAgent(opts, prompt, rawFile) {
     let killed = false;
     // Some agent command lines do not stop on SIGTERM: kill the whole process group.
     const timer = setTimeout(() => { killed = true; try { process.kill(-child.pid, "SIGKILL"); } catch { /* ended */ } }, opts.timeout * 1000);
-    const done = (code) => { clearTimeout(timer); try { fs.closeSync(out); fs.closeSync(err); } catch { /* closed */ } resolve({ code, killed, reply: harness.reply(rawFile, replyFile, { code, killed }) }); };
+    const done = (code) => {
+      clearTimeout(timer);
+      try { fs.closeSync(out); fs.closeSync(err); } catch { /* closed */ }
+      const reply = harness.reply(rawFile, replyFile, { code, killed });
+      try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left for the user */ }
+      resolve({ code, killed, reply });
+    };
     child.on("error", () => done(127));
     child.on("exit", done);
   });
@@ -459,4 +507,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, firstErrorLine, forbidden, invalidReply, opencodeArgs, parseArgs, promptFor };
+module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, enclosingWorktree, firstErrorLine, mcpServers, workParent, forbidden, invalidReply, opencodeArgs, parseArgs, promptFor };

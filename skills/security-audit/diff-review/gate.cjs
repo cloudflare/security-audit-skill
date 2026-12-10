@@ -723,6 +723,7 @@ function renderMarkdown(result, meta, opts) {
     const tm = meta.threat_model || {};
     if (!tm.path) notes.push("The repository has no threat model file. The reviewer inferred the attackers from the code. A threat model makes this review more accurate.");
     else if (tm.source === "head") notes.push(`The threat model ${code(tm.path)} is new in this change. A person must review it.`);
+    else if (tm.superseded_by) notes.push(`This change adds the threat model ${code(tm.superseded_by)}, which takes the place of ${code(tm.path)} after the merge. The review used the version from the base. A person must review the new file.`);
     else if (tm.changed_in_diff) notes.push(`This change edits the threat model ${code(tm.path)}. The review used the version from the base. A person must review the edit.`);
     for (const warning of (meta.warnings || []).slice(0, 5)) if (!/threat model/.test(warning)) notes.push(md(cleanText(warning, 300)));
   }

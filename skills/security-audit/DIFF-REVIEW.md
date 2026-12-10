@@ -180,7 +180,7 @@ A host that reads one instructions file directly reads `diff-review/instructions
 - The builder decides by the path which files it does not show. The packet lists such a file with the reason and without its diff, also when the change edits the file by hand:
   - vendored: a directory `vendor`, `vendors`, `node_modules`, `third_party`, `third-party`, `thirdparty`, or `bower_components` at any depth, and `external/` at the top level;
   - generated or minified: `*.min.js`, `*.min.css`, `*.map`, `*.pb.go`, `*_pb2.py`, `*.pb.cc`, `*.pb.h`, `*.generated.*`, `*.g.dart`, `*.snap`, and a directory `dist`, `generated`, `__generated__`, `__snapshots__`, or `.yarn`;
-  - lockfiles, translation files, and binary files (by the extension, or by the content).
+  - lockfiles, translation files, and binary files (by the extension, or by the content). A file that is binary by content (a NUL byte) at a reviewed path without a binary extension is not skipped: the packet cannot show its change, so it counts as missing coverage, the builder warns, and the gate does not pass the change.
 
   A directory with another name, for example `deps`, `lib`, or `contrib`, is reviewed. Tests and documentation are listed without their diff. A file that a rename moves from a reviewed path to one of these paths is still reviewed, and so is a file that a rename moves the other way. Files that steer a pipeline or an agent (for example `.github/`, `.gitlab-ci.yml`, `AGENTS.md`, `requirements*.txt`) are reviewed also when they look like documentation. An issue template or a pull request template under `.github/` is documentation.
 - A threat model longer than 60,000 bytes is made shorter: each surface that the change does not touch is shown as

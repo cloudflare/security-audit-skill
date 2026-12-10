@@ -29,6 +29,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const planner = require("./unit-review/plan-units.cjs");
+const safeGit = require("./safe-git.cjs");
+const { readInRepo } = require("./safe-fs.cjs");
 const crossUnit = require("./unit-review/cross-unit.cjs");
 const scanDeps = require("./deps/scan-deps.cjs");
 const parsers = require("./deps/parsers.cjs");
@@ -96,7 +98,7 @@ function parseArgs(argv) {
 }
 
 function git(repo, args) {
-  try { return childProcess.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (error) { planner.gitStartWarning(error, "advise"); return ""; }
+  try { return childProcess.execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (error) { planner.gitStartWarning(error, "advise"); return ""; }
 }
 
 /** Can the code of the repository run offline? A guess from the files that a build needs. */
@@ -123,7 +125,8 @@ function configRoutes(repo, tracked) {
     const named = ROUTER_CONFIG.test(file);
     if (!named && !/\.(json|ya?ml)$/i.test(file)) continue;
     let text;
-    try { if (fs.statSync(path.join(repo, file)).size > 400000) continue; text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { continue; }
+    // No link out of the checkout, no device or FIFO, and a bound on the size.
+    try { text = readInRepo(repo, file, 400000); } catch { continue; }
     if (!named && !ROUTES_KEY.test(text)) continue;
     const n = (text.match(CONFIG_ROUTE_WORDS) || []).length;
     if (!n) continue;
@@ -165,8 +168,7 @@ function signals(repo, files) {
   const stateFiles = new Set();
   for (const file of files) {
     let text;
-    try { text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { continue; }
-    if (text.length > 400000) continue;
+    try { text = readInRepo(repo, file, 400000); } catch { continue; }
     const s = (text.match(STATE_WORDS) || []).length;
     const t = (text.match(TRUST_WORDS) || []).length;
     routes += (text.match(ROUTE_WORDS) || []).length;
@@ -298,7 +300,7 @@ function secondPass(opts) {
   for (const u of plan.units) {
     if (!score.has(u.id)) continue;
     let words = 0;
-    for (const file of u.files) { try { words += (fs.readFileSync(path.join(opts.repo, file), "utf8").match(STATE_WORDS) || []).length; } catch { /* gone */ } }
+    for (const file of u.files) { try { words += (readInRepo(opts.repo, file, 400000).match(STATE_WORDS) || []).length; } catch { /* gone, a link, or too large */ } }
     score.get(u.id).state = words;
   }
   const rows = [...score.values()];
@@ -343,4 +345,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { COST, advise, parseArgs, render, secondPass };
+module.exports = { COST, advise, configRoutes, parseArgs, render, secondPass };

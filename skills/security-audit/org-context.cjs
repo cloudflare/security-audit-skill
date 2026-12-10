@@ -3,7 +3,9 @@
 /**
  * The organisation context of a packet: the topics of an optional file that a repository or an organisation writes
  * (ORG-CONTEXT-TEMPLATE.md shows the format), chosen for each unit or change by the words of their `Signals:` lines,
- * as attack-class sections are chosen. The file is the path of `--org-context`, else REPO_FILE in the repository.
+ * as attack-class sections are chosen. The file is the path of `--org-context`, else REPO_FILE in the repository
+ * when the caller allows it (`--repo-context`): a file in the audited repository is written by whoever controls that
+ * repository, and its text sits beside the reviewer instructions, so it is not used by default.
  * Without a file, a packet does not change. Deterministic: the same file and code give the same text.
  */
 
@@ -40,10 +42,11 @@ function parseContext(text) {
 }
 
 /**
- * The context file of a run, or null: the file of `explicit` (an error when it cannot be read), else REPO_FILE in
- * `repo` when it is a file there. Returns { source, text, sha256, topics, skipped }; `source` is the name that a packet shows.
+ * The context file of a run, or null: the file of `explicit` (an error when it cannot be read), else, with
+ * `allowRepo`, REPO_FILE in `repo` when it is a regular file inside the repository (not a link). Without `allowRepo`,
+ * a REPO_FILE that exists is not read and a warning names the option. Returns { source, text, sha256, topics, skipped }; `source` is the name that a packet shows.
  */
-function readContext(repo, explicit) {
+function readContext(repo, explicit, allowRepo = false) {
   let text;
   let source;
   if (explicit) {
@@ -52,6 +55,12 @@ function readContext(repo, explicit) {
   } else {
     const file = repo ? path.join(repo, REPO_FILE) : null;
     if (!file || !fs.existsSync(file) || !fs.lstatSync(file).isFile()) return null;
+    // The directory .security-audit can itself be a link out of the repository.
+    if (fs.realpathSync(file) !== path.join(fs.realpathSync(repo), REPO_FILE)) return null;
+    if (!allowRepo) {
+      process.stderr.write(`warning: ${REPO_FILE} of the repository is not used: its text would steer the reviewers. Pass --repo-context when you trust the authors of the repository, or --org-context <file>.\n`);
+      return null;
+    }
     text = fs.readFileSync(file, "utf8");
     source = REPO_FILE;
   }

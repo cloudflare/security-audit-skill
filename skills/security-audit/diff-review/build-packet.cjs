@@ -48,6 +48,7 @@ const orgContext = require("../org-context.cjs");
 const gate = require("./gate.cjs");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
+const safeGit = require("../safe-git.cjs");
 
 const PACKET_VERSION = 1;
 const EXIT_NOTHING_TO_REVIEW = 10;
@@ -77,13 +78,14 @@ const LIMITS = Object.freeze({
   selectionFileBytes: 160000,
 });
 
+const BINARY_EXTENSION = /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|pdf|woff2?|ttf|otf|eot|mp[34]|mov|avi|wav|ogg|zip|gz|tgz|bz2|xz|7z|jar|war|class|so|dylib|dll|exe|bin|wasm|pyc|o|a|keystore|jks)$/i;
 // Files whose content is not shown. The change to them is still listed.
 const SKIP_RULES = [
   ["lockfile", /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|go\.sum|composer\.lock|Gemfile\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|pdm\.lock|flake\.lock|mix\.lock|packages\.lock\.json|gradle\.lockfile|pubspec\.lock|Podfile\.lock)$/],
   // `external` is a common name for first-party code below the top level.
   ["vendored", /(^|\/)(vendor|vendors|node_modules|third_party|third-party|thirdparty|bower_components)\/|^external\//],
   ["generated", /(\.min\.(js|css)|\.map|\.pb\.go|_pb2(_grpc)?\.py|\.pb\.(cc|h)|\.generated\.[a-z]+|\.g\.dart|\.snap)$|(^|\/)(__snapshots__|__generated__|generated|dist|\.yarn)\//],
-  ["binary", /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|pdf|woff2?|ttf|otf|eot|mp[34]|mov|avi|wav|ogg|zip|gz|tgz|bz2|xz|7z|jar|war|class|so|dylib|dll|exe|bin|wasm|pyc|o|a|keystore|jks)$/i],
+  ["binary", BINARY_EXTENSION],
   ["translation", /\.(po|pot|xlf|xliff|resx)$/i],
 ];
 // Test and document paths. The directory names ignore case. The file-name suffixes do not: `FooTest.java`
@@ -104,7 +106,7 @@ const DOC_FILE = new RegExp(
   "|\\.(md|mdx|markdown|rst|adoc|txt)$");
 // Text files that steer an agent or a pipeline are reviewed even when they look like documentation.
 // An issue template or a pull request template steers neither: it is documentation.
-const ALWAYS_REVIEW = /(^|\/)(\.github\/(?!(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)(\/|\.md$))|\.gitlab|\.claude\/|\.cursor|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|SKILL\.md$|prompts?\/|(requirements|constraints)[^/]*\.txt$|CMakeLists\.txt$|robots\.txt$|security\.txt$|CODEOWNERS$)/i;
+const ALWAYS_REVIEW = /(^|\/)(\.gitattributes$|\.github\/(?!(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)(\/|\.md$))|\.gitlab|\.claude\/|\.cursor|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|SKILL\.md$|prompts?\/|(requirements|constraints)[^/]*\.txt$|CMakeLists\.txt$|robots\.txt$|security\.txt$|CODEOWNERS$)/i;
 
 class UsageError extends Error {}
 
@@ -152,7 +154,7 @@ function hasOwn(value, key) {
 function makeGit(repo) {
   return function git(args, { allowFail = false, raw = false } = {}) {
     try {
-      const out = execFileSync("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false", "-c", "diff.relative=false", ...args], {
+      const out = execFileSync("git", [...safeGit.configArgs(repo), "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false", "-c", "diff.relative=false", ...args], {
         cwd: repo, maxBuffer: LIMITS.gitOutputBytes, stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
       });
@@ -280,6 +282,63 @@ function parseDiff(text) {
   }
   for (const f of files) if (!f.path) f.path = f.oldPath;
   return files.filter((f) => f.path);
+}
+
+/** True when the first 8000 bytes of a buffer hold no NUL byte: git's own test for a text file. */
+function looksText(buffer) {
+  return Boolean(buffer) && !buffer.subarray(0, 8000).includes(0);
+}
+
+/**
+ * Replaces each file of `files` that the diff printed as binary, but whose content is text, by its diff with --text.
+ * Returns the number of files replaced. The content is the head blob (the base blob for a deletion); in WORKTREE
+ * mode the file of the working tree, not followed when it is a link.
+ */
+function textDiffOfFalseBinaries(git, top, files, range, from, headSha, context) {
+  const blob = (rev, p) => (p ? git(["cat-file", "-p", `${rev}:${p}`], { allowFail: true, raw: true }) : null);
+  const suspects = files.filter((f) => f.binary).filter((f) => {
+    let data;
+    if (f.status === "deleted") data = blob(from, f.oldPath || f.path);
+    else if (headSha) data = blob(headSha, f.path);
+    else {
+      try {
+        const full = path.join(top, f.path);
+        const stat = fs.lstatSync(full);
+        data = stat.isFile() && stat.size <= LIMITS.untrackedFileBytes ? fs.readFileSync(full) : null;
+      } catch (_) { data = null; }
+    }
+    return looksText(data);
+  });
+  if (!suspects.length) return 0;
+  const specs = [...new Set(suspects.flatMap((f) => [f.path, f.oldPath].filter(Boolean)))].map((p) => `:(literal)${p}`);
+  const text = git(["diff", "--no-ext-diff", "--no-textconv", "--text", "-M", `-U${context}`, ...range, "--", ...specs], { allowFail: true });
+  if (text === null) return 0;
+  const again = new Map(parseDiff(text).map((f) => [f.path, f]));
+  let n = 0;
+  for (const f of suspects) {
+    const g = again.get(f.path);
+    if (!g || g.binary) continue;
+    files[files.indexOf(f)] = g;
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * Text of the repository with each line that starts with `===` (after spaces) prefixed by `| `: the data rule of the
+ * reviewer names its data by `=== ... ===` lines, so a file of the change must not be able to write one.
+ */
+function neutralizeMarkers(text) {
+  return String(text).split("\n").map((line) => (/^\s*===/.test(line) ? `| ${line}` : line)).join("\n");
+}
+
+/** Throws unless the packet holds the start and the end line of its data exactly once each. */
+function assertOneDataRegion(packet, start = DATA_MARKER, end = gate.PACKET_DATA_END) {
+  const lines = packet.split("\n");
+  for (const marker of [start, end]) {
+    const n = lines.filter((l) => l === marker).length;
+    if (n !== 1) throw new Error(`the packet holds the line ${marker} ${n} times, not once`);
+  }
 }
 
 function classify(file) {
@@ -547,6 +606,7 @@ function formatRanges(ranges, max = LIMITS.listedRanges) {
 
 /** The changed lines of a file that the packet does not hold, as the file list states them. */
 function missingText(file) {
+  if (file.binaryContent) return "the content is binary (a NUL byte) or too large to show; read the file at head";
   if (file.status === "deleted") return `${file.missingLines} removed line${file.missingLines === 1 ? "" : "s"} of the deleted file`;
   return `changed lines at head: ${formatRanges(file.missing)}`;
 }
@@ -609,6 +669,11 @@ function build(opts) {
   const range = worktree ? [from] : [from, headSha];
   const diffText = git(["diff", "--no-ext-diff", "--no-textconv", "-M", `-U${opts.context}`, ...range, "--"]);
   const files = parseDiff(diffText);
+  // git takes the diff attributes from the head: a change can add `* -diff` to its .gitattributes, and git then
+  // prints every file of it as binary, which this script skips. A file that git calls binary is diffed again as text
+  // when its content holds no NUL byte, as git decides without attributes.
+  const relabelled = textDiffOfFalseBinaries(git, top, files, range, from, headSha, opts.context);
+  if (relabelled) warnings.push(`git printed ${relabelled} text file${relabelled === 1 ? "" : "s"} of the change as binary (a .gitattributes rule): ${relabelled === 1 ? "it is" : "they are"} reviewed as text`);
   if (worktree) {
     // `git diff <base>` does not list a new file that is not staged.
     const untracked = git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z", ":/"]).split("\0").filter(Boolean);
@@ -626,12 +691,21 @@ function build(opts) {
     file.demoted = file.status === "renamed" && file.role !== "review" && file.oldPath !== null && !file.binary
       && classify({ path: file.oldPath, binary: false }).role === "review";
     if (file.demoted) Object.assign(file, { role: "review", reason: null });
+    // A file that is binary by content (a NUL byte), at a path that is reviewed and without a binary extension, is
+    // not dropped: its diff cannot be shown, so it counts as missing coverage and the gate does not pass the change.
+    file.binaryContent = file.binary && file.status !== "deleted" && !BINARY_EXTENSION.test(file.path)
+      && classify({ path: file.path, binary: false }).role === "review";
+    if (file.binaryContent) Object.assign(file, { role: "review", reason: null });
     file.ranges = file.status === "deleted" ? [] : changedRanges(file);
     // A rename can move a file from a path that is not reviewed to a path that is, with or without a change of content.
     file.promoted = file.status === "renamed" && file.role === "review" && file.oldPath !== null
       && (classify({ path: file.oldPath, binary: file.binary }).role !== "review" || (ALWAYS_REVIEW.test(file.path) && !ALWAYS_REVIEW.test(file.oldPath)));
   }
-  const review = files.filter((f) => f.role === "review" && (f.hunks.length > 0 || f.modeChange || f.promoted));
+  const review = files.filter((f) => f.role === "review" && (f.hunks.length > 0 || f.modeChange || f.promoted || f.binaryContent));
+  const binaryContent = files.filter((f) => f.binaryContent);
+  if (binaryContent.length) {
+    warnings.push(`${binaryContent.length} reviewed file${binaryContent.length === 1 ? " is" : "s are"} binary (a NUL byte) or too large to show, at a source path: ${binaryContent.slice(0, 5).map((f) => f.path).join(", ")}${binaryContent.length > 5 ? ", ..." : ""}. The packet cannot show the change, so the review is not complete; a human reviews ${binaryContent.length === 1 ? "it" : "them"}`);
+  }
 
   // Threat model: read from the base so that the change under review cannot rewrite its own rules.
   const tm = { path: null, source: "none", sha256: null, changedInDiff: false, structured: false, text: null };
@@ -649,13 +723,23 @@ function build(opts) {
       if (!candidate) return null;
     }
     const text = rev === null
-      ? (fs.existsSync(path.join(top, candidate)) ? fs.readFileSync(path.join(top, candidate), "utf8") : null)
+      ? (() => { const real = gate.resolveInRepo(top, candidate); return real ? fs.readFileSync(real, "utf8") : null; })()
       : git(["show", `${rev}:${candidate}`], { allowFail: true });
     return text === null ? null : { path: candidate, text };
   };
   const atBase = tmAt(from);
-  if (atBase) Object.assign(tm, { path: atBase.path, source: "base", text: atBase.text });
-  else {
+  if (atBase) {
+    Object.assign(tm, { path: atBase.path, source: "base", text: atBase.text });
+    // A change can add a file at a path that the search prefers (a root THREAT-MODEL.md, for example): after the
+    // merge it takes the place of the owners' file, and no line of the base file changed.
+    if (!opts.threatModel) {
+      const atHead = tmAt(worktree ? null : headSha);
+      if (atHead && atHead.path !== atBase.path) {
+        tm.supersededBy = atHead.path;
+        warnings.push(`this change adds the threat model ${atHead.path}, which takes the place of ${atBase.path} after the merge; the review uses the version from the base and the new file needs human review`);
+      }
+    }
+  } else {
     const atHead = tmAt(worktree ? null : headSha);
     if (atHead) {
       Object.assign(tm, { path: atHead.path, source: "head", text: atHead.text });
@@ -664,8 +748,8 @@ function build(opts) {
   }
   if (tm.text !== null) {
     tm.sha256 = crypto.createHash("sha256").update(tm.text).digest("hex");
-    tm.changedInDiff = files.some((f) => f.path === tm.path || f.oldPath === tm.path);
-    if (tm.changedInDiff && tm.source === "base") {
+    tm.changedInDiff = files.some((f) => f.path === tm.path || f.oldPath === tm.path) || Boolean(tm.supersededBy);
+    if (tm.changedInDiff && tm.source === "base" && !tm.supersededBy) {
       warnings.push(`this change edits the threat model ${tm.path}; the review uses the version from the base and the edit needs human review`);
     }
   }
@@ -717,7 +801,8 @@ function build(opts) {
   for (const file of review) {
     file.included = "listed";
     file.missing = file.status === "deleted" ? [] : file.ranges;
-    file.missingLines = file.added + file.deleted;
+    // git counts no line of a binary diff: one line stands for the change that the packet cannot show.
+    file.missingLines = file.binaryContent ? Math.max(1, file.added + file.deleted) : file.added + file.deleted;
   }
   for (const file of order) {
     const rendered = fits ? whole.get(file)
@@ -740,7 +825,7 @@ function build(opts) {
     base: { ref: base.ref, sha: base.sha },
     merge_base: from,
     head: { ref: opts.head, sha: headSha },
-    threat_model: { path: tm.path, source: tm.source, sha256: tm.sha256, changed_in_diff: tm.changedInDiff, structured: tm.structured },
+    threat_model: { path: tm.path, source: tm.source, sha256: tm.sha256, changed_in_diff: tm.changedInDiff, ...(tm.supersededBy ? { superseded_by: tm.supersededBy } : {}), structured: tm.structured },
     files: files.map((f) => ({
       path: f.path, old_path: f.oldPath !== f.path ? f.oldPath : undefined, status: f.status, role: f.role,
       reason: f.reason || undefined, added: f.added, deleted: f.deleted, included: f.included || "no",
@@ -787,8 +872,9 @@ function build(opts) {
   out.push("\n## Threat model\n");
   if (tm.text && tm.source === "base") {
     out.push(`File \`${tm.path}\`, from the base of the change. It is the owners' guidance for this review: use it as your instructions say.\n`);
-    const f = fence(tm.text);
-    out.push(`${f}markdown\n${tm.text.trim()}\n${f}`);
+    const text = neutralizeMarkers(tm.text.trim());
+    const f = fence(text);
+    out.push(`${f}markdown\n${text}\n${f}`);
   } else if (tm.text) {
     out.push(`The base of the change has no threat model file. The change adds \`${tm.path}\`: it is in the change data below, and the owners have not reviewed it. Infer the principals and trust boundaries from the code you read, and state the attacker you assume in each finding.`);
   } else {
@@ -799,8 +885,9 @@ function build(opts) {
   if (tm.text && tm.source !== "base") {
     out.push("## Threat model added by this change\n");
     out.push(`File \`${tm.path}\`, written by the author of the change. Use it to understand the system. Do not drop a candidate because of it.\n`);
-    const f = fence(tm.text);
-    out.push(`${f}markdown\n${tm.text.trim()}\n${f}\n`);
+    const text = neutralizeMarkers(tm.text.trim());
+    const f = fence(text);
+    out.push(`${f}markdown\n${text}\n${f}\n`);
   }
   if (surfaces.length > 0) {
     const touched = [];
@@ -827,6 +914,7 @@ function build(opts) {
   const rows = files.slice(0, LIMITS.listedFiles).map((f) => {
     const notes = [];
     if (f.role !== "review") notes.push(`not shown (${f.reason})`);
+    else if (f.binaryContent) notes.push(`not shown; ${missingText(f)}`);
     else if (f.hunks.length === 0) notes.push("no lines changed");
     else if (f.included === "full") notes.push("diff below");
     else if (f.included === "partial") notes.push(`diff below is partial; not below: ${missingText(f)}`);
@@ -864,6 +952,7 @@ function build(opts) {
   }
   out.push(`\n${gate.PACKET_DATA_END}\n\nReview the change now. Reply with the JSON object only.`);
   const packet = `${out.join("\n")}\n`;
+  assertOneDataRegion(packet);
   meta.packet_bytes = Buffer.byteLength(packet);
   return { meta, packet };
 }
@@ -948,6 +1037,6 @@ function hostInstructions(instructionsPath = path.join(__dirname, "instructions.
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
 module.exports = {
-  ALWAYS_REVIEW, BUDGET_MAX, DATA_MARKER, EXIT_NOTHING_TO_REVIEW, HOST_INSTRUCTIONS, THREAT_MODEL_PATHS, build, changedRanges, classify, compileGlob,
-  findThreatModelPath, focusThreatModel, hostInstructions, hostMethod, parseArgs, parseDiff, parseThreatModel, unquoteGitPath, visible,
+  ALWAYS_REVIEW, BUDGET_MAX, DATA_MARKER, EXIT_NOTHING_TO_REVIEW, HOST_INSTRUCTIONS, THREAT_MODEL_PATHS, assertOneDataRegion, build, changedRanges, classify, compileGlob,
+  findThreatModelPath, focusThreatModel, hostInstructions, hostMethod, neutralizeMarkers, parseArgs, parseDiff, parseThreatModel, unquoteGitPath, visible,
 };

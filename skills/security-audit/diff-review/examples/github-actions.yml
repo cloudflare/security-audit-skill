@@ -75,8 +75,21 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           if [ "$BASELINE" != "on" ]; then exit 0; fi
-          run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$BASELINE_WORKFLOW" --branch "$DEFAULT_BRANCH" \
-            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || run_id=""
+          # The baseline steers the audit (which units are current, which findings are known), so it comes only
+          # from a run that a trusted event started in this repository on a commit of the default branch: not
+          # from a pull request (a fork can name its branch like the default branch) and not from a tag.
+          pick_run() {  # $1 the workflow, $2 the default branch
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow "$1" --branch "$2" --status success --limit 20 \
+                --json databaseId,event,headSha \
+                --jq '.[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | "\(.databaseId) \(.headSha)"' |
+            while read -r id sha; do
+              from="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.head_repository.full_name + " " + (.head_branch // "")')" || continue
+              [ "$from" = "$GITHUB_REPOSITORY $2" ] || continue
+              where="$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$2" --jq '.status')" || continue
+              case "$where" in identical|ahead) echo "$id"; break ;; esac
+            done
+          }
+          run_id="$(pick_run "$BASELINE_WORKFLOW" "$DEFAULT_BRANCH")" || run_id=""
           if [ -z "$run_id" ] || ! gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
               --name security-audit-baseline --dir "$RUNNER_TEMP/baseline"; then
             echo "No baseline of a unit review is available: the review runs without one."

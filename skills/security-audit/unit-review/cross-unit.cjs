@@ -83,8 +83,10 @@
  *   --known <f>         a cross-unit.json of an earlier round or pass (more than one time): its new findings go into
  *                       the index of each prompt, so that the agents do not report them again, and step 2 drops a
  *                       new finding at the same file, category, and title. --unresolved adds its file by itself.
- *   --org-context <f>   organisation context file (default: .security-audit/context.md of --repo when it exists;
- *                       org-context.cjs): each prompt of step 1 gets the topics that the words of its items select
+ *   --org-context <f>   organisation context file (org-context.cjs): each prompt of step 1 gets the topics that the
+ *                       words of its items select
+ *   --repo-context      use .security-audit/context.md of --repo when there is no --org-context. Only for a
+ *                       repository whose authors you trust
  *   --instructions <f>  the agent's instructions (default cross-unit.md beside this script)
  *   --packets <dir>     step 2: the directory of step 1
  *   --replies <dir>     step 2: one reply for each prompt: x001.json (or .txt, .md), or the agent's event stream
@@ -98,6 +100,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const gate = require("../diff-review/gate.cjs");
+const safeGit = require("../safe-git.cjs");
 const units = require("./merge-units.cjs");
 const classes = require("../attack-classes.cjs");
 const planner = require("./plan-units.cjs");
@@ -139,6 +142,7 @@ function parseArgs(argv) {
     if (arg === "--history") { opts.history = true; continue; }
     if (arg === "--all-advisories") { opts.allAdvisories = true; continue; }
     if (arg === "--chains") { opts.chains = true; continue; }
+    if (arg === "--repo-context") { opts.repoContext = true; continue; }
     if (!values[arg] && !numbers[arg] && arg !== "--context" && arg !== "--known") throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
     const value = argv[i + 1];
@@ -266,7 +270,7 @@ const DEP_BUMP = /\b(bump|update|upgrade)s?\b[^:]*\b(packages?|dependenc|version
 const MANIFEST = /(^|\/)(package\.json|go\.(mod|sum)|Cargo\.toml|requirements[^/]*\.txt|pyproject\.toml|Gemfile|pom\.xml|build\.gradle(\.kts)?|[^/]*\.lock|\.nvmrc|\.node-version|\.tool-versions)$/;
 
 function gitText(repo, args) {
-  try { return execFileSync("git", ["-C", repo, ...args], { maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8"); } catch (error) {
+  try { return execFileSync("git", ["-C", repo, ...safeGit.configArgs(repo), ...args], { maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8"); } catch (error) {
     planner.gitStartWarning(error, "cross-unit");
     throw error;
   }
@@ -282,7 +286,7 @@ function historySeeds(repo) {
   try { commits = Number(gitText(repo, ["rev-list", "--count", "HEAD"]).trim()) || 0; } catch { return { commits: 0, seeds: [], reason: "not a git checkout" }; }
   if (commits < 2) return { commits, seeds: [], reason: "no history (one commit)" };
   let log;
-  try { log = gitText(repo, ["log", "--no-merges", "-i", "-E", `--grep=${FIX_GREP}`, "-n", String(HISTORY.scan), "--date=short", "--format=%H%x1f%ad%x1f%s%x1f%b%x1e"]); } catch { return { commits, seeds: [], reason: "git log failed" }; }
+  try { log = gitText(repo, ["log", "--no-show-signature", "--no-merges", "-i", "-E", `--grep=${FIX_GREP}`, "-n", String(HISTORY.scan), "--date=short", "--format=%H%x1f%ad%x1f%s%x1f%b%x1e"]); } catch { return { commits, seeds: [], reason: "git log failed" }; }
   const candidates = [];
   log.split("\x1e").forEach((record, order) => {
     const [sha, date, subject = "", body = ""] = record.replace(/^\n+/, "").split("\x1f");
@@ -295,11 +299,11 @@ function historySeeds(repo) {
   const seeds = [];
   for (const c of candidates.slice(0, HISTORY.tries)) {
     if (seeds.length >= HISTORY.commits) break;
-    const files = gitText(repo, ["show", "--format=", "--name-only", "-z", c.sha]).split("\0").filter(Boolean);
+    const files = gitText(repo, ["show", "--no-show-signature", "--no-textconv", "--no-ext-diff", "--format=", "--name-only", "-z", c.sha]).split("\0").filter(Boolean);
     const code = files.filter((f) => planner.roleOfPath(f).review && !MANIFEST.test(f));
     if (!code.length) continue;
     const diff = [];
-    for (const line of gitText(repo, ["show", "--format=", "--no-color", "--unified=1", c.sha, "--", ...code.slice(0, HISTORY.files)]).split("\n")) {
+    for (const line of gitText(repo, ["show", "--no-show-signature", "--no-textconv", "--no-ext-diff", "--format=", "--no-color", "--unified=1", c.sha, "--", ...code.slice(0, HISTORY.files)]).split("\n")) {
       if (diff.length >= HISTORY.diffLines) break;
       if (line.startsWith("+++ ")) diff.push(`file ${line.replace(/^\+\+\+ (b\/)?/, "")}`);
       else if (/^(@@|[+-])/.test(line) && !line.startsWith("--- ")) diff.push(line.slice(0, HISTORY.line));
@@ -348,8 +352,10 @@ function statedInvariants(repo) {
     if (byKind[doc.kind].length >= INVARIANTS.statements) continue;
     let text;
     try {
-      if (fs.statSync(path.join(repo, doc.file)).size > INVARIANTS.fileBytes) continue;
-      text = fs.readFileSync(path.join(repo, doc.file), "utf8");
+      // A tracked link can name a file outside the repository: read only a file that resolves inside it.
+      const real = gate.resolveInRepo(repo, doc.file);
+      if (!real || fs.statSync(real).size > INVARIANTS.fileBytes) continue;
+      text = fs.readFileSync(real, "utf8");
     } catch { continue; }
     // A block is a paragraph, a bullet with its continuation lines, or a table row; a statement is one sentence of it.
     const blocks = [];
@@ -471,8 +477,11 @@ function sourceDirs(contexts, ecosystem, name, versions) {
   const out = [];
   for (const dir of contexts) {
     for (const v of versions) {
-      const d = path.resolve(dir, `${ecosystem}-${String(name).replace(/[^A-Za-z0-9._-]+/g, "_")}-${v}`);
-      if (!fs.existsSync(d)) continue;
+      // The names of scan-deps --fetch-sources. Each part comes from a lockfile of the checkout: it is cleaned, and the
+      // directory must be a direct child of the context directory, so a version such as `1/../../..` names nothing.
+      const part = (x, re) => String(x).replace(re, "_");
+      const d = path.resolve(dir, `${part(ecosystem, /[^A-Za-z0-9._-]+/g)}-${part(name, /[^A-Za-z0-9._-]+/g)}-${part(v, /[^A-Za-z0-9._+~!-]+/g)}`);
+      if (path.dirname(d) !== path.resolve(dir) || !fs.existsSync(d)) continue;
       let entries = [];
       try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { /* unreadable */ }
       out.push(entries.length === 1 && entries[0].isDirectory() ? path.join(d, entries[0].name) : d);
@@ -1051,7 +1060,7 @@ function writePackets(opts) {
   if (!Array.isArray(report.findings)) throw new Error(`${opts.report} is not a findings.json of merge-units.cjs`);
   for (const dir of opts.context) if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`--context ${dir} is not a directory`);
   const instructions = fs.readFileSync(opts.instructions || path.join(__dirname, "cross-unit.md"), "utf8");
-  const context = orgContext.readContext(opts.repo, opts.orgContext);
+  const context = orgContext.readContext(opts.repo, opts.orgContext, opts.repoContext === true);
   if (context && context.skipped.length) process.stderr.write(`cross-unit: ${context.source}: ${context.skipped.length} topics without a Signals: line with words or without text are not used: ${context.skipped.slice(0, 5).join(", ")}\n`);
   // The stated invariants (lens 3) ride in the prompts of round 1; round 2 takes those that round 1 left unresolved.
   const stated = opts.advisories || !opts.repo ? [] : statedInvariants(opts.repo);
