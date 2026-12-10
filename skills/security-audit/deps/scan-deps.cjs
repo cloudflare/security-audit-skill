@@ -428,16 +428,25 @@ function ownNames(repo, files) {
   return own;
 }
 
+/** Is an .npmrc registry value the public https://registry.npmjs.org root without credentials, query, or fragment? */
+function isPublicNpmRegistry(raw) {
+  const unquoted = String(raw || "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  let url;
+  try { url = new URL(unquoted); } catch { return false; }
+  if (url.username || url.password) return false;
+  return url.origin === "https://registry.npmjs.org" && (url.pathname === "/" || url.pathname === "") && !url.search && !url.hash;
+}
+
 /** npm scopes and registries that an .npmrc of the checkout maps away from the public registry. */
 function npmPrivate(repo, files) {
   const scopes = new Set();
   let allPrivate = false;
   for (const file of files.filter((f) => /(^|\/)\.npmrc$/.test(f))) {
-    for (const line of read(repo, file).split("\n")) {
+    for (const line of read(repo, file).split(/\r?\n/)) {
       const scope = /^\s*(@[^:\s]+):registry\s*=\s*(\S+)/.exec(line);
-      if (scope && !/registry\.npmjs\.org/.test(scope[2])) scopes.add(scope[1]);
+      if (scope && !isPublicNpmRegistry(scope[2])) scopes.add(scope[1]);
       const reg = /^\s*registry\s*=\s*(\S+)/.exec(line);
-      if (reg && !/registry\.npmjs\.org/.test(reg[1])) allPrivate = true;
+      if (reg && !isPublicNpmRegistry(reg[1])) allPrivate = true;
     }
   }
   return { scopes, allPrivate };
