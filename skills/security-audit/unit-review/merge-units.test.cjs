@@ -265,13 +265,13 @@ test("a low finding below --show-low has one line in the report and stays whole 
 test("reviewer text cannot add markup to the report", () => {
   const repo = repoWith(FILES);
   const { result } = run(repo, {
-    u001: { findings: [finding("src/a.py", 1, { title: "<img src=x> [link](http://example.com) @team", impact: "line one\n## Heading‮" })], notes: "<script>" },
+    u001: { findings: [finding("src/a.py", 1, { title: "<img src=x> [link](http://example.com) @team", impact: "line one\n## Heading\u202e" })], notes: "<script>" },
     u002: { findings: [] }, u003: { findings: [] },
   });
   const report = renderReport(result);
   assert.ok(!report.includes("<img"));
   assert.ok(!report.includes("<script>"));
-  assert.ok(!report.includes("‮"));
+  assert.ok(!report.includes("\u202e"));
   assert.ok(!/\n## Heading/.test(report));
   assert.ok(!report.includes("[link](http://example.com)"));
 });

@@ -1110,7 +1110,7 @@ test("step 2: a finding that the checker took out of the gate is never hidden", 
 });
 
 test("step 2: the checker output is read in the shapes of the reviewer output", () => {
-  const body = verdictsOf({ id: "F1-abcdef", verdict: "refuted", severity: "urgent", reason: `a‮\n\n# b ${"x".repeat(900)}`, evidence: "e".repeat(300) });
+  const body = verdictsOf({ id: "F1-abcdef", verdict: "refuted", severity: "urgent", reason: `a\u202e\n\n# b ${"x".repeat(900)}`, evidence: "e".repeat(300) });
   for (const raw of [body, `Here are the verdicts:\n\`\`\`json\n${body}\n\`\`\``, envelope({ result: body }), envelope({ structured_output: JSON.parse(body) }),
     `${JSON.stringify({ type: "system" })}\n${envelope({ result: body })}`]) {
     const row = readVerdicts(raw).byId.get("f1-abcdef");
