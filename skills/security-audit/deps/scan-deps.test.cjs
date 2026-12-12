@@ -194,6 +194,35 @@ test("a .gem archive is unpacked from its inner data.tar.gz", async () => {
   assert.deepEqual(fs.readdirSync(path.join(sources, "rubygems-rack-3.0.8")), ["lib"]);
 });
 
+test("a traversal-shaped lockfile version cannot escape the sources directory", async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-version-"));
+  fs.mkdirSync(path.join(work, "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(work, "pkg", "index.js"), "module.exports = 1;\n");
+  spawnSync("tar", ["-czf", path.join(work, "pkg.tgz"), "-C", path.join(work, "pkg"), "index.js"]);
+  const tgz = fs.readFileSync(path.join(work, "pkg.tgz"));
+  // Three `..` make the archive URL normalize to the registry path; the rest of the target escapes the sources dir.
+  const evil = "1.0.0/../../../evil/-/evil-1.0.0.tgz#escaped";
+  const repo = repoWith({
+    "package.json": JSON.stringify({ dependencies: { evil: "1", safe: "1" } }),
+    "package-lock.json": JSON.stringify({ packages: {
+      "node_modules/evil": { version: evil },
+      "node_modules/safe": { version: "1.0.0" },
+    } }),
+  });
+  const sources = path.join(work, "a", "b", "c", "sources");
+  // The issue writes only where the parent exists; make the parent of the escaped target exist.
+  fs.mkdirSync(path.join(work, "a", "b", "evil", "-"), { recursive: true });
+  const escaped = path.join(work, "a", "b", "evil", "-", "evil-1.0.0.tgz#escaped");
+  const fakeFetch = async (url) => (["/evil/-/evil-1.0.0.tgz", "/safe/-/safe-1.0.0.tgz"].includes(new URL(url).pathname)
+    ? { ok: true, status: 200, arrayBuffer: async () => tgz.buffer.slice(tgz.byteOffset, tgz.byteOffset + tgz.length) } : { ok: false, status: 404 });
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", path.join(work, "out"), "--fetch-sources", sources, "--fetch-package", "evil", "--fetch-package", "safe", "--yes"]), fakeFetch), 0);
+  assert.equal(fs.existsSync(escaped), false, "no path outside the sources directory");
+  const result = JSON.parse(fs.readFileSync(path.join(work, "out", "deps.json"), "utf8"));
+  assert.ok(result.sources.failed.some((f) => f.startsWith("npm-evil-") && /version/.test(f)), "the bad version is reported as failed");
+  assert.deepEqual(result.sources.done, ["npm-safe-1.0.0"], "a normal version is still fetched");
+  assert.equal(fs.readFileSync(path.join(sources, "npm-safe-1.0.0", "index.js"), "utf8"), "module.exports = 1;\n");
+});
+
 test("private packages are never in the public set", () => {
   const repo = repoWith({
     ".npmrc": "@corp:registry=https://npm.corp.example/\n",

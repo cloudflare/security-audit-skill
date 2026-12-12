@@ -700,6 +700,8 @@ async function fetchSources(fetch, list, dir) {
   for (const a of unique) {
     const name = `${a.ecosystem}-${a.package.replace(/[^A-Za-z0-9._-]+/g, "_")}-${a.version}`;
     const target = path.join(dir, name);
+    const rel = path.relative(dir, target);
+    if (!/^[0-9A-Za-z.+_-]+$/.test(a.version) || path.isAbsolute(rel) || rel.startsWith("..")) { failed.push(`${name}: invalid version`); continue; }
     if (fs.existsSync(target)) { done.push(name); continue; }
     try {
       const where = await archiveUrl(fetch, { ecosystem: a.ecosystem, name: a.package, version: a.version });
