@@ -95,8 +95,8 @@ function parseArgs(argv) {
   return opts;
 }
 
-function git(repo, args) {
-  try { return childProcess.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (error) { planner.gitStartWarning(error, "advise"); return ""; }
+function git(repo, args, fallback = "") {
+  try { return childProcess.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (error) { planner.gitStartWarning(error, "advise"); return fallback; }
 }
 
 /** Can the code of the repository run offline? A guess from the files that a build needs. */
@@ -115,22 +115,25 @@ function execution(repo) {
 }
 
 /** The routes that the router and proxy configuration files of the checkout define, and those files. */
-function configRoutes(repo, tracked) {
+function configRoutes(repo, tracked, scopes) {
   let routes = 0;
   const files = [];
-  for (const file of tracked) {
-    if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file)) continue;
+  let incomplete = tracked === null;
+  const selected = planner.scopeParts(scopes).include;
+  for (const file of tracked || []) {
+    if (!planner.inScope(file, scopes)) continue;
+    if (!selected.length && /(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file)) continue;
     const named = ROUTER_CONFIG.test(file);
     if (!named && !/\.(json|ya?ml)$/i.test(file)) continue;
     let text;
-    try { if (fs.statSync(path.join(repo, file)).size > 400000) continue; text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { continue; }
+    try { if (fs.statSync(path.join(repo, file)).size > 400000) { incomplete = true; continue; } text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { incomplete = true; continue; }
     if (!named && !ROUTES_KEY.test(text)) continue;
     const n = (text.match(CONFIG_ROUTE_WORDS) || []).length;
     if (!n) continue;
     routes += n;
     files.push(file);
   }
-  return { routes, files };
+  return { routes, files, incomplete };
 }
 
 /** The lockfiles and the locked packages of the checkout (deps/scan-deps.cjs collect). Reads no network. */
@@ -212,8 +215,8 @@ function advise(opts) {
   const trustHeavy = sig.trust >= 150;
   const skipped = plan.skipped || {};
   const skip = (reason) => (Array.isArray(skipped[reason]) ? skipped[reason].length : typeof skipped[reason] === "number" ? skipped[reason] : (skipped[reason] && skipped[reason].count) || 0);
-  const tracked = git(opts.repo, ["ls-files"]).split("\n").filter(Boolean);
-  const config = opts.request === "change" ? { routes: 0, files: [] } : configRoutes(opts.repo, tracked);
+  const tracked = opts.request === "change" ? "" : git(opts.repo, ["ls-files", "-z"], null);
+  const config = opts.request === "change" ? { routes: 0, files: [] } : configRoutes(opts.repo, tracked === null ? null : tracked.split("\0").filter(Boolean), plan.scope);
   sig.configRoutes = config.routes;
   sig.configFiles = config.files.slice(0, 6);
   // One reading of the lockfiles (deps/scan-deps.cjs) for the dependency check, the dependency parsers, and round 2.
@@ -225,6 +228,7 @@ function advise(opts) {
   const steps = [];
   const questions = [];
   const warnings = [];
+  if (config.incomplete) warnings.push("Router configuration route counts may be incomplete: tracked files could not be listed, or an in-scope configuration was unreadable or exceeded the scan size limit.");
   if (opts.request === "change") {
     steps.push({ step: "diff review", doc: "DIFF-REVIEW.md", agents: 1, why: "the request is one change" });
   } else {

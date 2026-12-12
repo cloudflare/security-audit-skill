@@ -116,6 +116,41 @@ test("routes in router or proxy configuration give the entry-point pass; a direc
   assert.ok(!plain.steps.some((s) => ["entry-point pass", "dependency parsers"].includes(s.step)));
 });
 
+test("router advice respects the effective scope without losing planner-skipped configurations", () => {
+  const routes = Array.from({ length: 5 }, (_, i) => `location /r${i} { proxy_pass http://localhost; }`).join("\n");
+  const repo = repoWith({ "src/a.js": "module.exports = 1;\n", "deploy/nginx.conf": routes,
+    "deployment/nginx.conf": routes, "fixtures/nginx.conf": routes,
+    "配置/nginx.conf": routes, "large/routes.json": JSON.stringify({ routes: [{ path: "/a" }], padding: "x".repeat(200000) }) });
+  const cases = [
+    { args: ["--scope", "src"], files: [], routes: 0 },
+    { args: ["--exclude", "deploy", "--exclude", "deployment", "--exclude", "配置", "--exclude", "large"], files: [], routes: 0 },
+    { args: ["--scope", "./deploy/"], files: ["deploy/nginx.conf"], routes: 5 },
+    { args: ["--scope", "deploy/nginx.conf"], files: ["deploy/nginx.conf"], routes: 5 },
+    { args: ["--scope", "fixtures"], files: ["fixtures/nginx.conf"], routes: 5 },
+    { args: ["--scope", "deploy", "--scope", "fixtures", "--exclude", "deploy"], files: ["fixtures/nginx.conf"], routes: 5 },
+    { args: ["--scope", "配置"], files: ["配置/nginx.conf"], routes: 5 },
+    { args: ["--scope", "large"], files: ["large/routes.json"], routes: 1 },
+  ];
+  for (const row of cases) {
+    const a = advise(parseArgs(["--repo", repo, ...row.args]));
+    assert.deepEqual(a.signals.configFiles, row.files, row.args.join(" "));
+    assert.equal(a.signals.configRoutes, row.routes, row.args.join(" "));
+    assert.equal(a.steps.some((s) => s.step === "entry-point pass"), row.routes >= 5);
+  }
+});
+
+test("router advice discloses incomplete counts for unreadable or oversized in-scope configurations", () => {
+  const repo = repoWith({ "src/a.js": "module.exports = 1;\n", "deploy/nginx.conf": "location /a {}\n" });
+  fs.unlinkSync(path.join(repo, "deploy/nginx.conf"));
+  const missing = advise(parseArgs(["--repo", repo, "--scope", "deploy"]));
+  assert.ok(missing.warnings.some((w) => /router.*incomplete/i.test(w)));
+  fs.writeFileSync(path.join(repo, "deploy/nginx.conf"), "#".repeat(400001));
+  const large = advise(parseArgs(["--repo", repo, "--scope", "deploy"]));
+  assert.ok(large.warnings.some((w) => /router.*incomplete/i.test(w)));
+  const excluded = advise(parseArgs(["--repo", repo, "--scope", "src"]));
+  assert.ok(!excluded.warnings.some((w) => /router.*incomplete/i.test(w)));
+});
+
 test("the advice names the threat model file, also at a path that is not a known one", () => {
   const found = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", ".scanner/threat_model.md": "# Threat model\n" })]));
   assert.equal(found.threat_model, ".scanner/threat_model.md");
