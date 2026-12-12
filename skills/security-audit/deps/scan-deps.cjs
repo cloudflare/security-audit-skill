@@ -713,10 +713,15 @@ async function fetchSources(fetch, list, dir) {
       if (where.kind === "zip") childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
       else if (where.kind === "tar") {
         // A .gem or a Hex tarball is a plain tar that holds the source as one inner .tar.gz.
-        childProcess.execFileSync("tar", ["-xf", file, "-C", target, "--no-same-owner", "--no-same-permissions", where.inner]);
-        childProcess.execFileSync("tar", ["-xzf", path.join(target, where.inner), "-C", target, "--no-same-owner", "--no-same-permissions"]);
+        // Run tar from `dir` with relative paths: GNU tar on Windows reads the drive letter of an
+        // absolute path as a remote host ("Cannot connect to D:"), so it cannot unpack there.
+        const tarOpts = { cwd: dir };
+        const relFile = path.basename(file);
+        const relInner = `${name}/${where.inner}`;
+        childProcess.execFileSync("tar", ["-xf", relFile, "-C", name, "--no-same-owner", "--no-same-permissions", where.inner], tarOpts);
+        childProcess.execFileSync("tar", ["-xzf", relInner, "-C", name, "--no-same-owner", "--no-same-permissions"], tarOpts);
         fs.rmSync(path.join(target, where.inner));
-      } else childProcess.execFileSync("tar", ["-xzf", file, "-C", target, "--no-same-owner", "--no-same-permissions"]);
+      } else childProcess.execFileSync("tar", ["-xzf", path.basename(file), "-C", name, "--no-same-owner", "--no-same-permissions"], { cwd: dir });
       fs.rmSync(file);
       done.push(name);
     } catch (error) { failed.push(`${name}: ${error.message.slice(0, 120)}`); }

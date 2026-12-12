@@ -182,8 +182,8 @@ test("a .gem archive is unpacked from its inner data.tar.gz", async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-gem-"));
   fs.mkdirSync(path.join(work, "src", "lib"), { recursive: true });
   fs.writeFileSync(path.join(work, "src", "lib", "rack.rb"), "module Rack; end\n");
-  spawnSync("tar", ["-czf", path.join(work, "data.tar.gz"), "-C", path.join(work, "src"), "lib"]);
-  spawnSync("tar", ["-cf", path.join(work, "rack.gem"), "-C", work, "data.tar.gz"]);
+  spawnSync("tar", ["-czf", "data.tar.gz", "-C", "src", "lib"], { cwd: work });
+  spawnSync("tar", ["-cf", "rack.gem", "data.tar.gz"], { cwd: work });
   const gem = fs.readFileSync(path.join(work, "rack.gem"));
   const repo = repoWith({ "Gemfile.lock": "GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.8)\n\nDEPENDENCIES\n  rack\n" });
   const sources = path.join(work, "sources");
