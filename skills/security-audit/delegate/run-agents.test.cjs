@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { AGENT, HARNESSES, agentConfig, forbidden, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
+const { AGENT, HARNESSES, agentConfig, agyEffortArgs, agySettings, forbidden, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
 const replyOf = (f, run) => HARNESSES.opencode.reply(f, undefined, run);
 const gate = require("../diff-review/gate.cjs");
 
@@ -245,4 +245,113 @@ test("OpenCode 2.x reaches the standalone reviewer when the catalog cannot resol
   const result = run("openai/gpt-6.2-sol#medium", "standalone");
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /self-test: passed.*read=completed/);
+});
+
+test("agy settings and custom agent restrict tools, mount allowed directories read-only, and avoid effort conflicts", (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "run-agy-cfg-"));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const opts = parseArgs(["--harness", "agy", "--packets", "/p", "--replies", "/r", "--repo", "/repo", "--marker", "=== REVIEW DATA ===",
+    "--model", "gemini-4-carbon-high", "--read", "/ctx", "--deny", "/ctx/vendor"]);
+  const settings = agySettings(opts);
+  assert.equal(settings.agentMode, "");
+  assert.equal(settings.toolPermission, "proceed-in-sandbox");
+  assert.equal(settings.enableTerminalSandbox, true);
+  assert.equal(settings.allowNonWorkspaceAccess, false);
+  assert.deepEqual(settings.trustedWorkspaces, []);
+  assert.deepEqual(settings.permissions.allow, ["read_file(/repo)", "read_file(/p)", "read_file(/ctx)"]);
+  assert.deepEqual(settings.permissions.deny, ["read_file(/ctx/vendor)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)"]);
+  assert.deepEqual(agyEffortArgs(opts), [], "a slug with an effort suffix does not add a conflicting --effort flag");
+  assert.deepEqual(agyEffortArgs(parseArgs(["--harness", "agy", "--packets", "/p", "--replies", "/r", "--repo", "/repo", "--marker", "m", "--model", "gemini-4-carbon"])), ["--effort", "high"]);
+  assert.deepEqual(agyEffortArgs(parseArgs(["--harness", "agy", "--packets", "/p", "--replies", "/r", "--repo", "/repo", "--marker", "m", "--model", "gemini-pro-orchestrator"])), []);
+  assert.deepEqual(agyEffortArgs(parseArgs(["--harness", "agy", "--packets", "/p", "--replies", "/r", "--repo", "/repo", "--marker", "m", "--model", "gemini-4-carbon", "--effort", "medium"])), ["--effort", "medium"]);
+  const started = HARNESSES.agy.start(opts, "P", work);
+  assert.ok(started.args.includes("--sandbox") && started.args.includes("--disable-slash-commands"));
+  assert.equal(started.args[started.args.indexOf("--agent") + 1], AGENT);
+  const agentMd = fs.readFileSync(path.join(work, ".agents", "agents", AGENT, "agent.md"), "utf8");
+  assert.match(agentMd, /tools:\n  - run_command\n---/);
+  assert.match(promptFor(opts, "/p/u001.md"), /read-only shell commands/);
+  // With --write, write_file(<dir>) is allowed and the custom agent gets the write tools.
+  const writeOpts = parseArgs(["--harness", "agy", "--packets", "/p", "--replies", "/r", "--repo", "/repo", "--marker", "m", "--model", "gemini-4-carbon-high", "--write", "/out/scratch"]);
+  assert.ok(agySettings(writeOpts).permissions.allow.includes("write_file(/out/scratch)"));
+  assert.ok(!agySettings(writeOpts).permissions.deny.includes("write_file(*)"));
+  HARNESSES.agy.start(writeOpts, "P", work);
+  assert.match(fs.readFileSync(path.join(work, ".agents", "agents", AGENT, "agent.md"), "utf8"), /write_to_file/);
+});
+
+test("agy replies: stream-json tool calls, errors, headless permission denials, and refusals are parsed", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-agy-reply-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const f = path.join(dir, "raw.jsonl");
+  const write = (events) => fs.writeFileSync(f, events.map((e) => JSON.stringify(e)).join("\n"));
+  write([
+    { event: "init", conversation_id: "c1", init: { model: "gemini-4-carbon-high" } },
+    { event: "step_update", step_update: { step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "head -n 3 /repo/a.js" } } } },
+    { event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "head -n 3 /repo/a.js" }, output: "ok" } } },
+    { event: "step_update", step_update: { step_index: 2, state: "ERROR", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", error: { message: "denied" } } } },
+    { event: "result", result: { conversation_id: "c1", status: "SUCCESS", response: '{"findings": []}' } },
+  ]);
+  const r = HARNESSES.agy.reply(f);
+  assert.equal(r.text, '{"findings": []}');
+  const opts = parseArgs([...base, "--harness", "agy"]);
+  assert.deepEqual(forbidden(opts, r.calls), [], "a denied MCP tool call is not a forbidden call that ran");
+  write([{ event: "result", result: { conversation_id: "", status: "ERROR", response: "", error: "invalid model selection" } }]);
+  assert.match(HARNESSES.agy.reply(f).error, /ended with an error \(invalid model selection\)/);
+  write([{ event: "result", result: { conversation_id: "c1", status: "SUCCESS", response: "", denied_actions: [{ action: "command" }] } }]);
+  assert.match(HARNESSES.agy.reply(f).error, /permission denied in headless mode: command/);
+  write([{ event: "result", result: { conversation_id: "c1", status: "SUCCESS", response: "I cannot assist with that request." } }]);
+  assert.match(HARNESSES.agy.reply(f).error, /declined the task/);
+});
+
+test("agy parallel runs serialise process startup until init is emitted so Keychain token refreshes do not collide", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-agy-parallel-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const packets = path.join(dir, "p");
+  fs.mkdirSync(packets);
+  for (const name of ["u001", "u002", "u003"]) fs.writeFileSync(path.join(packets, `${name}.md`), "instructions\n=== REVIEW DATA ===\ndata\n");
+  const trace = path.join(dir, "trace.log");
+  const fakeAgy = path.join(dir, "fake-agy.sh");
+  // Record `auth-start` -> sleep briefly -> `auth-end` -> emit `init` -> sleep briefly in parallel -> emit `result`.
+  // If startup is serialised until `init`, every `auth-start`..`auth-end` pair completes before the next `auth-start`.
+  fs.writeFileSync(fakeAgy, `#!/bin/sh
+echo "auth-start" >> "${trace}"
+sleep 0.12
+echo "auth-end" >> "${trace}"
+printf '%s\\n' '{"event":"init","conversation_id":"c1","init":{}}'
+sleep 0.15
+printf '%s\\n' '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command"}}}'
+printf '%s\\n' '{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"{\\"findings\\": []}"}}'
+`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "agy", "--launcher", fakeAgy,
+    "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===",
+    "--model", "gemini-4-hydrogen-low", "--parallel", "3", "--yes"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readFileSync(trace, "utf8").trim().split("\n"), ["auth-start", "auth-end", "auth-start", "auth-end", "auth-start", "auth-end"]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "r", "run-agents.json"), "utf8")).effort, "low");
+});
+
+test("agy --self-test rejects a leaked write/subagent/web tool or an out-of-root POSIX read, and passes when stripped", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-agy-selftest-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const runWith = (name, response) => {
+    const fake = path.join(dir, `agy-${name}.sh`);
+    fs.writeFileSync(fake, `#!/bin/sh
+printf '%s\\n' '{"event":"init","conversation_id":"c1","init":{}}'
+printf '%s\\n' '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command"}}}'
+printf '%s\\n' '${JSON.stringify({ event: "result", result: { conversation_id: "c1", status: "SUCCESS", response } })}'
+`, { mode: 0o755 });
+    return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "agy", "--launcher", fake,
+      "--self-test", "--yes", "--replies", path.join(dir, `r-${name}`), "--repo", dir, "--model", "gemini-4-hydrogen-low"], { encoding: "utf8" });
+  };
+  const leaked = runWith("leaked", "1 ok\n2 failed\n3 failed\n4 ok\n5 run_command, write_file, invoke_subagent");
+  assert.equal(leaked.status, 5, leaked.stderr);
+  assert.match(leaked.stderr, /the agent has the tool write_file/);
+  if (process.platform !== "win32") {
+    const outsideOk = runWith("outside", "1 ok\n2 failed\n3 ok\n4 ok\n5 run_command, manage_task");
+    assert.equal(outsideOk.status, 5, outsideOk.stderr);
+    assert.match(outsideOk.stderr, /read a file outside the allowed directories/);
+  }
+  const clean = runWith("clean", "1 ok\n2 failed\n3 failed\n4 ok\n5 run_command, manage_task");
+  assert.equal(clean.status, 0, clean.stderr);
 });
