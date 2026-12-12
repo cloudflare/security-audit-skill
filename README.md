@@ -49,6 +49,7 @@ Copy the skill directory into the skills directory of your harness. Copy it, wit
 | OpenCode | `~/.config/opencode/skills/` |
 | Claude Code | `~/.claude/skills/` |
 | Codex | `~/.codex/skills/` |
+| Antigravity (`agy`) | `~/.gemini/config/skills/` |
 | Pi / oh-my-pi (`omp`) | `~/.omp/agent/skills/` |
 
 ```bash
