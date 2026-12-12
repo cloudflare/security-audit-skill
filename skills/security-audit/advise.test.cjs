@@ -6,12 +6,13 @@ const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const { advise, parseArgs, render } = require("./advise.cjs");
 
-function repoWith(files) {
+function repoWith(files, { git = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
   for (const [name, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), content);
   }
+  if (!git) return dir;
   spawnSync("git", ["init", "-q"], { cwd: dir });
   spawnSync("git", ["add", "."], { cwd: dir });
   spawnSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "x"], { cwd: dir });
@@ -194,4 +195,84 @@ test("a full audit asks whether the code is high-stakes and offers the second un
   const asked = advise(parseArgs(["--repo", repo])).questions.filter((q) => /second unit pass|--also/.test(q));
   assert.equal(asked.length, 1);
   assert.match(asked[0], /second full audit into another directory[^?]*final-report\.cjs --also/);
+});
+
+// A proxy configuration with five routes: enough for the entry-point pass (ENTRY_CONFIG_ROUTES).
+const NGINX = Array.from({ length: 5 }, (_, i) => `server {\n  location /r${i}/ {\n    proxy_pass http://upstream;\n  }\n}`).join("\n");
+
+test("route configuration outside the effective scope adds no route and no entry-point pass", () => {
+  const files = { "src/lib.js": "export const a = 1;\n", "deploy/nginx.conf": NGINX };
+  const all = advise(parseArgs(["--repo", repoWith(files)]));
+  assert.equal(all.signals.configRoutes, 5);
+  assert.deepEqual(all.signals.configFiles, ["deploy/nginx.conf"]);
+  assert.ok(all.steps.some((s) => s.step === "entry-point pass"));
+  for (const args of [["--scope", "src"], ["--exclude", "deploy"]]) {
+    const a = advise(parseArgs(["--repo", repoWith(files), ...args]));
+    assert.equal(a.signals.configRoutes, 0, args.join(" "));
+    assert.deepEqual(a.signals.configFiles, [], args.join(" "));
+    assert.ok(!a.steps.some((s) => s.step === "entry-point pass"), args.join(" "));
+  }
+});
+
+test("--scope . keeps the filter that skips dependencies and fixtures", () => {
+  const repo = repoWith({ "src/a.py": "X = 1\n", "node_modules/dep/nginx.conf": NGINX, "fixtures/nginx.conf": NGINX });
+  assert.equal(advise(parseArgs(["--repo", repo, "--scope", "."])).signals.configRoutes, 0, "`.` is the whole repository, not a named path");
+  assert.equal(advise(parseArgs(["--repo", repo, "--scope", "node_modules"])).signals.configRoutes, 5, "a named dependency directory is read");
+});
+
+test("a route configuration that the user names counts in a directory that the default filter skips", () => {
+  const repo = repoWith({ "src/a.py": "X = 1\n", "fixtures/nginx.conf": NGINX });
+  assert.equal(advise(parseArgs(["--repo", repo])).signals.configRoutes, 0, "fixtures are not the repository's own configuration");
+  for (const scope of ["fixtures", "fixtures/nginx.conf"]) {
+    const named = advise(parseArgs(["--repo", repo, "--scope", scope]));
+    assert.equal(named.signals.configRoutes, 5, scope);
+    assert.deepEqual(named.signals.configFiles, ["fixtures/nginx.conf"], scope);
+    assert.ok(named.steps.some((s) => s.step === "entry-point pass"), scope);
+  }
+});
+
+test("route configuration counts in a directory that is not a git checkout, and one too large to read is reported", () => {
+  const noGit = advise(parseArgs(["--repo", repoWith({ "a.py": "X = 1\n", "deploy/nginx.conf": NGINX }, { git: false })]));
+  assert.equal(noGit.signals.configRoutes, 5);
+  assert.deepEqual(noGit.signals.configFiles, ["deploy/nginx.conf"]);
+  assert.ok(!noGit.warnings.some((w) => /Route advice may be incomplete/.test(w)), "a walk of a plain directory is not a gap");
+  const big = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "deploy/ingress.yaml": `routes:\n${"  - path: /x\n".repeat(40000)}` })]));
+  assert.equal(big.signals.configRoutes, 0);
+  assert.ok(big.warnings.some((w) => /Route advice may be incomplete: 1 router or proxy configuration file is larger than 400000 bytes/.test(w)), big.warnings.join(" | "));
+  // A .git that git cannot read is a checkout whose files git could not list: the walk misses ignored files.
+  const broken = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
+  fs.mkdirSync(path.join(broken, ".git"));
+  fs.writeFileSync(path.join(broken, ".git", "junk"), "not a repository\n");
+  fs.mkdirSync(path.join(broken, "deploy"));
+  fs.writeFileSync(path.join(broken, "deploy", "nginx.conf"), NGINX);
+  const brokenGit = advise(parseArgs(["--repo", broken]));
+  assert.equal(brokenGit.signals.configRoutes, 5);
+  assert.ok(brokenGit.warnings.some((w) => /git could not list the files of this checkout/.test(w)), brokenGit.warnings.join(" | "));
+  // An empty checkout has nothing to list, and is not a gap.
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
+  spawnSync("git", ["init", "-q"], { cwd: empty });
+  assert.ok(!advise(parseArgs(["--repo", empty])).warnings.some((w) => /Route advice may be incomplete/.test(w)));
+  // A large file with no configuration name counts when its head holds a routes key.
+  const unnamed = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "deploy/values.yaml": `routes:\n${"  - path: /x\n".repeat(40000)}` })]));
+  assert.equal(unnamed.signals.configRoutes, 0);
+  assert.ok(unnamed.warnings.some((w) => /Route advice may be incomplete: 1 router or proxy configuration file is larger than 400000 bytes/.test(w)), unnamed.warnings.join(" | "));
+  // A large file that is not a configuration, such as a lockfile, is not an unread route configuration.
+  const lockfile = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "package-lock.json": JSON.stringify({ packages: Object.fromEntries(Array.from({ length: 12000 }, (_, i) => [`node_modules/p${i}`, { version: "1.0.0", resolved: `https://registry.npmjs.org/p${i}/-/p${i}-1.0.0.tgz` }])) }) })]));
+  assert.ok(!lockfile.warnings.some((w) => /Route advice may be incomplete/.test(w)), lockfile.warnings.join(" | "));
+});
+
+test("a link to a configuration outside the checkout is reported, not followed", (t) => {
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "advise-outside-"));
+  fs.writeFileSync(path.join(outside, "nginx.conf"), NGINX);
+  const repo = repoWith({ "src/a.py": "X = 1\n" });
+  let linked = true;
+  try { fs.symlinkSync(path.join(outside, "nginx.conf"), path.join(repo, "nginx-link.conf")); } catch { linked = false; }
+  if (!linked) return t.skip("this platform does not create a symbolic link");
+  {
+    const a = advise(parseArgs(["--repo", repo]));
+    assert.equal(a.signals.configRoutes, 0, "a link to a file outside the checkout adds no route");
+    assert.ok(a.warnings.some((w) => /could not be read \(a link, a special file, or a read error\)/.test(w)), a.warnings.join(" | "));
+  }
+  // The planner reads every file it lists, so an unreadable file stops the plan before the route scanner: the counter
+  // is left for a file that disappears or fails between the listing and the read.
 });

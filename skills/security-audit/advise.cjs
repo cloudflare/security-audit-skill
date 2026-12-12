@@ -114,23 +114,63 @@ function execution(repo) {
   return { possible, notes, emptySubmodules: empty };
 }
 
-/** The routes that the router and proxy configuration files of the checkout define, and those files. */
-function configRoutes(repo, tracked) {
+/**
+ * The routes that the router and proxy configuration files of the checkout define, and those files. Only the files in
+ * the effective scope are read: a configuration that the audit leaves out must not add an entry-point pass. The files
+ * are the planner's own list (plan-units.cjs listFiles), so a configuration that the planner skips for unit review, and
+ * a directory that is not a git checkout, still count.
+ */
+function configRoutes(repo, listed, scopes) {
+  // A path that the user names, to read a configuration in a directory that the filter below skips. `.` names the
+  // whole repository, not a file: it does not turn the filter off.
+  const include = planner.scopeParts(scopes).include.filter((s) => s && s !== ".");
+  const named = (file) => include.some((s) => file === s || file.startsWith(`${s}/`));
+  // The first bytes of a file, for a file too large to read: its head says whether it can hold routes.
+  const head = (file) => {
+    const fd = fs.openSync(file, "r");
+    try { const buffer = Buffer.alloc(65536); return buffer.subarray(0, fs.readSync(fd, buffer, 0, 65536, 0)).toString("utf8"); } finally { fs.closeSync(fd); }
+  };
+  // The checkout's own path, to reject a path that resolves outside it through a linked parent directory.
+  let root = null;
+  try { root = fs.realpathSync(repo); } catch { root = null; }
+  const within = (file) => {
+    if (!root) return true;
+    try {
+      // Windows resolves the same path with either case, and a checkout at a filesystem root already ends in a separator.
+      const [real, base] = process.platform === "win32" ? [fs.realpathSync(path.join(repo, file)).toLowerCase(), root.toLowerCase()] : [fs.realpathSync(path.join(repo, file)), root];
+      return real === base || real.startsWith(base.endsWith(path.sep) ? base : `${base}${path.sep}`);
+    } catch { return false; }
+  };
   let routes = 0;
+  let oversized = 0;
+  let unreadable = 0;
   const files = [];
-  for (const file of tracked) {
-    if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file)) continue;
-    const named = ROUTER_CONFIG.test(file);
-    if (!named && !/\.(json|ya?ml)$/i.test(file)) continue;
+  for (const file of listed) {
+    if (!planner.inScope(file, scopes)) continue;
+    // Dependencies, vendored code, and fixtures are not the repository's own configuration, unless the user names one.
+    if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file) && !named(file)) continue;
+    const routerConfig = ROUTER_CONFIG.test(file);
+    if (!routerConfig && !/\.(json|ya?ml)$/i.test(file)) continue;
     let text;
-    try { if (fs.statSync(path.join(repo, file)).size > 400000) continue; text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { continue; }
-    if (!named && !ROUTES_KEY.test(text)) continue;
+    try {
+      // A link or a special file is not the repository's own configuration: reading it would follow the target, which
+      // can be outside the checkout, and a fifo would block. A path whose parent is a link is checked by its real path.
+      if (!fs.lstatSync(path.join(repo, file)).isFile() || !within(file)) { unreadable += 1; continue; }
+      if (fs.statSync(path.join(repo, file)).size > 400000) {
+        // A large file counts as an unread configuration only when its name or its head says that it holds routes: a
+        // large lockfile or data file is not one, and must not report an incomplete route count.
+        if (routerConfig || ROUTES_KEY.test(head(path.join(repo, file)))) oversized += 1;
+        continue;
+      }
+      text = fs.readFileSync(path.join(repo, file), "utf8");
+    } catch { unreadable += 1; continue; }
+    if (!routerConfig && !ROUTES_KEY.test(text)) continue;
     const n = (text.match(CONFIG_ROUTE_WORDS) || []).length;
     if (!n) continue;
     routes += n;
     files.push(file);
   }
-  return { routes, files };
+  return { routes, files, oversized, unreadable };
 }
 
 /** The lockfiles and the locked packages of the checkout (deps/scan-deps.cjs collect). Reads no network. */
@@ -212,8 +252,10 @@ function advise(opts) {
   const trustHeavy = sig.trust >= 150;
   const skipped = plan.skipped || {};
   const skip = (reason) => (Array.isArray(skipped[reason]) ? skipped[reason].length : typeof skipped[reason] === "number" ? skipped[reason] : (skipped[reason] && skipped[reason].count) || 0);
-  const tracked = git(opts.repo, ["ls-files"]).split("\n").filter(Boolean);
-  const config = opts.request === "change" ? { routes: 0, files: [] } : configRoutes(opts.repo, tracked);
+  // The route configuration of the checkout: the file list of the planner (git, or a walk when the directory is not a
+  // checkout), read in the effective scope of the plan, so that a configuration the audit leaves out counts nothing.
+  const listed = opts.request === "change" ? { files: [], source: "none" } : planner.listFiles(opts.repo);
+  const config = opts.request === "change" ? { routes: 0, files: [], oversized: 0, unreadable: 0 } : configRoutes(opts.repo, listed.files, plan.scope);
   sig.configRoutes = config.routes;
   sig.configFiles = config.files.slice(0, 6);
   // One reading of the lockfiles (deps/scan-deps.cjs) for the dependency check, the dependency parsers, and round 2.
@@ -271,6 +313,11 @@ function advise(opts) {
     }
   }
   if (exec.emptySubmodules.length) warnings.push(`Submodules are not checked out (${exec.emptySubmodules.join(", ")}): no unit reads them. Ask the user to check them out when they hold security code.`);
+  if (config.oversized) warnings.push(`Route advice may be incomplete: ${config.oversized} router or proxy configuration ${config.oversized === 1 ? "file is" : "files are"} larger than 400000 bytes and ${config.oversized === 1 ? "was" : "were"} not read, so the route count can be low. Give ${config.oversized === 1 ? "it" : "them"} to a reviewer with --scope when ${config.oversized === 1 ? "it" : "they"} decides a security check.`);
+  if (config.unreadable) warnings.push(`Route advice may be incomplete: ${config.unreadable} in-scope router or proxy configuration ${config.unreadable === 1 ? "file" : "files"} could not be read (a link, a special file, or a read error), so the route count can be low.`);
+  // A walk of a directory that is not a checkout is how the planner reads it too, and is complete. A walk of a directory
+  // that has a .git means git could not list the files: then ignored files and the contents of submodules are missing.
+  if (listed.files.length && listed.source === "walk" && fs.existsSync(path.join(opts.repo, ".git"))) warnings.push("Route advice may be incomplete: git could not list the files of this checkout, so the route configuration comes from a walk of the worktree, which misses ignored files and the contents of submodules.");
   if (skip("generated")) warnings.push(`The planner skips ${skip("generated")} files as generated. When a generated file is the code that runs, its template or source is the place of a defect: check that a unit reads it.`);
   if (skip("large data file")) warnings.push(`The planner skips ${skip("large data file")} large data files. A code template or a schema that drives authorization in that list is not reviewed: list them in plan.json and give them to a reviewer with --scope.`);
 
