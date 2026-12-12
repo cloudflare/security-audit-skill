@@ -855,7 +855,9 @@ test("sourceDirs never reads outside the context directory", () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "cu-version-"));
   const ctx = path.join(work, "ctx");
   fs.mkdirSync(path.join(ctx, "npm-safe-1.0.0"), { recursive: true });
+  fs.mkdirSync(path.join(ctx, "npm-epoch-1!2.0"), { recursive: true });
   fs.mkdirSync(path.join(work, "escaped"), { recursive: true });
   assert.deepEqual(sourceDirs([ctx], "npm", "safe", ["1.0.0"]), [path.join(ctx, "npm-safe-1.0.0")]);
+  assert.deepEqual(sourceDirs([ctx], "npm", "epoch", ["1!2.0"]), [path.join(ctx, "npm-epoch-1!2.0")]);
   assert.deepEqual(sourceDirs([ctx], "npm", "evil", ["1.0.0/../../escaped"]), []);
 });
