@@ -26,7 +26,7 @@ What to expect:
 - Findings are strong leads from reading the code, not proof: the default audit runs no code. Confirm them before you act.
 - Two runs find different defects. For important code, let the agent run it twice; it merges both runs into one report.
 
-Needs: a coding agent with sub-agents (OpenCode, Claude Code, Codex, or Pi / oh-my-pi; see the table under Install), Node.js 18 or later, and git.
+Needs: a coding agent with sub-agents (OpenCode, Claude Code, Codex, GitHub Copilot, or Pi / oh-my-pi; see the table under Install), Node.js 18 or later, and git.
 
 To install it, give your agent this README and ask it to install the skill (`For agents`, `Install`).
 
@@ -49,6 +49,7 @@ Copy the skill directory into the skills directory of your harness. Copy it, wit
 | OpenCode | `~/.config/opencode/skills/` |
 | Claude Code | `~/.claude/skills/` |
 | Codex | `~/.codex/skills/` |
+| GitHub Copilot | `~/.copilot/skills/` (or `.github/skills/` per repository) |
 | Pi / oh-my-pi (`omp`) | `~/.omp/agent/skills/` |
 
 ```bash
@@ -67,6 +68,7 @@ Tested on one small repository (5 units), with `gpt-6.1-sol` and `claude-opus-5-
 | OpenCode | 1.18.34 | done, 40 min | done, 36 min | none |
 | Claude Code | 2.1.318 | done, 19 min | done, 18 min | none |
 | Codex | 0.166.0 | done, 26 min | not tested yet | driver with `--sandbox danger-full-access`; see `DELEGATION.md` |
+| GitHub Copilot | 1.0.124-3 | not tested yet | not tested yet | `run-agents.cjs --harness copilot` (self-test passed); see `DELEGATION.md` |
 | Pi / oh-my-pi (`omp`) | 18.16.0 | done, 37 min | not tested yet | this run started the reviewers with `run-agents.cjs --harness opencode`; use the native OMP reviewers of `DELEGATION.md` instead |
 
 All finished runs found the same core defects. Run time and findings vary between runs.

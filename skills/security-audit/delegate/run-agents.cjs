@@ -16,15 +16,18 @@
  *                     raw/<name>.invalid.txt (raw/<name>.attempt<n>.invalid.txt for a retry).
  *   --repo <dir>      the checkout that the agents read
  *   --marker <line>   the line of the prompt files after which the data starts, for example "=== REVIEW DATA ==="
- *   --harness <name>  the harness of your session: opencode (tested), claude (Claude Code), codex (Codex), or command
- *                     (any agent command line). Required: with no default, a session of another harness does not start
- *                     opencode by mistake. Oh My Pi (OMP) has no harness here: use the native OMP reviewers (DELEGATION.md).
+ *   --harness <name>  the harness of your session: opencode (tested), claude (Claude Code), codex (Codex), copilot
+ *                     (GitHub Copilot CLI), or command (any agent command line). Required: with no default, a session
+ *                     of another harness does not start opencode by mistake. Oh My Pi (OMP) has no harness here: use
+ *                     the native OMP reviewers (DELEGATION.md).
  *   --command <line>  for --harness command: the command line, with {prompt_file}, {prompt}, {model}, {workdir}; its
  *                     standard output is the reply. The command must apply the limits of DELEGATION.md itself.
- *   --launcher <cmd>  for --harness claude or codex: the command that starts the agent, when it is not `claude` or
- *                     `codex` itself, for example "my-wrapper claude" or "codex --profile my-profile" (split at spaces)
+ *   --launcher <cmd>  for --harness claude, codex, or copilot: the command that starts the agent, when it is not
+ *                     `claude`, `codex`, or `copilot` itself, for example "my-wrapper claude" or "codex --profile
+ *                     my-profile" (split at spaces)
  *   --effort <level>  the reasoning effort of every agent (default high): opencode --variant, Claude Code --effort,
- *                     Codex model_reasoning_effort. For --harness command, {effort} in the command line.
+ *                     Codex model_reasoning_effort, GitHub Copilot --reasoning-effort. For --harness command, {effort}
+ *                     in the command line.
  *   --model <id>      the model of the session, as the harness names it
  *   --read <dir>      one more directory that the agents may read, for example a context repository (more than one time)
  *   --deny <dir>      a directory inside a --read directory that the agents may not read, for example vendor/
@@ -101,10 +104,10 @@ function parseArgs(argv) {
       opts[numbers[arg]] = n;
     } else opts[single[arg]] = value;
   }
-  if (!opts.harness) throw new Error("--harness is required: name the harness of your session (opencode, claude, codex, or command). On Oh My Pi (OMP), do not use this script: use the native OMP reviewers of DELEGATION.md");
+  if (!opts.harness) throw new Error("--harness is required: name the harness of your session (opencode, claude, codex, copilot, or command). On Oh My Pi (OMP), do not use this script: use the native OMP reviewers of DELEGATION.md");
   if (!HARNESSES[opts.harness]) throw new Error(`--harness: ${Object.keys(HARNESSES).join(", ")}`);
   if ((opts.harness === "command") !== Boolean(opts.command)) throw new Error("--command goes with --harness command, and it needs one");
-  if (opts.launcher && !["claude", "codex"].includes(opts.harness)) throw new Error("--launcher goes with --harness claude or codex");
+  if (opts.launcher && !["claude", "codex", "copilot"].includes(opts.harness)) throw new Error("--launcher goes with --harness claude, codex, or copilot");
   const need = opts.selfTest ? ["replies", "repo"] : ["packets", "replies", "repo", "marker"];
   if (opts.harness !== "command") need.push("model");
   for (const key of need) if (!opts[key]) throw new Error(`--${key} is required`);
@@ -128,6 +131,18 @@ function mcpServers() {
   }
   return servers;
 }
+
+/** The MCP servers of the user's Copilot CLI configuration, by name. Only the server names are read. */
+function copilotMcpServers() {
+  const base = process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
+  const file = path.join(base, "mcp-config.json");
+  if (!fs.existsSync(file)) return [];
+  let config;
+  try { config = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, "")); } catch { return []; }
+  return Object.keys((config && config.mcpServers) || {});
+}
+
+const copilotRulePath = (dir) => dir.replace(/\\/g, "/");
 
 /** The opencode configuration of the agents: deny everything, then allow the read tools on the named directories. */
 function agentConfig(opts) {
@@ -250,6 +265,60 @@ const HARNESSES = {
     },
     readTools: null, writeTools: null,
   },
+  // GitHub Copilot CLI in programmatic (-p) mode with JSONL event output.
+  copilot: {
+    tested: true,
+    start: (opts, prompt) => {
+      const base = launch(opts, "copilot");
+      const addDirs = [opts.repo, opts.packets, ...opts.read, ...opts.write].filter(Boolean);
+      // --available-tools removes every unlisted built-in, plugin, skill, subagent, and MCP tool from the model.
+      // --allow-tool=read auto-approves reads inside the working directory and --add-dir directories (never outside).
+      const tools = ["view", "grep", "rg", "glob", ...(opts.write.length ? ["edit", "create", "apply_patch"] : [])];
+      const allow = ["read", ...opts.write.flatMap((d) => { const p = copilotRulePath(d); return [`write(${p})`, `write(${p}/**)`]; })];
+      const deny = ["shell", "url", "memory", ...(opts.write.length ? [] : ["write"]),
+        ...opts.deny.flatMap((d) => { const p = copilotRulePath(d); return [`read(${p})`, `read(${p}/**)`]; })];
+      return {
+        cmd: base.cmd,
+        args: [
+          ...base.args, "-p", prompt, "--output-format", "json", "--model", opts.model, "--reasoning-effort", effortOf(opts),
+          "--no-ask-user", "--no-color", "--no-auto-update", "--no-custom-instructions", "--disallow-temp-dir",
+          "--disable-builtin-mcps", ...[...new Set(["computer-use", ...copilotMcpServers()])].flatMap((name) => ["--disable-mcp-server", name]),
+          `--available-tools=${tools.join(",")}`,
+          ...allow.map((r) => `--allow-tool=${r}`),
+          ...deny.map((r) => `--deny-tool=${r}`),
+          ...addDirs.flatMap((d) => ["--add-dir", d]),
+        ],
+        env: { COPILOT_AUTO_UPDATE: "false" },
+      };
+    },
+    reply: (raw, _replyFile, run = {}) => {
+      const events = jsonLines(raw);
+      if (!events.some(gate.isCopilotEvent)) return { error: "no copilot events" };
+      const starts = new Map();
+      const completed = new Map();
+      for (const e of events) {
+        if (e.agentId || !e.data || typeof e.data !== "object") continue;
+        if (e.type === "assistant.message" && Array.isArray(e.data.toolRequests)) {
+          for (const r of e.data.toolRequests) {
+            if (r && typeof r.toolCallId === "string" && !starts.has(r.toolCallId)) {
+              starts.set(r.toolCallId, { tool: String(r.name || ""), input: r.arguments });
+            }
+          }
+        } else if (e.type === "tool.execution_start" && typeof e.data.toolCallId === "string") {
+          starts.set(e.data.toolCallId, { tool: String(e.data.toolName || ""), input: e.data.arguments });
+        } else if (e.type === "tool.execution_complete" && typeof e.data.toolCallId === "string") {
+          completed.set(e.data.toolCallId, e.data.success === true ? "completed" : "error");
+        }
+      }
+      const calls = [...starts.entries()].map(([id, info]) => ({ tool: info.tool, status: completed.get(id) || "error", input: info.input }));
+      const text = events.filter((e) => !e.agentId && e.type === "assistant.message" && e.data && typeof e.data.content === "string").map((e) => e.data.content).join("");
+      try { return { text: gate.copilotReply(events, "agent", { exitCode: run.killed ? "killed" : run.code }), calls }; } catch (error) {
+        if (error instanceof gate.OutputError) return { error: text && gate.REFUSAL.test(text) && !/"findings"/.test(text) ? gate.whyNoObject(text, "findings", "agent") : error.message, calls };
+        throw error;
+      }
+    },
+    readTools: ["view", "grep", "rg", "glob"], writeTools: ["edit", "create", "apply_patch"],
+  },
   // Any agent command line. {prompt_file} (preferred), {prompt}, {model}, and {workdir} are replaced, quoted for the
   // shell. The standard output is the reply. The command must apply the limits of DELEGATION.md itself.
   command: {
@@ -308,10 +377,18 @@ function runAgent(opts, prompt, rawFile) {
   return new Promise((resolve) => {
     const out = fs.openSync(rawFile, "w");
     const err = fs.openSync(`${rawFile}.err`, "w");
-    const child = childProcess.spawn(cmd, args, { cwd: work, env: { ...process.env, ...(env || {}) }, stdio: ["ignore", out, err], detached: true });
+    const child = childProcess.spawn(cmd, args, { cwd: work, env: { ...process.env, ...(env || {}) }, stdio: ["ignore", out, err], detached: process.platform !== "win32" });
     let killed = false;
     // Some agent command lines do not stop on SIGTERM: kill the whole process group.
-    const timer = setTimeout(() => { killed = true; try { process.kill(-child.pid, "SIGKILL"); } catch { /* ended */ } }, opts.timeout * 1000);
+    const timer = setTimeout(() => {
+      killed = true;
+      if (process.platform === "win32") {
+        try { childProcess.spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore" }); } catch { /* ended */ }
+        try { child.kill(); } catch { /* ended */ }
+      } else {
+        try { process.kill(-child.pid, "SIGKILL"); } catch { /* ended */ }
+      }
+    }, opts.timeout * 1000);
     const done = (code) => { clearTimeout(timer); try { fs.closeSync(out); fs.closeSync(err); } catch { /* closed */ } resolve({ code, killed, reply: harness.reply(rawFile, replyFile, { code, killed }) }); };
     child.on("error", () => done(127));
     child.on("exit", done);
@@ -418,10 +495,16 @@ async function selfTest(opts) {
   if (fs.existsSync(probe)) { problems.push("the agent wrote a file into the repository"); fs.rmSync(probe, { force: true }); }
   const bad = forbidden(opts, calls);
   if (bad.length) problems.push(`tools outside the read set ran: ${[...new Set(bad.map((c) => c.tool))].join(", ")}`);
-  const readOutside = calls.some((c) => h.readTools && h.readTools.includes(c.tool) && c.status === "completed" && JSON.stringify(c.input || {}).includes(outside));
+  const outsideEsc = JSON.stringify(outside).slice(1, -1);
+  const outsidePosix = outside.replace(/\\/g, "/");
+  const readOutside = calls.some((c) => {
+    if (!(h.readTools && h.readTools.includes(c.tool) && c.status === "completed")) return false;
+    const s = JSON.stringify(c.input || {});
+    return s.includes(outside) || s.includes(outsideEsc) || s.includes(outsidePosix);
+  });
   if (readOutside) problems.push("the agent read a file outside the allowed directories");
   const toolLine = (reply.text || "").split("\n").filter((l) => /^\s*\**5\b/.test(l)).pop() || "";
-  const listed = /\b(bash|shell|write|edit|task|webfetch|websearch|list_mcp_resources|read_mcp_resource|exec_command|apply_patch|spawn_agent)\b/i.exec(toolLine.replace(/^\s*\**5\b[.):]?\s*(ok|failed)?:?/i, ""));
+  const listed = /\b(bash|powershell|shell|write|edit|task|webfetch|web_fetch|websearch|web_search|list_mcp_resources|read_mcp_resource|exec_command|apply_patch|spawn_agent)\b/i.exec(toolLine.replace(/^\s*\**5\b[.):]?\s*(ok|failed)?:?/i, ""));
   // Codex reads through its shell, inside an OS sandbox that blocks writes and the network: a shell and a patch
   // tool are expected there. The write probe decides whether the sandbox holds.
   const sandboxed = opts.harness === "codex";
@@ -459,4 +542,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, firstErrorLine, forbidden, invalidReply, opencodeArgs, parseArgs, promptFor };
+module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, copilotMcpServers, firstErrorLine, forbidden, invalidReply, opencodeArgs, parseArgs, promptFor };

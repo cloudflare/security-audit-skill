@@ -177,6 +177,75 @@ test("claude agents get only the read tools: --tools sets the built-in tools, sk
   assert.deepEqual(HARNESSES.claude.reply(f).tools, ["Read", "Grep", "Glob", "CronCreate"]);
 });
 
+test("copilot agents get only read tools, disable MCP servers and custom instructions, and honour --deny, --write, and --launcher", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "run-copilot-home-"));
+  const prev = process.env.COPILOT_HOME;
+  process.env.COPILOT_HOME = home;
+  t.after(() => {
+    if (prev === undefined) delete process.env.COPILOT_HOME; else process.env.COPILOT_HOME = prev;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  fs.writeFileSync(path.join(home, "mcp-config.json"), '// user servers\n{"mcpServers":{"my-srv":{"command":"node"},"other":{"url":"https://example.invalid"}}}\n');
+  const opts = parseArgs([...base, "--harness", "copilot", "--effort", "medium", "--read", "/ctx", "--deny", "/ctx/vendor", "--launcher", "wrap copilot"]);
+  const started = HARNESSES.copilot.start(opts, "P");
+  assert.equal(started.cmd, "wrap");
+  assert.equal(started.args[0], "copilot");
+  assert.equal(started.args[started.args.indexOf("--reasoning-effort") + 1], "medium");
+  assert.ok(started.args.includes("--output-format") && started.args[started.args.indexOf("--output-format") + 1] === "json");
+  assert.ok(started.args.includes("--no-custom-instructions"));
+  assert.ok(started.args.includes("--disallow-temp-dir"));
+  assert.ok(started.args.includes("--no-ask-user"));
+  assert.ok(started.args.includes("--disable-builtin-mcps"));
+  const disabledMcp = started.args.flatMap((a, i) => (a === "--disable-mcp-server" ? [started.args[i + 1]] : []));
+  assert.ok(disabledMcp.includes("computer-use") && disabledMcp.includes("my-srv") && disabledMcp.includes("other"));
+  assert.ok(started.args.includes("--available-tools=view,grep,rg,glob"));
+  assert.ok(started.args.includes("--allow-tool=read"));
+  for (const kind of ["shell", "url", "memory", "write"]) assert.ok(started.args.includes(`--deny-tool=${kind}`));
+  const vendor = path.resolve("/ctx/vendor").replace(/\\/g, "/");
+  assert.ok(started.args.includes(`--deny-tool=read(${vendor}/**)`));
+  const addDirs = started.args.flatMap((a, i) => (a === "--add-dir" ? [started.args[i + 1]] : []));
+  assert.deepEqual(addDirs, [opts.repo, opts.packets, ...opts.read]);
+
+  const wOpts = parseArgs([...base, "--harness", "copilot", "--write", "/out/scratch"]);
+  const wArgs = HARNESSES.copilot.start(wOpts, "P").args;
+  const scratch = path.resolve("/out/scratch").replace(/\\/g, "/");
+  assert.ok(wArgs.includes("--available-tools=view,grep,rg,glob,edit,create,apply_patch"));
+  assert.ok(wArgs.includes(`--allow-tool=write(${scratch}/**)`));
+  assert.ok(!wArgs.includes("--deny-tool=write"));
+});
+
+test("copilot replies: assistant.message is the reply; tool calls, refusals, and errors are read", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-copilot-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const f = path.join(dir, "raw.jsonl");
+  const write = (events) => fs.writeFileSync(f, events.map((e) => JSON.stringify(e)).join("\n"));
+  const opts = parseArgs([...base, "--harness", "copilot"]);
+  write([
+    { type: "tool.execution_start", data: { toolCallId: "t1", toolName: "view", arguments: { path: "/repo/a.js" } } },
+    { type: "tool.execution_complete", data: { toolCallId: "t1", success: true } },
+    { type: "tool.execution_start", data: { toolCallId: "t2", toolName: "bash", arguments: { command: "id" } } },
+    { type: "tool.execution_complete", data: { toolCallId: "t2", success: false, error: { code: "failure" } } },
+    { type: "assistant.message", data: { messageId: "m1", content: '{"findings": []}' } },
+    { type: "result", sessionId: "s1", exitCode: 0 },
+  ]);
+  const r = HARNESSES.copilot.reply(f, undefined, { code: 0, killed: false });
+  assert.equal(r.text, '{"findings": []}');
+  assert.deepEqual(gate.extractReview(fs.readFileSync(f, "utf8")).findings, []);
+  assert.deepEqual(forbidden(opts, r.calls), [], "a denied bash call is not a forbidden call that ran");
+  assert.equal(r.calls.find((c) => c.tool === "view").status, "completed");
+
+  write([
+    { type: "tool.execution_start", data: { toolCallId: "t3", toolName: "powershell", arguments: { command: "echo hi" } } },
+    { type: "tool.execution_complete", data: { toolCallId: "t3", success: true } },
+    { type: "assistant.message", data: { messageId: "m1", content: '{"findings": []}' } },
+    { type: "result", sessionId: "s1", exitCode: 0 },
+  ]);
+  assert.deepEqual(forbidden(opts, HARNESSES.copilot.reply(f, undefined, { code: 0, killed: false }).calls).map((c) => c.tool), ["powershell"]);
+
+  write([{ type: "session.error", data: { errorType: "policy", errorCode: "cyber_policy", message: "blocked" } }]);
+  assert.match(HARNESSES.copilot.reply(f, undefined, { code: 1, killed: false }).error, /declined the task/);
+});
+
 test("--harness must be known, and --command goes with --harness command", () => {
   assert.throws(() => parseArgs([...base, "--harness", "nope"]), /--harness/);
   assert.throws(() => parseArgs([...base, "--command", "x"]), /--command/);
