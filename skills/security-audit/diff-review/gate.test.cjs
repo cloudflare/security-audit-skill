@@ -1202,3 +1202,54 @@ test("a result that a harness wraps as a JSON string in a field of its own objec
   const two = JSON.stringify({ a: JSON.stringify({ findings: [] }), b: JSON.stringify({ findings: [], notes: "other" }) });
   assert.throws(() => extractReview(two));
 });
+
+test("extracts the review object from a GitHub Copilot CLI JSONL event stream and rejects errors or unfinished runs", () => {
+  const sample = { findings: [finding()], notes: "checked" };
+  const body = JSON.stringify(sample);
+  const lines = (events) => events.map((e) => JSON.stringify(e)).join("\n");
+  const full = lines([
+    { type: "session.start", data: { sessionId: "s1", copilotVersion: "1.0.124-3" } },
+    { type: "assistant.turn_start", data: { turnId: "0" } },
+    { type: "assistant.message", data: { messageId: "m1", content: "", toolRequests: [{ toolCallId: "tc1", name: "view", arguments: { path: "src/a.js" } }] } },
+    { type: "tool.execution_start", data: { toolCallId: "tc1", toolName: "view", arguments: { path: "src/a.js" } } },
+    { type: "tool.execution_complete", data: { toolCallId: "tc1", success: true } },
+    { type: "assistant.message", agentId: "sub1", data: { messageId: "m-sub", content: "{\"findings\":[]}" } },
+    { type: "assistant.message", data: { messageId: "m2", content: body, toolRequests: [] } },
+    { type: "assistant.turn_end", data: { turnId: "1" } },
+    { type: "assistant.idle", data: {} },
+    { type: "result", sessionId: "s1", exitCode: 0, usage: {} },
+  ]);
+  assert.deepEqual(extractReview(full), sample);
+  const chunked = lines([
+    { type: "assistant.message", data: { messageId: "m1", apiCallId: "c1", chunkCount: 2, chunkIndex: 0, content: body.slice(0, 20) } },
+    { type: "assistant.message", data: { messageId: "m2", apiCallId: "c1", chunkCount: 2, chunkIndex: 1, content: body.slice(20) } },
+    { type: "result", sessionId: "s1", exitCode: 0 },
+  ]);
+  assert.deepEqual(extractReview(chunked), sample);
+  const deltaOnly = lines([
+    { type: "assistant.message_delta", data: { messageId: "m1", deltaContent: "{\"findings\":" } },
+    { type: "assistant.message_delta", data: { messageId: "m1", deltaContent: "[]}" } },
+    { type: "result", sessionId: "s1", exitCode: 0 },
+  ]);
+  assert.deepEqual(extractReview(deltaOnly).findings, []);
+  const policyRefusal = lines([
+    { type: "session.error", data: { errorType: "policy", errorCode: "cyber_policy", message: "blocked" } },
+    { type: "result", sessionId: "s1", exitCode: 1 },
+  ]);
+  assert.throws(() => extractReview(policyRefusal), /declined the task/);
+  const failed = lines([{ type: "session.error", data: { errorType: "rate_limit", errorCode: "rate_limited", message: "slow down" } }]);
+  assert.throws(() => extractReview(failed), /ended with an error \(rate_limited\)/);
+  const aborted = lines([{ type: "abort", data: { reason: "user_initiated" } }]);
+  assert.throws(() => extractReview(aborted), /did not finish \(aborted: user_initiated\)/);
+  const nonzero = lines([
+    { type: "assistant.message", data: { messageId: "m1", content: "{\"findings\":[]}" } },
+    { type: "result", sessionId: "s1", exitCode: 1 },
+  ]);
+  assert.throws(() => extractReview(nonzero), /did not finish \(exit 1\)/);
+  const cut = lines([
+    { type: "assistant.turn_start", data: { turnId: "0" } },
+    { type: "assistant.message", data: { messageId: "m1", content: "{\"findings\":[]}", toolRequests: [{ toolCallId: "tc1", name: "view" }] } },
+    { type: "assistant.turn_end", data: { turnId: "0" } },
+  ]);
+  assert.throws(() => extractReview(cut), /did not finish/);
+});
