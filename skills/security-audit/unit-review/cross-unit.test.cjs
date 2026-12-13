@@ -115,6 +115,26 @@ test("step 2 reads an opencode event stream as a reply", () => {
   assert.ok(result.resolutions.some((r) => r.verdict === "unanswered"), "items without a resolution are named");
 });
 
+test("step 2 reads a copilot event stream as a reply", () => {
+  const { dir, repo } = fixture();
+  const out = path.join(dir, "x");
+  writePackets(parseArgs(["--report", path.join(dir, "findings.json"), "--plan", path.join(dir, "plan.json"), "--out", out, "--repo", repo]));
+  const replies = path.join(dir, "replies");
+  fs.mkdirSync(replies);
+  const body = JSON.stringify({ resolutions: [{ id: "L-001", verdict: "no-defect", reason: "b() checks", evidence: "src/b.py:1" }], groups: [], findings: [] });
+  const events = [
+    { type: "assistant.turn_start", data: { turnId: "0" } },
+    { type: "assistant.message", data: { messageId: "m1", content: body } },
+    { type: "assistant.turn_end", data: { turnId: "0" } },
+    { type: "result", sessionId: "s1", exitCode: 0 },
+  ];
+  fs.writeFileSync(path.join(replies, "x001.jsonl"), events.map((e) => JSON.stringify(e)).join("\n"));
+  const code = mergeReplies(parseArgs(["--report", path.join(dir, "findings.json"), "--packets", out, "--replies", replies, "--out", path.join(dir, "m"), "--repo", repo]));
+  assert.equal(code, 0);
+  const result = JSON.parse(fs.readFileSync(path.join(dir, "m", "cross-unit.json"), "utf8"));
+  assert.deepEqual(result.resolutions.find((r) => r.id === "L-001").verdict, "no-defect");
+});
+
 test("item blocks wrap long text so that a read tool does not cut it", () => {
   const long = Array.from({ length: 900 }, (_, n) => `w${n}`).join(" ") + " " + "z".repeat(1000) + " END";
   const text = itemBlocks([{ id: "N-u001", unit: "u001", text: long }]);

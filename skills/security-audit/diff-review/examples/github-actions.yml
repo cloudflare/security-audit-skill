@@ -18,6 +18,13 @@
 #                            - a session that fails gives an exit status that is not 0.
 #                          `bench/runner.py` in the repository of the skill (function `run_session`) builds
 #                          one command line of this type.
+#                          Example with GitHub Copilot CLI (set `COPILOT_GITHUB_TOKEN` as the secret, a
+#                          fine-grained PAT with the "Copilot Requests" permission):
+#                            copilot --output-format json --model claude-sonnet-5.5 --reasoning-effort high \
+#                              --no-ask-user --no-color --no-auto-update --no-custom-instructions \
+#                              --disallow-temp-dir --disable-builtin-mcps --disable-mcp-server computer-use \
+#                              --available-tools=view,grep,rg,glob --allow-tool=read \
+#                              --deny-tool=shell --deny-tool=write --deny-tool=url --deny-tool=memory
 # MODEL_API_KEY            the model credential: a repository secret. Use the name that your agent reads.
 # SECOND_CHECK             "on" adds a second agent session for a change whose blocking findings all
 #                          have a confidence below `high`. Use it with FAIL_ON: medium. See "Optional second
