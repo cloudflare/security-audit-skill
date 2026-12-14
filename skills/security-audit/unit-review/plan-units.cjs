@@ -29,6 +29,9 @@
  *   --max-files <n>         files in one unit (default 12)
  *   --max-bytes <n>         bytes of file content in one unit (default 96000)
  *   --budget <n>            tool-call budget stated in the instructions (default 12)
+ *   --accept-symlinks       follow the symbolic links of the repository, also links that leave it. Only when the
+ *                           user agreed: without it, the planner lists the tracked links and stops (exit 11)
+ *   --skip-symlinks         the other answer: continue and read no link; a link stays out of the units
  *   --help                  print this text
  *
  * Output: <out>/plan.json and <out>/packets/<unit>.md. The name of a packet file is the id of its unit.
@@ -39,8 +42,11 @@
  * units[].org_context, only when there is a file).
  * The summary names each `paths:` entry of the threat model that matches no file of the checkout (in plan.json:
  * threat_model.unmatched_paths). The plan is written all the same.
+ * plan.json records the decision on symbolic links (`symlinks`: { accepted, skipped, links }); the later scripts read it.
  * Exit status: 0 packets written. 10 no packet written: no file is left to review, or with --stale-only every unit
- * is current. 2 usage or file error.
+ * is current. 11 the repository has tracked symbolic links and the user has not chosen --accept-symlinks or
+ * --skip-symlinks: no packet written.
+ * 2 usage or file error.
  * The script reads files and runs `git ls-files` and `git rev-parse`. It runs no code of the repository. It does not
  * plan the files under <out> and the baseline file when they are in the repository directory.
  */
@@ -50,6 +56,8 @@ const path = require("path");
 const classes = require("../attack-classes.cjs");
 const frameworks = require("../framework-defaults.cjs");
 const orgContext = require("../org-context.cjs");
+const targetFiles = require("../target-files.cjs");
+const { gitTarget, rethrowRefused } = require("../safe-git.cjs");
 // The same for every packet, so it is built once.
 const classSection = `${classes.candidateRules(path.join(__dirname, ".."))}\n\n${classes.reviewerSection(path.join(__dirname, ".."))}`;
 const crypto = require("crypto");
@@ -67,6 +75,7 @@ const LIMITS = Object.freeze({
   listedFiles: 300,
   threatModelBytes: 60000,
   walkFiles: 200000,
+  readBytes: 100 * 1024 * 1024, // a larger file is not read (the file limit of GitHub)
   previousFindings: 40,   // findings of the last audit that the packet of one unit lists
 });
 
@@ -90,7 +99,7 @@ const GENERATED_HEAD = /(@generated|\bDO NOT EDIT\b|\bauto-?generated\b|\bgenera
 function parseArgs(argv) {
   const opts = {
     repo: process.cwd(), out: null, scope: [], exclude: [], threatModel: null, useThreatModel: true, instructions: null,
-    baseline: null, staleOnly: false, maxFiles: 12, maxBytes: 96000, budget: 12, orgContext: null, help: false,
+    baseline: null, staleOnly: false, maxFiles: 12, maxBytes: 96000, budget: 12, orgContext: null, acceptSymlinks: false, skipSymlinks: false, help: false,
   };
   const values = {
     "--repo": "repo", "--out": "out", "--threat-model": "threatModel", "--instructions": "instructions",
@@ -101,6 +110,8 @@ function parseArgs(argv) {
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (arg === "--no-threat-model") opts.useThreatModel = false;
     else if (arg === "--stale-only") opts.staleOnly = true;
+    else if (arg === "--accept-symlinks") opts.acceptSymlinks = true;
+    else if (arg === "--skip-symlinks") opts.skipSymlinks = true;
     else if (arg === "--scope" || arg === "--exclude" || values[arg]) {
       if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
       i += 1;
@@ -117,6 +128,7 @@ function parseArgs(argv) {
   }
   if (!opts.out) throw new Error("--out is required");
   if (opts.staleOnly && !opts.baseline) throw new Error("--stale-only needs --baseline");
+  targetFiles.checkLinkChoice(opts);
   return opts;
 }
 
@@ -139,11 +151,10 @@ function gitStartWarning(error, who) {
 
 function listFiles(repo) {
   try {
-    const out = execFileSync("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-      { maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    const out = gitTarget(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 256 * 1024 * 1024 });
     const names = out.toString("utf8").split("\0").filter(Boolean);
     if (names.length) return { files: [...new Set(names)], source: "git" };
-  } catch (error) { gitStartWarning(error, "plan-units"); /* not a git repository, or no git: walk */ }
+  } catch (error) { rethrowRefused(error); gitStartWarning(error, "plan-units"); /* not a git repository, or no git: walk */ }
   const files = [];
   const walk = (rel) => {
     for (const entry of fs.readdirSync(path.join(repo, rel), { withFileTypes: true })) {
@@ -159,15 +170,15 @@ function listFiles(repo) {
 /** The files that git tracks, relative to the repository directory. Empty when it is not a git repository. */
 function trackedFiles(repo) {
   try {
-    const out = execFileSync("git", ["-C", repo, "ls-files", "-z", "--cached"], { maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    const out = gitTarget(repo, ["ls-files", "-z", "--cached"], { maxBuffer: 256 * 1024 * 1024 });
     return out.toString("utf8").split("\0").filter(Boolean);
-  } catch (error) { gitStartWarning(error, "plan-units"); return []; }
+  } catch (error) { rethrowRefused(error); gitStartWarning(error, "plan-units"); return []; }
 }
 
 function commitOf(repo) {
   try {
-    return execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() || null;
-  } catch (_) { return null; }
+    return gitTarget(repo, ["rev-parse", "HEAD"]).toString().trim() || null;
+  } catch (error) { rethrowRefused(error); return null; }
 }
 
 /** The paths of a scope list: `!<path>` entries (plan-units.cjs --exclude) are exclusions, the others inclusions. */
@@ -205,33 +216,41 @@ function roleOfPath(file) {
   return { review: false, reason: "not code" };
 }
 
-/** Reads one file and decides if a reviewer reads it. Returns the record for plan.json, with `text` when it is reviewed. */
-function inspect(repo, file) {
+/**
+ * Reads one file and decides if a reviewer reads it. Returns the record for plan.json, with `text` when it is reviewed.
+ * With `acceptLinks` (--accept-symlinks), a symbolic link is read as its target, which must be a regular file.
+ */
+function inspect(repo, file, acceptLinks = false) {
   const named = roleOfPath(file);
   let stat;
   try { stat = fs.lstatSync(path.join(repo, file)); } catch (_) { return { path: file, review: false, reason: "not readable" }; }
-  if (!stat.isFile()) return { path: file, review: false, reason: stat.isSymbolicLink() ? "symbolic link" : "not a file" };
-  let kind = named.kind;
-  let head = null;
-  if (!named.review) {
-    // A script without an extension is code.
-    if (named.reason !== "not code" || path.basename(file).includes(".") || stat.size < 3) return { path: file, review: false, reason: named.reason };
-    head = Buffer.alloc(Math.min(stat.size, 64));
-    const fd = fs.openSync(path.join(repo, file), "r");
-    try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
-    if (head[0] !== 0x23 || head[1] !== 0x21) return { path: file, review: false, reason: named.reason };
-    kind = "code";
-  }
-  if (stat.size === 0) return { path: file, review: false, reason: "empty" };
-  if (kind === "config" && stat.size > LIMITS.dataFileBytes) return { path: file, review: false, reason: "large data file", bytes: stat.size };
-  const buffer = fs.readFileSync(path.join(repo, file));
-  if (buffer.subarray(0, 8000).includes(0)) return { path: file, review: false, reason: "binary" };
-  const text = buffer.toString("utf8");
-  const lines = text.split("\n");
-  if (lines[lines.length - 1] === "") lines.pop();
-  if (buffer.length / Math.max(lines.length, 1) > LIMITS.meanLineLength) return { path: file, review: false, reason: "generated", bytes: buffer.length };
-  if (GENERATED_HEAD.test(lines.slice(0, 5).join("\n"))) return { path: file, review: false, reason: "generated", bytes: buffer.length };
-  return { path: file, review: true, kind, bytes: buffer.length, lines: lines.length, blob: blobId(buffer), text: lines };
+  if (!stat.isFile() && !(acceptLinks && stat.isSymbolicLink())) return { path: file, review: false, reason: stat.isSymbolicLink() ? "symbolic link" : "not a file" };
+  // A script without an extension is code; any other file that its name does not select is not read.
+  if (!named.review && (named.reason !== "not code" || path.basename(file).includes("."))) return { path: file, review: false, reason: named.reason };
+  const opened = targetFiles.openTarget(repo, file, { acceptLinks });
+  if (opened.skip !== undefined) return { path: file, review: false, reason: opened.skip };
+  try {
+    let kind = named.kind;
+    if (!named.review) {
+      if (opened.size < 3) return { path: file, review: false, reason: named.reason };
+      const head = Buffer.alloc(Math.min(opened.size, 64));
+      fs.readSync(opened.fd, head, 0, head.length, 0);
+      if (head[0] !== 0x23 || head[1] !== 0x21) return { path: file, review: false, reason: named.reason };
+      kind = "code";
+    }
+    if (opened.size === 0) return { path: file, review: false, reason: "empty" };
+    if (kind === "config" && opened.size > LIMITS.dataFileBytes) return { path: file, review: false, reason: "large data file", bytes: opened.size };
+    const read = targetFiles.readOpen(opened.fd, opened.size, LIMITS.readBytes);
+    if (read.skip !== undefined) return { path: file, review: false, reason: read.skip };
+    const buffer = read.buffer;
+    if (buffer.subarray(0, 8000).includes(0)) return { path: file, review: false, reason: "binary" };
+    const text = buffer.toString("utf8");
+    const lines = text.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    if (buffer.length / Math.max(lines.length, 1) > LIMITS.meanLineLength) return { path: file, review: false, reason: "generated", bytes: buffer.length };
+    if (GENERATED_HEAD.test(lines.slice(0, 5).join("\n"))) return { path: file, review: false, reason: "generated", bytes: buffer.length };
+    return { path: file, review: true, kind, bytes: buffer.length, lines: lines.length, blob: blobId(buffer), text: lines };
+  } finally { fs.closeSync(opened.fd); }
 }
 
 function byteOrder(a, b) {
@@ -273,14 +292,17 @@ function makeUnits(files, maxFiles, maxBytes) {
 
 function findThreatModel(repo, opts) {
   if (!opts.useThreatModel) return { path: null, text: null };
-  const candidates = opts.threatModel ? [opts.threatModel] : [...THREAT_MODEL_PATHS, findThreatModelPath(trackedFiles(repo))].filter(Boolean);
-  for (const candidate of candidates) {
-    const full = path.resolve(repo, candidate);
-    if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-      return { path: path.relative(repo, full).split(path.sep).join("/"), text: fs.readFileSync(full, "utf8") };
-    }
+  // A file that the user names is the choice of the user, as it was before.
+  if (opts.threatModel) {
+    const full = path.resolve(repo, opts.threatModel);
+    if (fs.existsSync(full) && fs.statSync(full).isFile()) return { path: path.relative(repo, full).split(path.sep).join("/"), text: fs.readFileSync(full, "utf8") };
+    throw new Error(`threat model ${opts.threatModel} not found`);
   }
-  if (opts.threatModel) throw new Error(`threat model ${opts.threatModel} not found`);
+  // A file of the repository: a link is followed only with --accept-symlinks (target-files.cjs).
+  for (const candidate of [...THREAT_MODEL_PATHS, findThreatModelPath(trackedFiles(repo))].filter(Boolean)) {
+    const read = targetFiles.readTarget(repo, candidate, { maxBytes: LIMITS.readBytes, acceptLinks: opts.acceptSymlinks });
+    if (read.text !== undefined) return { path: candidate, text: read.text };
+  }
   return { path: null, text: null };
 }
 
@@ -402,6 +424,10 @@ function insideRepo(repo, target) {
 
 function build(opts) {
   const repo = path.resolve(opts.repo);
+  // A tracked symbolic link stops the planner until the user decides (--accept-symlinks or --skip-symlinks): nothing is read or written.
+  const links = targetFiles.trackedLinks(repo);
+  // advise.cjs --request change sets linkStop false: diff review never stops, and inspect still skips each link.
+  if (links.length && !opts.acceptSymlinks && !opts.skipSymlinks && opts.linkStop !== false) throw new targetFiles.LinksFound(links);
   const baseline = opts.baseline ? loadBaseline(opts.baseline) : null;
   // An incremental audit has the scope of the audit that wrote the baseline, unless the command line gives one.
   const scopeFromBaseline = !opts.scope.length && !opts.exclude.length && baseline !== null && baseline.scope.length > 0;
@@ -418,7 +444,7 @@ function build(opts) {
   const reviewed = [];
   const skipped = {};
   for (const file of listed.files.filter((f) => inScope(f, scopes) && !(own.length && inScope(f, own))).sort(byteOrder)) {
-    const record = inspect(repo, file);
+    const record = inspect(repo, file, opts.acceptSymlinks);
     if (record.review) reviewed.push(record);
     else (skipped[record.reason] = skipped[record.reason] || []).push(file);
   }
@@ -426,7 +452,7 @@ function build(opts) {
   const tm = findThreatModel(repo, opts);
   const surfaces = tm.text === null ? [] : parseThreatModel(tm.text);
   const tmHash = tm.text === null ? null : crypto.createHash("sha256").update(tm.text).digest("hex");
-  const context = orgContext.readContext(repo, opts.orgContext);
+  const context = orgContext.readContext(repo, opts.orgContext, { acceptLinks: opts.acceptSymlinks });
   // A new, changed, or removed context file makes every unit stale, as a changed threat model does.
   const contextChanged = Boolean(baseline) && ((baseline.org_context || {}).sha256 || null) !== (context ? context.sha256 : null);
   // A `paths:` entry that matches no file of the checkout names code that moved or a path that is written wrong.
@@ -436,6 +462,7 @@ function build(opts) {
   }
   const plan = {
     version: PLAN_VERSION, skill_version: classes.skillVersion(path.join(__dirname, "..")), commit: commitOf(repo), scope: scopes, scope_source: scopeFromBaseline ? "baseline" : "option", file_source: listed.source,
+    symlinks: { accepted: Boolean(opts.acceptSymlinks), skipped: Boolean(opts.skipSymlinks), links },
     threat_model: tm.path ? { path: tm.path, sha256: tmHash, surfaces: surfaces.length, unmatched_paths: unmatched } : null,
     limits: { max_files: opts.maxFiles, max_bytes: opts.maxBytes, budget: opts.budget },
     baseline: baseline ? { commit: typeof baseline.commit === "string" && /^[0-9a-f]{7,64}$/.test(baseline.commit) ? baseline.commit : null, threat_model_changed: ((baseline.threat_model || {}).sha256 || null) !== tmHash, ...(contextChanged ? { org_context_changed: true } : {}) } : null,
@@ -510,11 +537,17 @@ function main(argv) {
     return 0;
   }
   let plan;
-  try { plan = build(opts); } catch (error) { process.stderr.write(`plan-units: ${error.message}\n`); return 2; }
+  try { plan = build(opts); } catch (error) {
+    if (error instanceof targetFiles.LinksFound) { process.stderr.write(targetFiles.linkStop("plan-units", error.links)); return targetFiles.EXIT_SYMLINKS; }
+    process.stderr.write(`plan-units: ${error.message}\n`);
+    return 2;
+  }
   const files = Object.keys(plan.files).length;
   const scope = plan.scope.length ? `, scope ${scopeText(plan.scope)}${plan.scope_source === "baseline" ? " (from the baseline)" : ""}` : "";
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   process.stdout.write(`${count(plan.units.length, "unit")}, ${count(files, "file")}, ${count(plan.packets, "packet")} in ${path.join(opts.out, "packets")}${scope}\n`);
+  const links = targetFiles.linkReport(targetFiles.linkSummary(plan.symlinks));
+  if (links) process.stdout.write(`${links}\n`);
   const unmatched = plan.threat_model ? plan.threat_model.unmatched_paths : [];
   if (unmatched.length) {
     const shown = unmatched.slice(0, 5).map((u) => `${u.surface} ${JSON.stringify(u.glob)}`).join(", ");

@@ -2,7 +2,7 @@
 
 /**
  * Validates coverage-ledger.json and its canonical coverage IDs.
- * Usage: node validate-coverage-ledger.cjs <path-to-coverage-ledger.json>
+ * Usage: node validate-coverage-ledger.cjs [options] <path-to-coverage-ledger.json>
  *
  * Each local check artifact must be an existing regular file. The validator
  * resolves artifact paths against the directory of the ledger file.
@@ -11,6 +11,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { TextDecoder } = require("node:util");
+const { SafeOpenError: SafeInputError, openWithoutFollowing } = require("./safe-open.cjs");
 
 // Conservative bounds apply before JSON.parse and again to the parsed document.
 const LIMITS = Object.freeze({
@@ -93,9 +94,12 @@ const UNSAFE_DIAGNOSTIC_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_I
 const MAX_DIAGNOSTIC_STRING_LENGTH = 256;
 const USAGE = [
   "Usage: node validate-coverage-ledger.cjs <path-to-coverage-ledger.json>",
-  "  Options: [--repo <checkout>] [--findings <findings.json>] [--parent <agent-id>] [--skill <dir>]",
+  "  Options: [--repo <checkout>] [--findings <findings.json>] [--parent <agent-id>] [--skill <dir>] [--unsafe-open]",
   "  --repo: every starting and reviewed path exists. --findings: the candidate fingerprints and the records match.",
   "  --parent: no live unit or check is owned by the parent agent. Block names are always checked against the skill files.",
+  "  --unsafe-open: read a symlink input through its target, and run on a platform other than Windows that cannot",
+  "  open files without following links (no O_NOFOLLOW). Both use a weaker check; use at your own risk.",
+  "  SECURITY_AUDIT_UNSAFE_OPEN=1 has the same effect.",
   "  Each local check artifact must be an existing regular file. The validator",
   "  resolves artifact paths against the directory of the ledger file.",
 ].join("\n");
@@ -103,7 +107,6 @@ const USAGE = [
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
 class JsonStructureError extends Error {}
-class SafeInputError extends Error {}
 
 function escapeUnsafeDiagnosticCharacters(value) {
   return String(value).replace(UNSAFE_DIAGNOSTIC_CHARACTER, (character) => {
@@ -757,49 +760,13 @@ function collectUnitErrors(unit, index, artifactRoot) {
   return errors;
 }
 
-// Opens the input without following a symlink at the final path component and
-// without blocking on a FIFO. A platform that lacks O_NOFOLLOW or O_NONBLOCK
-// gets the same refusals from an lstat before the open and an fstat on the open
-// descriptor: both must describe the same regular file.
-function openWithoutFollowing(file) {
-  const noFollow = fs.constants.O_NOFOLLOW;
-  const nonBlock = fs.constants.O_NONBLOCK;
-  const hasNoFollow = Number.isInteger(noFollow) && noFollow !== 0;
-  const hasNonBlock = Number.isInteger(nonBlock) && nonBlock !== 0;
-
-  let before = null;
-  if (!hasNoFollow || !hasNonBlock) {
-    before = fs.lstatSync(file, { bigint: true });
-    if (before.isSymbolicLink()) throw new SafeInputError("input must not be a symlink");
-    if (!before.isFile()) throw new SafeInputError("input must be a regular file");
-  }
-
-  let descriptor;
-  try {
-    descriptor = fs.openSync(file, fs.constants.O_RDONLY | (hasNoFollow ? noFollow : 0) | (hasNonBlock ? nonBlock : 0));
-  } catch (error) {
-    if (error && (error.code === "ELOOP" || error.code === "EMLINK")) throw new SafeInputError("input must not be a symlink");
-    throw error;
-  }
-  if (before === null) return descriptor;
-  try {
-    const after = fs.fstatSync(descriptor, { bigint: true });
-    if (!after.isFile() || after.dev !== before.dev || after.ino !== before.ino) {
-      throw new SafeInputError("input changed while the validator opened it");
-    }
-  } catch (error) {
-    fs.closeSync(descriptor);
-    throw error;
-  }
-  return descriptor;
-}
-
-function readFileWithinLimit(file) {
-  const descriptor = openWithoutFollowing(file);
+// unsafeOpen: see safe-open.cjs. label names the file in refusals.
+function readFileWithinLimit(file, unsafeOpen = false, label = "input") {
+  const descriptor = openWithoutFollowing(file, { label, unsafeOpen });
   try {
     const stat = fs.fstatSync(descriptor);
-    if (!stat.isFile()) throw new SafeInputError("input must be a regular file");
-    if (stat.size > MAX_INPUT_BYTES) throw new SafeInputError(`input exceeds ${MAX_INPUT_BYTES} byte limit`);
+    if (!stat.isFile()) throw new SafeInputError(`${label} must be a regular file`);
+    if (stat.size > MAX_INPUT_BYTES) throw new SafeInputError(`${label} exceeds ${MAX_INPUT_BYTES} byte limit`);
 
     const chunks = [];
     const buffer = Buffer.allocUnsafe(64 * 1024);
@@ -808,13 +775,13 @@ function readFileWithinLimit(file) {
       const count = fs.readSync(descriptor, buffer, 0, buffer.length, null);
       if (count === 0) break;
       bytesRead += count;
-      if (bytesRead > MAX_INPUT_BYTES) throw new SafeInputError(`input exceeds ${MAX_INPUT_BYTES} byte limit`);
+      if (bytesRead > MAX_INPUT_BYTES) throw new SafeInputError(`${label} exceeds ${MAX_INPUT_BYTES} byte limit`);
       chunks.push(Buffer.from(buffer.subarray(0, count)));
     }
     try {
       return UTF8_DECODER.decode(Buffer.concat(chunks, bytesRead));
     } catch {
-      throw new SafeInputError("input is not valid UTF-8");
+      throw new SafeInputError(`${label} is not valid UTF-8`);
     }
   } finally {
     fs.closeSync(descriptor);
@@ -917,7 +884,11 @@ function crossChecks(ledger, opts) {
   });
   if (opts.findings) {
     let records = [];
-    try { records = JSON.parse(fs.readFileSync(opts.findings, "utf8")); } catch { errors.push(`--findings: cannot read ${safeQuote(opts.findings)}`); }
+    try {
+      records = JSON.parse(readFileWithinLimit(opts.findings, opts.unsafeOpen === true, "--findings"));
+    } catch (error) {
+      errors.push(error instanceof SafeInputError ? error.message : `--findings: cannot read ${safeQuote(opts.findings)}`);
+    }
     const inFindings = new Set((Array.isArray(records) ? records : []).map((r) => r && r.fingerprint).filter(Boolean));
     for (const fp of live) if (!inFindings.has(fp)) errors.push(`fingerprint ${safeQuote(fp)} of a candidate unit has no record in findings.json`);
     for (const fp of inFindings) if (!any.has(fp)) errors.push(`fingerprint ${safeQuote(fp)} of findings.json is in no unit or archived attempt of the ledger`);
@@ -926,9 +897,10 @@ function crossChecks(ledger, opts) {
 }
 
 function run(argv) {
-  const opts = { skill: __dirname, repo: null, findings: null, parent: null };
+  const opts = { skill: __dirname, repo: null, findings: null, parent: null, unsafeOpen: false };
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--unsafe-open") { opts.unsafeOpen = true; continue; }
     const key = { "--repo": "repo", "--skill": "skill", "--findings": "findings", "--parent": "parent" }[argv[i]];
     if (key && i + 1 < argv.length) { opts[key] = argv[i + 1]; i += 1; continue; }
     positional.push(argv[i]);
@@ -941,7 +913,7 @@ function run(argv) {
 
   let contents;
   try {
-    contents = readFileWithinLimit(file);
+    contents = readFileWithinLimit(file, opts.unsafeOpen);
   } catch (error) {
     const reason = error instanceof SafeInputError ? error.message : "input could not be opened or read safely";
     console.error(`Failed to read coverage ledger: ${reason}`);

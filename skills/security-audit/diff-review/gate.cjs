@@ -477,7 +477,7 @@ function checkLocation(repo, finding, sources = []) {
   }
   if (near.length) {
     for (const name of idents) {
-      const pattern = new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`);
+      const pattern = new RegExp(`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`);
       const found = near.some(([f, from, to = from]) => {
         const lines = linesOf(f);
         return lines && lines.slice(Math.max(0, from - 1 - IDENT_WINDOW), to + IDENT_WINDOW).some((l) => pattern.test(l));
