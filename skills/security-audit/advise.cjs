@@ -20,6 +20,8 @@
  *                      first pass left the most open (leads, open conditions, findings with an inferred step) or that
  *                      hold session, token, grant, or factor code
  *
+ * It warns when it finds no sign of a container or VM (containerSigns): a reminder, never a block.
+ *
  * The estimates come from measured runs (effort medium, 4 agents at a time; see COST). Treat them as an order of
  * magnitude. Show them to the user before you start agents (DELEGATION.md).
  */
@@ -97,6 +99,22 @@ function parseArgs(argv) {
 
 function git(repo, args) {
   try { return childProcess.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (error) { planner.gitStartWarning(error, "advise"); return ""; }
+}
+
+/**
+ * The signs that this process runs in a container, a VM sandbox, or CI. A heuristic for a reminder only: no sign is
+ * not proof of a host, and a sign is not proof of isolation. An image that this check does not detect sets
+ * SECURITY_AUDIT_CONTAINER=1.
+ */
+function containerSigns(env = process.env, exists = fs.existsSync, read = (file) => fs.readFileSync(file, "utf8")) {
+  const signs = [];
+  if (env.SECURITY_AUDIT_CONTAINER === "1") signs.push("SECURITY_AUDIT_CONTAINER=1");
+  if (env.CI === "true" || env.CI === "1") signs.push("CI");
+  if (env.container) signs.push(`container=${env.container}`); // podman, systemd-nspawn
+  if (env.KUBERNETES_SERVICE_HOST) signs.push("Kubernetes");
+  for (const file of ["/.dockerenv", "/run/.containerenv"]) { try { if (exists(file)) signs.push(file); } catch { /* not readable */ } }
+  try { if (/docker|containerd|kubepods|libpod|lxc/.test(read("/proc/1/cgroup"))) signs.push("container cgroup"); } catch { /* not Linux */ }
+  return signs;
 }
 
 /** Can the code of the repository run offline? A guess from the files that a build needs. */
@@ -270,6 +288,8 @@ function advise(opts) {
       if (exec.possible !== true) warnings.push("The code probably cannot run offline here, so the six-phase audit can confirm no finding by reproduction: its results will be needs_validation. Tell the user before you start it.");
     }
   }
+  const container = containerSigns();
+  if (!container.length) warnings.unshift("No sign of a container or VM was found (/.dockerenv, /run/.containerenv, a container cgroup, or the variables container, CI, SECURITY_AUDIT_CONTAINER). The audit reads code that may be hostile, with an agent that can run commands as the user. Tell the user that we recommend a disposable container or VM (containers/README.md in the security-audit-skill repository), and continue if they choose to. In an image that this check does not detect, set SECURITY_AUDIT_CONTAINER=1.");
   if (exec.emptySubmodules.length) warnings.push(`Submodules are not checked out (${exec.emptySubmodules.join(", ")}): no unit reads them. Ask the user to check them out when they hold security code.`);
   if (skip("generated")) warnings.push(`The planner skips ${skip("generated")} files as generated. When a generated file is the code that runs, its template or source is the place of a defect: check that a unit reads it.`);
   if (skip("large data file")) warnings.push(`The planner skips ${skip("large data file")} large data files. A code template or a schema that drives authorization in that list is not reviewed: list them in plan.json and give them to a reviewer with --scope.`);
@@ -281,7 +301,7 @@ function advise(opts) {
   const total = steps.reduce((n, s) => n + (typeof s.agents === "number" ? s.agents : 0) + (s.check ? COST.checkAgents : 0), 0);
   const hours = Math.round(((COST.fixedMinutes + (COST.agentMinutes * total) / COST.parallel) / 60) * 10) / 10;
   questions.unshift(`May I start about ${total} agent processes, ${COST.parallel} at a time, for about ${hours} hours at effort medium (high takes longer)? (DELEGATION.md)`);
-  return { repo: opts.repo, request: opts.request, units, files: est.files, threat_model: plan.threat_model ? plan.threat_model.path : null, execution: exec, signals: sig,
+  return { repo: opts.repo, request: opts.request, units, files: est.files, threat_model: plan.threat_model ? plan.threat_model.path : null, container, execution: exec, signals: sig,
     lenses: { history: { commits: history.commits, seeds: history.seeds.length, reason: history.reason }, invariants }, steps, questions, warnings };
 }
 
@@ -343,4 +363,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { COST, advise, parseArgs, render, secondPass };
+module.exports = { COST, advise, containerSigns, parseArgs, render, secondPass };
