@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { AGENT, HARNESSES, agentConfig, forbidden, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
+const { AGENT, HARNESSES, agentConfig, forbidden, killTree, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
 const replyOf = (f, run) => HARNESSES.opencode.reply(f, undefined, run);
 const gate = require("../diff-review/gate.cjs");
 
@@ -438,4 +438,23 @@ test("--self-test probes, opencode and Claude Code: the canary token in a tool r
     assert.equal(read.status, 5, `${harness}: ${read.stderr}`);
     assert.match(read.stderr, /self-test: FAILED: read isolation failed: the agent read the canary file outside the allowed directories \([^)]*canary\.txt\) \(step 3: "3 failed"/);
   }
+});
+
+test("a timed-out agent is stopped with taskkill /T on Windows, where a negative pid throws (#202)", () => {
+  const calls = [];
+  const child = { pid: 4242, kill: () => calls.push(["child.kill"]) };
+  const { EventEmitter } = require("node:events");
+  let proc;
+  killTree(child, "win32", (cmd, args) => { calls.push([path.basename(cmd), ...args]); proc = new EventEmitter(); return proc; });
+  assert.deepEqual(calls, [["taskkill.exe", "/pid", "4242", "/T", "/F"]]);
+  // A spawn that fails emits "error": the child is then killed directly.
+  proc.emit("error", new Error("ENOENT"));
+  assert.deepEqual(calls.at(-1), ["child.kill"]);
+  // A taskkill that exits non-zero (access denied) falls back too; a zero exit does not.
+  calls.length = 0;
+  killTree(child, "win32", (cmd, args) => { calls.push([path.basename(cmd), ...args]); proc = new EventEmitter(); return proc; });
+  proc.emit("exit", 0);
+  assert.equal(calls.length, 1);
+  proc.emit("exit", 1);
+  assert.deepEqual(calls.at(-1), ["child.kill"]);
 });
