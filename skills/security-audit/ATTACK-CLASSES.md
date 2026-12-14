@@ -66,7 +66,6 @@ Hunt logic errors by hand: standard scanners cannot find them, and they yield hi
 - **State machine violations**: Can you skip steps? Go backwards? Reach an invalid state? What happens if you replay a completed flow? What about partial failure — if step 2 of 3 fails, is step 1 rolled back?
 - **Race conditions with business impact**: Concurrent operations that produce invalid states (double-spend, double-approve, lost updates). Focus on operations that check-then-act non-atomically.
 - **Numeric/quantity manipulation**: Negative values, zero values, overflow, precision loss, type coercion between string and number.
-- **Domain-format validators and parsers**: Checksum, locale, date, currency, phone, ID, and postal-code validators that gate an accepted value or a security decision (authn/authz, payment, identity, or input to a sink). Compare the implementation against the published format or spec, and check boundary lengths, separators, Unicode digits, and accept-list vs reject-list behavior. A validator defect is a security finding only when it gates a boundary or affects a principal; generic correctness bugs with no affected principal are excluded.
 - **Access boundary violations**: Not "does the permission check exist" but "is it the right check for the business rule?" Can input to one operation bypass a restriction enforced on a different operation for the same effect?
 - **Implicit trust assumptions**: Data from storage, config, other components, or plugins assumed safe because "we validated it on the way in." What if a different code path wrote it?
 - **Time-based logic**: Expiry checks, scheduling, rate windows, clock skew. What happens at exact boundary moments? What about timezone differences between components?
@@ -141,6 +140,8 @@ An absent control is a finding only with a concrete boundary: name the caller wh
   Signals: captcha, turnstile, siteverify, challenge, risk_score
 - **Aggregate bounds on bulk reads**: List, search, export, and profile routes: page size and total reach must be capped on the server, every representation of a record must return the same minimized fields, and cumulative reads must be counted per canonical actor across equivalent routes, not per route or per request.
   Signals: page_size, per_page, max_results, bulk, pagination
+- **Domain-format validators that gate a decision**: Checksum, card, account, postal-code, phone, and ID validators that gate a payment, identity, authorization, or sink decision: each must follow the published format, with its length bounds, separators, and digit set, and accept only valid values. A defect counts only when it gates a boundary or affects a principal.
+  Signals: checksum, luhn, iban, postal, postcode, phone
 
 **More to check: Cryptography, secrets, and certificates** (subagent_type: `general`)
 - **Password verifier storage**: Password verifier creation, login verification, and migration code: each must call a dedicated password-hashing function with a unique random salt, store algorithm and cost parameters at current work and memory settings, rehash on login, and keep no fast-digest or legacy verifier as fallback.
