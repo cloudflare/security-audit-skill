@@ -309,8 +309,13 @@ function jsonLines(file) {
  * (process.kill(-pid) throws ESRCH there and the agent kept running, #202), so use taskkill /T there. */
 function killTree(child, platform = process.platform, spawn = childProcess.spawn) {
   if (platform === "win32") {
-    try { spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }); return; }
-    catch { /* fall through to the direct kill */ }
+    // The full path: Windows looks for a bare program name in the current directory first, which can be the target.
+    const taskkill = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
+    try {
+      // A failed spawn emits "error" instead of throwing: fall back to the direct kill there too.
+      spawn(taskkill, ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }).on("error", () => { try { child.kill("SIGKILL"); } catch { /* ended */ } });
+      return;
+    } catch { /* fall through to the direct kill */ }
   } else {
     try { process.kill(-child.pid, "SIGKILL"); return; } catch { /* group already gone */ }
   }

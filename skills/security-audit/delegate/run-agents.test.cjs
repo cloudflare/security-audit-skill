@@ -443,6 +443,11 @@ test("--self-test probes, opencode and Claude Code: the canary token in a tool r
 test("a timed-out agent is stopped with taskkill /T on Windows, where a negative pid throws (#202)", () => {
   const calls = [];
   const child = { pid: 4242, kill: () => calls.push(["child.kill"]) };
-  killTree(child, "win32", (cmd, args) => calls.push([cmd, ...args]));
-  assert.deepEqual(calls, [["taskkill", "/pid", "4242", "/T", "/F"]]);
+  const { EventEmitter } = require("node:events");
+  let proc;
+  killTree(child, "win32", (cmd, args) => { calls.push([path.basename(cmd), ...args]); proc = new EventEmitter(); return proc; });
+  assert.deepEqual(calls, [["taskkill.exe", "/pid", "4242", "/T", "/F"]]);
+  // A spawn that fails emits "error": the child is then killed directly.
+  proc.emit("error", new Error("ENOENT"));
+  assert.deepEqual(calls.at(-1), ["child.kill"]);
 });
