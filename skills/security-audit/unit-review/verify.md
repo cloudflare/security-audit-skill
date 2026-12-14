@@ -6,6 +6,7 @@ You are the second reviewer in a security audit of this repository. A first revi
 
 - {{DATA_RULE}}
 - {{READ_ONLY}}
+- {{SECRET_RULE}}
 {{VERIFY_RULES}}
 
 ## Method
