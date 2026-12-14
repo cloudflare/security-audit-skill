@@ -283,6 +283,33 @@ test("allows a one-line finding trace", () => {
   assert.deepEqual(errorsFor([finding]), []);
 });
 
+test("bounds source line numbers from above", () => {
+  // The schema only bounds `line` from below, and Number.isInteger is true for
+  // 1e21 and 1e308, so without an upper bound a finding can claim a line no
+  // file has and JSON re-serializes it in exponential form.
+  for (const line of [LIMITS.sourceLine + 1, Number.MAX_SAFE_INTEGER, 1e21, 1e308]) {
+    rejectMutation(confirmed, (finding) => { finding.trace[0].line = line; });
+    rejectMutation(confirmed, (finding) => { finding.evidence[0].line = line; });
+  }
+});
+
+test("allows source line numbers up to the limit", () => {
+  for (const line of [1, 2, LIMITS.sourceLine]) {
+    const finding = confirmed();
+    finding.trace[0].line = line;
+    finding.evidence[0].line = line;
+    assert.deepEqual(errorsFor([finding]), []);
+  }
+});
+
+test("a bounded line number survives a JSON round trip as an integer", () => {
+  const finding = confirmed();
+  finding.trace[0].line = LIMITS.sourceLine;
+  assert.deepEqual(errorsFor([finding]), []);
+  assert.equal(JSON.stringify(finding.trace[0].line), String(LIMITS.sourceLine));
+  assert.ok(!JSON.stringify(finding.trace[0].line).includes("e"));
+});
+
 test("rejects empty required content", () => {
   const cases = [
     [confirmed, (finding) => { finding.title = ""; }],
@@ -372,6 +399,33 @@ test("oneOf requires exactly one passing branch", () => {
     .some((error) => error.includes("matched 0")));
 });
 
+test("names the verdict when a record matches no verdict branch", () => {
+  const allowed = "(expected one of \"confirmed\", \"needs_validation\", \"rejected\")";
+  for (const verdict of ["Rejected", "false_positive", 7, null]) {
+    const record = rejected();
+    record.verdict = verdict;
+    const errors = errorsFor([record]);
+    assert(errors.some((error) => error.includes("matched 0")));
+    assert(errors.some((error) => error.startsWith("$[0].verdict: invalid value ") && error.endsWith(allowed)),
+      `no verdict diagnostic for ${JSON.stringify(verdict)}`);
+  }
+
+  const missing = rejected();
+  delete missing.verdict;
+  assert(errorsFor([missing]).includes("$[0]: missing required field \"verdict\""));
+
+  const mismatched = rejected();
+  mismatched.severity = confirmed().severity;
+  const mismatchedErrors = errorsFor([mismatched]);
+  assert(mismatchedErrors.some((error) => error.includes("unexpected field \"severity\"")));
+  assert(!mismatchedErrors.some((error) => error.includes("$[0].verdict")));
+
+  assert.deepEqual(
+    collect(7, { oneOf: [{ type: "string" }, { minimum: 10 }] }, "$test"),
+    ["$test: must match exactly one schema in oneOf; matched 0"],
+  );
+});
+
 test("rejects duplicate fingerprints and unique array entries", () => {
   const first = confirmed();
   const second = rejected();
@@ -399,6 +453,12 @@ test("bounds canonical uniqueness keys and Set storage", () => {
   const largeUniqueItems = Array.from({ length: 6 }, (_, index) => `${index}${"x".repeat(itemLength)}`);
   assert(collect(largeUniqueItems, { type: "array", uniqueItems: true })
     .some((error) => error.includes("canonical uniqueness set exceeds")));
+});
+
+test("rejects an oversized object in the parsed document", () => {
+  const finding = confirmed();
+  finding.extra = Object.fromEntries(Array.from({ length: LIMITS.objectFields + 1 }, (_, index) => [`k${index}`, null]));
+  assert(errorsFor([finding]).some((error) => error.includes(`exceeds ${LIMITS.objectFields} object fields`)));
 });
 
 test("requires findings to be sorted by fingerprint", () => {
@@ -703,6 +763,15 @@ test("the source location checks run only with --repo", () => {
   });
 });
 
+test("--repo leaves an out-of-range line to the semantic check", () => {
+  withRepository(sourceFiles(), (repository) => {
+    const finding = confirmed();
+    finding.trace[0].line = 1e21;
+    const errors = validateDocument([finding], schema, repository);
+    assert.equal(errors.filter((error) => error.startsWith("$[0].trace[0].line:")).length, 1, JSON.stringify(errors));
+  });
+});
+
 test("--repo rejects a line past the last line of the file", () => {
   const files = sourceFiles();
   files["src/store.c"] = "line\n".repeat(29);
@@ -993,6 +1062,64 @@ test("CLI rejects an oversized array without an exception trace", () => {
   assert.doesNotMatch(output, /RangeError|Maximum call stack|heap out of memory/i);
 });
 
+test("CLI rejects an oversized object without an exception trace", () => {
+  const fields = Array.from({ length: LIMITS.objectFields + 1 }, (_, index) => `"field${index}":null`);
+  const result = runCli(`[{${fields.join(",")}}]`);
+  const output = cliOutput(result);
+  assert.equal(result.status, 1, output);
+  assert.match(output, new RegExp(`${LIMITS.objectFields} field object limit`));
+  assert.doesNotMatch(output, /RangeError|Maximum call stack|heap out of memory/i);
+});
+
+test("CLI boundary object at the field limit reaches schema validation", () => {
+  const fields = [
+    "\"verdict\":\"confirmed\"",
+    ...Array.from({ length: LIMITS.objectFields - 1 }, (_, index) => `"field${index}":null`),
+  ];
+  const result = runCli(`[{${fields.join(",")}}]`);
+  const output = cliOutput(result);
+  assert.equal(result.status, 1, output);
+  assert.match(output, /unexpected field/);
+  assert.doesNotMatch(output, /field object limit/);
+});
+
+test("CLI rejects duplicate object keys instead of keeping the last one", () => {
+  const valid = JSON.stringify([rejected()]);
+  assert.equal(runCli(valid).status, 0, cliOutput(runCli(valid)));
+
+  for (const duplicate of [
+    "\"verdict\":\"needs_validation\",\"verdict\":",
+    "\"verd\\u0069ct\":\"needs_validation\",\"verdict\":",
+  ]) {
+    const result = runCli(valid.replace("\"verdict\":", duplicate));
+    assert.equal(result.status, 1, cliOutput(result));
+    assert.match(result.stderr, /duplicate object key "verdict"/);
+  }
+
+  const nested = runCli(valid.replace("\"line\":10", "\"line\":0,\"line\":10"));
+  assert.equal(nested.status, 1, cliOutput(nested));
+  assert.match(nested.stderr, /duplicate object key "line"/);
+
+  const control = runCli(valid.replace("\"reason\":", `"x\\u001b":1,"x\\u001b":1,"reason":`));
+  assert.equal(control.status, 1, cliOutput(control));
+  assert.match(control.stderr, /\\u001b/);
+  assertNoInjectedControlBytes(control.stderr);
+});
+
+test("CLI keeps distinct decoded keys and identical keys in separate objects", () => {
+  const finding = confirmed();
+  finding.execution.payloads = [{}];
+  const separateObjects = JSON.stringify([finding]);
+  const result = runCli(separateObjects.replace("[{}]", "[{\"a\":1,\"A\":1,\"\\u00e9\":1,\"e\\u0301\":1}]"));
+  assert.equal(result.status, 1, cliOutput(result));
+  assert.doesNotMatch(result.stderr, /duplicate object key/);
+  assert.match(result.stderr, /payloads\[0\]: expected string/);
+
+  const findings = [rejected(), { ...rejected(), fingerprint: "src-router-auth-bypass-2" }];
+  const sameKeys = runCli(JSON.stringify(findings));
+  assert.equal(sameKeys.status, 0, cliOutput(sameKeys));
+});
+
 test("checks pattern and branch invariants", () => {
   rejectMutation(rejected, (finding) => { finding.fingerprint = "not stable"; });
   rejectMutation(needsValidation, (finding) => {
@@ -1059,7 +1186,7 @@ test("keeps shared helpers aligned with the coverage-ledger validator", () => {
   const sharedLimitKeys = Object.keys(findingsModule.LIMITS)
     .filter((key) => Object.prototype.hasOwnProperty.call(ledgerModule.LIMITS, key))
     .sort();
-  assert.deepEqual(sharedLimitKeys, ["inputBytes", "nestingDepth", "validationErrors"]);
+  assert.deepEqual(sharedLimitKeys, ["inputBytes", "nestingDepth", "objectFields", "validationErrors"]);
   for (const key of sharedLimitKeys) {
     assert.equal(findingsModule.LIMITS[key], ledgerModule.LIMITS[key], `LIMITS.${key}`);
   }

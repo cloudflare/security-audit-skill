@@ -140,6 +140,8 @@ An absent control is a finding only with a concrete boundary: name the caller wh
   Signals: captcha, turnstile, siteverify, challenge, risk_score
 - **Aggregate bounds on bulk reads**: List, search, export, and profile routes: page size and total reach must be capped on the server, every representation of a record must return the same minimized fields, and cumulative reads must be counted per canonical actor across equivalent routes, not per route or per request.
   Signals: page_size, per_page, max_results, bulk, pagination
+- **Domain-format validators that gate a decision**: Checksum, card, account, postal-code, phone, and ID validators that gate a payment, identity, authorization, or sink decision: each must follow the published format, with its length bounds, separators, and digit set, and accept only valid values. A defect counts only when it gates a boundary or affects a principal.
+  Signals: checksum, luhn, iban, postal, postcode, phone
 
 **More to check: Cryptography, secrets, and certificates** (subagent_type: `general`)
 - **Password verifier storage**: Password verifier creation, login verification, and migration code: each must call a dedicated password-hashing function with a unique random salt, store algorithm and cost parameters at current work and memory settings, rehash on login, and keep no fast-digest or legacy verifier as fallback.

@@ -47,10 +47,16 @@ const LIMITS = Object.freeze({
   inputBytes: 5 * 1024 * 1024,
   nestingDepth: 64,
   arrayItems: 1000,
+  objectFields: 1000,
   canonicalKeyBytes: 1024 * 1024,
   uniqueSetBytes: 5 * 1024 * 1024,
   validationErrors: 100,
   sourceFileBytes: 64 * 1024 * 1024,
+  // Line numbers above this are not real source locations, and a consumer
+  // reading the report into a 32-bit integer cannot hold them. The schema only
+  // bounds `line` from below, and `Number.isInteger` is true for 1e21 and
+  // 1e308, which JSON re-serializes in exponential form.
+  sourceLine: 2147483647,
 });
 const USAGE = [
   "Usage: node validate-findings.cjs [--repo <dir>] [--unsafe-open] <path-to-findings.json>",
@@ -245,6 +251,9 @@ function collectDataLimitErrors(value, location = "$data") {
       }
     } else {
       const keys = Object.keys(current.value);
+      if (keys.length > LIMITS.objectFields) {
+        return [escapeUnsafeDiagnosticCharacters(`${current.location}: exceeds ${LIMITS.objectFields} object fields`)];
+      }
       for (let index = keys.length - 1; index >= 0; index--) {
         const key = keys[index];
         const child = current.value[key];
@@ -383,11 +392,21 @@ function validate(value, schema, p, errors) {
     if (passingIndexes.length !== 1) {
       errors.push(`${p}: must match exactly one schema in oneOf; matched ${passingIndexes.length}`);
       if (passingIndexes.length === 0 && value !== null && typeof value === "object" && !Array.isArray(value)) {
-        const matchingDiscriminators = schema.oneOf
-          .map((branch, index) => ({ discriminator: findDiscriminator(branch), index }))
+        const discriminators = schema.oneOf
+          .map((branch, index) => ({ discriminator: findDiscriminator(branch), index }));
+        const matchingDiscriminators = discriminators
           .filter(({ discriminator }) => discriminator && hasOwn(value, discriminator.key) && deepEqual(value[discriminator.key], discriminator.value));
         if (matchingDiscriminators.length === 1) {
           errors.push(...results[matchingDiscriminators[0].index]);
+        } else if (matchingDiscriminators.length === 0 && discriminators.every(({ discriminator }) => discriminator && discriminator.key === discriminators[0].discriminator.key)) {
+          // No branch claims this value, so name the shared discriminator instead of leaving only "matched 0".
+          const key = discriminators[0].discriminator.key;
+          if (hasOwn(value, key)) {
+            const allowed = discriminators.map(({ discriminator }) => safeQuote(discriminator.value)).join(", ");
+            errors.push(`${propertyPath(p, key)}: invalid value ${safeQuote(value[key])} (expected one of ${allowed})`);
+          } else {
+            errors.push(`${p}: missing required field ${safeQuote(key)}`);
+          }
         }
       }
     }
@@ -411,6 +430,7 @@ function validate(value, schema, p, errors) {
       if (!hasOwn(value, req)) errors.push(`${p}: missing required field ${safeQuote(req)}`);
     }
     for (const key of Object.keys(value)) {
+      if (errors.length >= LIMITS.validationErrors) break;
       if (hasOwn(schema, "properties") && hasOwn(schema.properties, key)) {
         validate(value[key], schema.properties[key], propertyPath(p, key), errors);
       } else if (hasOwn(schema, "additionalProperties") && schema.additionalProperties === false) {
@@ -523,8 +543,8 @@ function collectFindingSemanticErrors(findings) {
       if (!hasOwn(finding, field) || !Array.isArray(finding[field])) continue;
       finding[field].forEach((entry, entryIndex) => {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
-        if (hasOwn(entry, "line") && (!Number.isInteger(entry.line) || entry.line < 1)) {
-          errors.push(`${base}.${field}[${entryIndex}].line: must be a positive integer`);
+        if (hasOwn(entry, "line") && (!Number.isInteger(entry.line) || entry.line < 1 || entry.line > LIMITS.sourceLine)) {
+          errors.push(`${base}.${field}[${entryIndex}].line: must be a positive integer no greater than ${LIMITS.sourceLine}`);
         }
         if (hasOwn(entry, "file") && !isSafeRelativeSourcePath(entry.file)) {
           errors.push(`${base}.${field}[${entryIndex}].file: must be a safe repository-relative source path`);
@@ -743,7 +763,7 @@ function collectSourceLocationErrors(findings, repoRoot, unsafeOpen) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
         // The schema and semantic checks already report a missing or malformed file or line.
         if (!hasOwn(entry, "file") || !isSafeRelativeSourcePath(entry.file)) return;
-        if (!hasOwn(entry, "line") || !Number.isInteger(entry.line) || entry.line < 1) return;
+        if (!hasOwn(entry, "line") || !Number.isInteger(entry.line) || entry.line < 1 || entry.line > LIMITS.sourceLine) return;
 
         const base = `$[${index}].${field}[${entryIndex}]`;
         if (!inspected.has(entry.file)) inspected.set(entry.file, inspectSourceFile(root, entry.file, unsafeOpen));
@@ -764,6 +784,21 @@ function enforceJsonTextLimits(contents) {
   const containers = [];
   let inString = false;
   let escaped = false;
+  let keyStart = -1;
+
+  function checkObjectKey(end) {
+    const container = containers[containers.length - 1];
+    let key;
+    try {
+      key = JSON.parse(`"${contents.slice(keyStart, end)}"`);
+    } catch {
+      return;
+    }
+    if (container.keys.has(key)) {
+      throw new JsonStructureError(`input has duplicate object key ${safeQuote(key)}`);
+    }
+    container.keys.add(key);
+  }
 
   function markArrayItem() {
     const container = containers[containers.length - 1];
@@ -784,28 +819,41 @@ function enforceJsonTextLimits(contents) {
         escaped = true;
       } else if (character === "\"") {
         inString = false;
+        if (keyStart !== -1) {
+          checkObjectKey(index);
+          keyStart = -1;
+        }
       }
       continue;
     }
 
     if (character === "\"") {
-      markArrayItem();
+      const container = containers[containers.length - 1];
+      if (container && container.type === "object" && container.expectsKey) {
+        container.expectsKey = false;
+        container.fields++;
+        if (container.fields > LIMITS.objectFields) {
+          throw new JsonStructureError(`input exceeds ${LIMITS.objectFields} field object limit`);
+        }
+        keyStart = index + 1;
+      } else {
+        markArrayItem();
+      }
       inString = true;
     } else if (character === "[" || character === "{") {
       markArrayItem();
       if (containers.length >= LIMITS.nestingDepth) {
         throw new JsonStructureError(`input exceeds ${LIMITS.nestingDepth} level nesting depth limit`);
       }
-      containers.push({
-        type: character === "[" ? "array" : "object",
-        expectsItem: character === "[",
-        items: 0,
-      });
+      containers.push(character === "["
+        ? { type: "array", expectsItem: true, items: 0 }
+        : { type: "object", expectsKey: true, fields: 0, keys: new Set() });
     } else if (character === "]" || character === "}") {
       containers.pop();
     } else if (character === ",") {
       const container = containers[containers.length - 1];
       if (container && container.type === "array") container.expectsItem = true;
+      if (container && container.type === "object") container.expectsKey = true;
     } else if (!/\s/.test(character)) {
       markArrayItem();
     }
