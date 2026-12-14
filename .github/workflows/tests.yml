@@ -36,7 +36,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: No bidirectional or invisible characters
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.node == 22
         run: node .github/check-chars.cjs
       # The scripts have no dependencies: there is no install step.
       - name: Validators
