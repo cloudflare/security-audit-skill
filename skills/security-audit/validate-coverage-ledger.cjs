@@ -664,8 +664,7 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
         if (!isObject(check)) return;
         if (priorOwners.has(check.agent_id)) {
           errors.push(`${attemptBase}.local_checks[${checkIndex}].agent_id: prior assignment owner evidence must remain in its earlier attempt`);
-        }
-        if (priorCheckOwners.has(check.agent_id)) {
+        } else if (priorCheckOwners.has(check.agent_id)) {
           errors.push(`${attemptBase}.local_checks[${checkIndex}].agent_id: prior verifier owner evidence must remain in its earlier attempt`);
         }
         if (typeof check.artifact === "string" && priorArtifacts.has(check.artifact)) {
@@ -683,8 +682,7 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
 
   if (isSafeAgentId(unit.agent_id) && priorOwners.has(unit.agent_id)) {
     errors.push(`${base}.agent_id: current assignment owner must be fresh after reassignment`);
-  }
-  if (isSafeAgentId(unit.agent_id) && priorCheckOwners.has(unit.agent_id)) {
+  } else if (isSafeAgentId(unit.agent_id) && priorCheckOwners.has(unit.agent_id)) {
     errors.push(`${base}.agent_id: current assignment owner must be fresh after reassignment`);
   }
   if (Array.isArray(unit.local_checks)) {
@@ -692,8 +690,7 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
       if (!isObject(check)) return;
       if (priorOwners.has(check.agent_id)) {
         errors.push(`${base}.local_checks[${index}].agent_id: prior assignment owner evidence must remain in its archived attempt`);
-      }
-      if (priorCheckOwners.has(check.agent_id)) {
+      } else if (priorCheckOwners.has(check.agent_id)) {
         errors.push(`${base}.local_checks[${index}].agent_id: prior verifier owner evidence must remain in its archived attempt`);
       }
       if (typeof check.artifact === "string" && priorArtifacts.has(check.artifact)) {

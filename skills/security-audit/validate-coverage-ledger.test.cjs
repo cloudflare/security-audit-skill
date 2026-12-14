@@ -665,6 +665,36 @@ test("rejects reuse of verifier owners from archived checks", () => {
   assert(errorsFor([reusedAsHunter]).some((error) => error.includes("current assignment owner must be fresh after reassignment")));
 });
 
+test("reports a reused archived owner once when it also wrote a check", () => {
+  const archived = () => archivedAttempt({ local_checks: [localCheck("hunter-1")] });
+  const ownerErrors = (errors) => errors.filter((error) => error.includes(".agent_id:"));
+
+  const asOwner = unit({ attempts: [archived()], wave: 2, status: "in_progress", agent_id: "hunter-1" });
+  assert.deepEqual(ownerErrors(errorsFor([asOwner])), ["$[0].agent_id: current assignment owner must be fresh after reassignment"]);
+
+  const asCurrentCheck = unit({
+    attempts: [archived()],
+    wave: 2,
+    status: "covered",
+    agent_id: "hunter-2",
+    reviewed_paths: ["src/router.ts"],
+    local_checks: [sourceCheck("hunter-1")],
+  });
+  assert.deepEqual(ownerErrors(errorsFor([asCurrentCheck])), [
+    "$[0].local_checks[0].agent_id: prior assignment owner evidence must remain in its archived attempt",
+  ]);
+
+  const asArchivedCheck = unit({
+    attempts: [archived(), archivedAttempt({ wave: 2, agent_id: "hunter-2", local_checks: [sourceCheck("hunter-1")] })],
+    wave: 3,
+    status: "in_progress",
+    agent_id: "hunter-3",
+  });
+  assert.deepEqual(ownerErrors(errorsFor([asArchivedCheck])), [
+    "$[0].attempts[1].local_checks[0].agent_id: prior assignment owner evidence must remain in its earlier attempt",
+  ]);
+});
+
 test("rejects unsafe paths and malformed fingerprints", () => {
   for (const value of [
     "/etc/passwd",
