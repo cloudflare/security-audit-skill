@@ -450,4 +450,11 @@ test("a timed-out agent is stopped with taskkill /T on Windows, where a negative
   // A spawn that fails emits "error": the child is then killed directly.
   proc.emit("error", new Error("ENOENT"));
   assert.deepEqual(calls.at(-1), ["child.kill"]);
+  // A taskkill that exits non-zero (access denied) falls back too; a zero exit does not.
+  calls.length = 0;
+  killTree(child, "win32", (cmd, args) => { calls.push([path.basename(cmd), ...args]); proc = new EventEmitter(); return proc; });
+  proc.emit("exit", 0);
+  assert.equal(calls.length, 1);
+  proc.emit("exit", 1);
+  assert.deepEqual(calls.at(-1), ["child.kill"]);
 });

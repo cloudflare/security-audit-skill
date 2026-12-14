@@ -312,8 +312,9 @@ function killTree(child, platform = process.platform, spawn = childProcess.spawn
     // The full path: Windows looks for a bare program name in the current directory first, which can be the target.
     const taskkill = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
     try {
-      // A failed spawn emits "error" instead of throwing: fall back to the direct kill there too.
-      spawn(taskkill, ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }).on("error", () => { try { child.kill("SIGKILL"); } catch { /* ended */ } });
+      // A failed spawn emits "error" instead of throwing, and taskkill can fail (access denied): fall back to the direct kill.
+      const direct = () => { try { child.kill("SIGKILL"); } catch { /* ended */ } };
+      spawn(taskkill, ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }).on("error", direct).on("exit", (code) => { if (code) direct(); });
       return;
     } catch { /* fall through to the direct kill */ }
   } else {
