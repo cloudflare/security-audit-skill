@@ -53,6 +53,7 @@ Copy the skill directory into the skills directory of your harness. Copy it, wit
 | OpenCode | `~/.config/opencode/skills/` |
 | Claude Code | `~/.claude/skills/` |
 | Codex | `~/.codex/skills/` |
+| Antigravity (`agy`) | `~/.gemini/config/skills/` |
 | Pi / oh-my-pi (`omp`) | `~/.omp/agent/skills/` |
 
 ```bash
@@ -73,6 +74,7 @@ Tested on one small repository (5 units), with `gpt-6.1-sol` and `claude-opus-5-
 | OpenCode | 1.18.34 | done, 40 min | done, 36 min | none |
 | Claude Code | 2.1.318 | done, 19 min | done, 18 min | none |
 | Codex | 0.166.0 | done, 26 min | not tested yet | driver with `--sandbox danger-full-access`, only inside a container or VM; see `DELEGATION.md`. In this container kit, Codex reviewers cannot start their own sandbox (Docker blocks user namespaces), so the Codex harness does not work here yet. Use OpenCode or Claude Code in the container. |
+| Antigravity (`agy`) | - | not tested by the maintainers | not tested by the maintainers | `run-agents.cjs --harness agy`; run its self-test first and read the reply (`DELEGATION.md`) |
 | Pi / oh-my-pi (`omp`) | 18.16.0 | done, 37 min | not tested yet | this run started the reviewers with `run-agents.cjs --harness opencode`; use the native OMP reviewers of `DELEGATION.md` instead |
 
 All finished runs found the same core defects. Run time and findings vary between runs.
