@@ -254,6 +254,3 @@ test("a timed-out agent is stopped with taskkill /T on Windows, where a negative
   assert.deepEqual(calls, [["taskkill", "/pid", "4242", "/T", "/F"]]);
 });
 
-
-
-
