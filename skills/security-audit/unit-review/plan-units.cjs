@@ -43,10 +43,11 @@
  * The summary names each `paths:` entry of the threat model that matches no file of the checkout (in plan.json:
  * threat_model.unmatched_paths). The plan is written all the same.
  * plan.json records the decision on symbolic links (`symlinks`: { accepted, skipped, links }); the later scripts read it.
- * plan.json `checkout` names the code that the checkout does not hold (issue #177), only when there is some: `shallow`
- * (a shallow clone: the history is cut), `sparse` (the files of the scope that git tracks with the skip-worktree bit and
- * that are not in the worktree, skipped as SKIP_SPARSE), and `lfs_pointers` (the files that are Git LFS pointer files,
- * skipped as SKIP_LFS). merge-units.cjs and final-report.cjs name each one as a gap.
+ * plan.json `checkout` names what the checkout does not hold (issue #177), only when there is some: `sparse` (the files
+ * of the scope that git tracks with the skip-worktree bit and that are not in the worktree, skipped as SKIP_SPARSE) and
+ * `lfs_pointers` (the files that are Git LFS pointer files, skipped as SKIP_LFS), which merge-units.cjs and
+ * final-report.cjs name as gaps; and `shallow` (a shallow clone), which they name in a note: the units read the
+ * worktree, a baseline compares blobs, and only the optional history lens reads the history.
  * Exit status: 0 packets written. 10 no packet written: no file is left to review, or with --stale-only every unit
  * is current. 11 the repository has tracked symbolic links and the user has not chosen --accept-symlinks or
  * --skip-symlinks: no packet written.
@@ -199,16 +200,18 @@ function checkoutState(repo) {
   return { shallow: ask(["rev-parse", "--is-shallow-repository"]).trim() === "true", skipWorktree: new Set(hidden) };
 }
 
-/** The gaps of plan.json `checkout`, one sentence each, for the advice and the reports. Empty when there is none. */
+/** The gaps of plan.json `checkout`, one sentence each, for the advice and the reports. Empty when there is none. A shallow clone is not a gap: SHALLOW_NOTE. */
 function checkoutGaps(checkout) {
   const c = checkout && typeof checkout === "object" ? checkout : {};
   const n = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
   const gaps = [];
   if (n(c.sparse)) gaps.push(`${c.sparse} tracked file${c.sparse === 1 ? " is" : "s are"} not in the worktree (sparse checkout): no unit reads ${c.sparse === 1 ? "it" : "them"}.`);
   if (n(c.lfs_pointers)) gaps.push(`${c.lfs_pointers} file${c.lfs_pointers === 1 ? " is a Git LFS pointer" : "s are Git LFS pointers"}, not the content: no unit reads ${c.lfs_pointers === 1 ? "it" : "them"}.`);
-  if (c.shallow === true) gaps.push("The checkout is a shallow clone: the history lens, the checks of the git history, and an incremental baseline see only the commits that were fetched.");
   return gaps;
 }
+
+// The note of the reports for plan.json `checkout.shallow`.
+const SHALLOW_NOTE = "The checkout is shallow: the history lens saw only the fetched commits. git fetch --unshallow gives it the full history.";
 
 /** The paths of a scope list: `!<path>` entries (plan-units.cjs --exclude) are exclusions, the others inclusions. */
 function scopeParts(scopes) {
@@ -268,15 +271,12 @@ function inspect(repo, file, acceptLinks = false) {
       kind = "code";
     }
     if (opened.size === 0) return { path: file, review: false, reason: "empty" };
-    if (opened.size >= LFS_POINTER.length) {
-      const head = Buffer.alloc(LFS_POINTER.length);
-      fs.readSync(opened.fd, head, 0, head.length, 0);
-      if (head.equals(LFS_POINTER)) return { path: file, review: false, reason: SKIP_LFS };
-    }
     if (kind === "config" && opened.size > LIMITS.dataFileBytes) return { path: file, review: false, reason: "large data file", bytes: opened.size };
     const read = targetFiles.readOpen(opened.fd, opened.size, LIMITS.readBytes);
     if (read.skip !== undefined) return { path: file, review: false, reason: read.skip };
     const buffer = read.buffer;
+    // A pointer file is at most 1024 bytes (the Git LFS specification).
+    if (buffer.length <= 1024 && buffer.subarray(0, LFS_POINTER.length).equals(LFS_POINTER)) return { path: file, review: false, reason: SKIP_LFS };
     if (buffer.subarray(0, 8000).includes(0)) return { path: file, review: false, reason: "binary" };
     const text = buffer.toString("utf8");
     const lines = text.split("\n");
@@ -598,6 +598,7 @@ function main(argv) {
   }
   const skippedTopics = plan.org_context ? plan.org_context.skipped : [];
   for (const gap of checkoutGaps(plan.checkout)) process.stdout.write(`checkout: ${gap}\n`);
+  if (plan.checkout && plan.checkout.shallow === true) process.stdout.write(`checkout: ${SHALLOW_NOTE}\n`);
   if (skippedTopics.length) process.stdout.write(`organisation context ${plan.org_context.source}: ${count(skippedTopics.length, "topic")} without a Signals: line with words or without text, not used: ${skippedTopics.slice(0, 5).join(", ")}\n`);
   if (!plan.packets) process.stdout.write(opts.staleOnly && plan.units.length ? "every unit is current: no review is necessary; run merge-units.cjs to move the baseline to this commit\n" : "no file to review\n");
   return plan.packets ? 0 : EXIT_NOTHING_TO_REVIEW;
@@ -605,4 +606,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { DATA_MARKER, EXIT_NOTHING_TO_REVIEW, LIMITS, SKIP_LFS, SKIP_SPARSE, THREAT_MODEL_PATHS, blobId, build, checkoutGaps, gitStartWarning, inScope, scopeParts, scopeText, skillPinWarnings, inspect, listFiles, makeUnits, parseArgs, roleOfPath };
+module.exports = { DATA_MARKER, EXIT_NOTHING_TO_REVIEW, LIMITS, SHALLOW_NOTE, SKIP_LFS, SKIP_SPARSE, THREAT_MODEL_PATHS, blobId, build, checkoutGaps, gitStartWarning, inScope, scopeParts, scopeText, skillPinWarnings, inspect, listFiles, makeUnits, parseArgs, roleOfPath };

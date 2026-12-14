@@ -29,7 +29,7 @@
  *
  * Exit status: 0 the audit is complete. 3 the report is written, and it names gaps (units not reviewed, steps not
  * run, prompts without a reply, findings without a second check, by step, a lockfile that the dependency check could
- * not read, code that the checkout does not hold: plan.json `checkout`). 2 bad arguments, or no merged unit review in --out.
+ * not read, code that the checkout does not hold: plan.json `checkout`, except a shallow clone, which is a note). 2 bad arguments, or no merged unit review in --out.
  * A step whose script ran and wrote no prompt (its items.json has no packets) is listed as "ran, nothing to do", with
  * the reason that items.json gives, not as "not run".
  * With a scope (findings.json `scope`), a finding of a pass at a file outside it is not in the report; the header counts them.
@@ -271,6 +271,8 @@ function build(opts) {
     steps: { unit: unit.data.summary.units, second_check: checked, passes: [...kinds], dependency_check: Boolean(deps), not_run: notRun, nothing_to_do: nothingToDo },
     lenses: lens,
     ...(targetFiles.linkSummary(unit.data.symlinks) ? { symlinks: targetFiles.linkSummary(unit.data.symlinks) } : {}),
+    // A shallow clone is a note, not a gap: the units read the worktree; only the optional history lens reads the history.
+    ...(unit.data.checkout && unit.data.checkout.shallow === true ? { shallow: true } : {}),
     scope: { paths: scope, out_of_scope: outside },
     location_check: location,
     findings,
@@ -346,7 +348,7 @@ function mergeRuns(runs) {
     }
   });
 
-  const info = runs.map(({ dir, report: r }, i) => ({ run: i + 1, dir, commit: r.commit, model: r.model, skill_version: r.skill_version, steps: r.steps, lenses: r.lenses, scope: r.scope, gaps: r.gaps, ...(r.symlinks ? { symlinks: r.symlinks } : {}) }));
+  const info = runs.map(({ dir, report: r }, i) => ({ run: i + 1, dir, commit: r.commit, model: r.model, skill_version: r.skill_version, steps: r.steps, lenses: r.lenses, scope: r.scope, gaps: r.gaps, ...(r.symlinks ? { symlinks: r.symlinks } : {}), ...(r.shallow ? { shallow: true } : {}) }));
   const commits = [...new Set(info.map((x) => x.commit))];
   const gaps = [];
   if (commits.length > 1) gaps.push(`The runs audited different commits (${info.map((x) => `run ${x.run} ${x.commit || "not known"}`).join(", ")}): a finding of one run can be absent at the commit of another.`);
@@ -385,6 +387,7 @@ function runHeader(r, code) {
   if ((r.steps.nothing_to_do || []).length) lines.push(`- Ran, nothing to do (the script wrote no prompt): ${r.steps.nothing_to_do.join("; ")}.`);
   if (r.lenses) lines.push(`- Lenses: ${lensText(r.lenses)}.`);
   if (targetFiles.linkReport(r.symlinks)) lines.push(`- ${targetFiles.linkReport(r.symlinks)}.`);
+  if (r.shallow) lines.push(`- ${planner.SHALLOW_NOTE}`);
   if (r.scope && r.scope.paths.length) lines.push(`- Scope: ${planner.scopeText(r.scope.paths, code)}. ${r.scope.out_of_scope ? `${r.scope.out_of_scope} finding${r.scope.out_of_scope === 1 ? "" : "s"} of the passes at a file outside the scope ${r.scope.out_of_scope === 1 ? "is" : "are"} not in this report.` : "No finding of a pass is outside it."}`);
   return lines;
 }
@@ -397,6 +400,7 @@ function runsHeader(r, code) {
     lines.push(`- Run ${x.run} (${code(x.dir)}): commit ${x.commit ? code(x.commit) : "not known"}, model ${x.model ? code(x.model) : "not recorded"}, skill ${x.skill_version ? code(x.skill_version) : "not known"}. Steps: unit review (${s.unit.reviewed} of ${s.unit.total} units); ${s.second_check ? "second check" : "no second check"}; ${stepList(s)}.${s.not_run.length ? ` Not run: ${s.not_run.join("; ")}.` : ""}${x.scope && x.scope.paths.length ? ` Scope: ${x.scope.paths.map(code).join(", ")}.` : ""}`);
   }
   for (const x of r.runs) if (targetFiles.linkReport(x.symlinks)) lines.push(`- Run ${x.run}: ${targetFiles.linkReport(x.symlinks)}.`);
+  for (const x of r.runs) if (x.shallow) lines.push(`- Run ${x.run}: ${planner.SHALLOW_NOTE}`);
   if (new Set(r.runs.map((x) => x.commit)).size > 1) lines.push("- **Warning:** the runs audited different commits. Read each finding at the commit of its run.");
   return lines;
 }

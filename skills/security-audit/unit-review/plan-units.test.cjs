@@ -409,10 +409,10 @@ test("the planner warns when the skill is reached through a symlink or has uncom
 const LFS_POINTER = "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 12345\n";
 const SPARSE_FIXTURE = path.join(__dirname, "..", "..", "..", "examples", "sparse-checkout", "create-fixture.sh");
 
-test("a Git LFS pointer file is not reviewed as code: it is skipped and plan.json `checkout` counts it", () => {
-  const repo = repoWith({ "src/app.py": "def a():\n    return 1\n", "src/rules.py": LFS_POINTER, ".gitattributes": "src/rules.py filter=lfs diff=lfs merge=lfs -text\n" });
+test("a Git LFS pointer file is not reviewed as code: it is skipped and plan.json `checkout` counts it; a file above 1024 bytes is not a pointer", () => {
+  const repo = repoWith({ "src/app.py": "def a():\n    return 1\n", "src/rules.py": LFS_POINTER, "src/long.py": `${LFS_POINTER}${"# x\n".repeat(300)}`, ".gitattributes": "src/rules.py filter=lfs diff=lfs merge=lfs -text\n" });
   const { plan: p } = plan(repo);
-  assert.deepEqual(Object.keys(p.files), ["src/app.py"]);
+  assert.deepEqual(Object.keys(p.files), ["src/app.py", "src/long.py"]);
   assert.deepEqual(p.skipped["Git LFS pointer"], { count: 1, files: ["src/rules.py"] });
   assert.deepEqual(p.checkout, { lfs_pointers: 1 });
 });
@@ -439,6 +439,8 @@ test("a shallow clone is named in plan.json `checkout`; a full clone has no `che
   const shallow = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "plan-shallow-")), "clone");
   execFileSync("git", ["clone", "-q", "--depth", "1", `file://${source}`, shallow], { stdio: "ignore" });
   assert.deepEqual(plan(shallow).plan.checkout, { shallow: true });
+  const r = spawnSync(process.execPath, [scriptPath, "--repo", shallow, "--out", fs.mkdtempSync(path.join(os.tmpdir(), "plan-out-"))], { encoding: "utf8" });
+  assert.match(r.stdout, /^checkout: The checkout is shallow: the history lens saw only the fetched commits\./m);
   const full = plan(source).plan;
   assert.equal("checkout" in full, false);
   assert.deepEqual(Object.keys(full.files), ["src/a.py"]);

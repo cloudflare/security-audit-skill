@@ -633,5 +633,9 @@ test("plan.json `checkout` goes into findings.json and the report; a plan withou
   const text = renderReport(result);
   assert.match(text, /^- 2 tracked files are not in the worktree \(sparse checkout\): no unit reads them\.$/m);
   assert.match(text, /^- 1 file is a Git LFS pointer, not the content: no unit reads it\.$/m);
-  assert.match(text, /^- The checkout is a shallow clone: /m);
+  assert.match(text, /^- The checkout is shallow: the history lens saw only the fetched commits\. /m);
+  // A shallow clone alone is a note: findings.json keeps it, the merge does not exit 3.
+  fs.writeFileSync(file, JSON.stringify({ ...plan, checkout: { shallow: true } }));
+  const cli = spawnSync(process.execPath, [scriptPath, "--plan", file, "--results", resultsOf(reviews), "--out", fs.mkdtempSync(path.join(os.tmpdir(), "merge-out-"))], { encoding: "utf8" });
+  assert.equal(cli.status, 0, cli.stderr);
 });

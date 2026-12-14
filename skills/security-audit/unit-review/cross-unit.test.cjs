@@ -430,6 +430,10 @@ test("lens 2: at most 15 commits in 3 prompts of 5; a snapshot of one commit get
   assert.deepEqual(fs.readdirSync(none), ["items.json"]);
   const empty = JSON.parse(fs.readFileSync(path.join(none, "items.json"), "utf8"));
   assert.deepEqual([empty.packets, empty.history.reason], [[], "no history (one commit)"]);
+  // A shallow clone of a longer history gives its own reason.
+  const shallow = path.join(dir, "shallow");
+  require("node:child_process").execFileSync("git", ["clone", "-q", "--depth", "1", `file://${repo}`, shallow], { stdio: "ignore" });
+  assert.deepEqual(require("./cross-unit.cjs").historySeeds(shallow), { commits: 1, seeds: [], reason: "shallow clone" });
   assert.throws(() => parseArgs(["--report", "r", "--out", "o"]), /step 1 needs --plan/);
   assert.throws(() => writeHistory(parseArgs(["--report", path.join(dir, "findings.json"), "--out", none, "--history"])), /--history needs --repo/);
 });

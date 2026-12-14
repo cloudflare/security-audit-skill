@@ -102,17 +102,23 @@ test("gaps: a unit without review and a missing cross-unit pass make the report 
   assert.match(render(r), /^# Security audit \(INCOMPLETE\)/);
 });
 
-test("gaps: the code that the checkout does not hold (findings.json `checkout`, from plan.json) makes the report INCOMPLETE", () => {
+test("gaps: the code that the checkout does not hold (findings.json `checkout`, from plan.json) makes the report INCOMPLETE; a shallow clone is a note, not a gap", () => {
   const round1 = ["", { kind: "round1", findings: [], resolutions: [], missing: [] }];
   const r = build({ out: audit({ passes: [round1], checkout: { sparse: 1, lfs_pointers: 2, shallow: true } }) });
   assert.deepEqual(r.gaps, [
     "1 tracked file is not in the worktree (sparse checkout): no unit reads it.",
     "2 files are Git LFS pointers, not the content: no unit reads them.",
-    "The checkout is a shallow clone: the history lens, the checks of the git history, and an incremental baseline see only the commits that were fetched.",
   ]);
   assert.equal(r.status, "incomplete");
   assert.match(render(r), /## Gaps\n\n- 1 tracked file is not in the worktree \(sparse checkout\)/);
   assert.deepEqual(build({ out: audit({ passes: [round1] }) }).gaps, []);
+  // A shallow clone alone: complete, exit 0, and one header note.
+  const out = audit({ passes: [round1], checkout: { shallow: true } });
+  const shallow = build({ out });
+  assert.deepEqual([shallow.gaps, shallow.status, shallow.shallow], [[], "complete", true]);
+  assert.equal(render(shallow).match(/^- The checkout is shallow: the history lens saw only the fetched commits\. git fetch --unshallow gives it the full history\.$/gm).length, 1);
+  const cli = require("node:child_process").spawnSync(process.execPath, [path.join(__dirname, "final-report.cjs"), "--out", out], { encoding: "utf8" });
+  assert.equal(cli.status, 0, cli.stderr);
 });
 
 test("the report names the lenses: companion sections from plan.json, the history lens or why it did not run, the stated invariants", () => {
