@@ -281,7 +281,11 @@ function gitText(repo, args) {
 function historySeeds(repo) {
   let commits = 0;
   try { commits = Number(gitText(repo, ["rev-list", "--count", "HEAD"]).trim()) || 0; } catch (error) { rethrowRefused(error); return { commits: 0, seeds: [], reason: "not a git checkout" }; }
-  if (commits < 2) return { commits, seeds: [], reason: "no history (one commit)" };
+  if (commits < 2) {
+    let shallow = false;
+    try { shallow = gitText(repo, ["rev-parse", "--is-shallow-repository"]).trim() === "true"; } catch (error) { rethrowRefused(error); }
+    return { commits, seeds: [], reason: shallow ? "shallow clone" : "no history (one commit)" };
+  }
   let log;
   try { log = gitText(repo, ["log", "--no-merges", "-i", "-E", `--grep=${FIX_GREP}`, "-n", String(HISTORY.scan), "--date=short", "--format=%H%x1f%ad%x1f%s%x1f%b%x1e"]); } catch (error) { rethrowRefused(error); return { commits, seeds: [], reason: "git log failed" }; }
   const candidates = [];
