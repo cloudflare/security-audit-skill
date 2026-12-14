@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { AGENT, HARNESSES, agentConfig, forbidden, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
+const { AGENT, HARNESSES, agentConfig, forbidden, killTree, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
 const replyOf = (f, run) => HARNESSES.opencode.reply(f, undefined, run);
 const gate = require("../diff-review/gate.cjs");
 
@@ -246,3 +246,14 @@ test("OpenCode 2.x reaches the standalone reviewer when the catalog cannot resol
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /self-test: passed.*read=completed/);
 });
+
+test("a timed-out agent is stopped with taskkill /T on Windows, where a negative pid throws (#202)", () => {
+  const calls = [];
+  const child = { pid: 4242, kill: () => calls.push(["child.kill"]) };
+  killTree(child, "win32", (cmd, args) => calls.push([cmd, ...args]));
+  assert.deepEqual(calls, [["taskkill", "/pid", "4242", "/T", "/F"]]);
+});
+
+
+
+
