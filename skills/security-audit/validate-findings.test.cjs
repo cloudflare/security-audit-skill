@@ -15,9 +15,10 @@ const {
 const validatorPath = path.join(__dirname, "validate-findings.cjs");
 const CLI_TIMEOUT_MS = 5000;
 const HOSTILE_CLI_TIMEOUT_MS = 15000;
-// Preload source that hides O_NOFOLLOW and O_NONBLOCK from the validator, as on
-// a platform that does not define them.
-const HIDE_OPEN_FLAGS_PRELOAD = `
+// Preload source that hides O_NOFOLLOW and O_NONBLOCK from the validator and
+// reports the given process.platform, as on a platform that does not define them.
+const hideOpenFlagsPreload = (platform) => `
+Object.defineProperty(process, "platform", { value: ${JSON.stringify(platform)} });
 const Module = require("node:module");
 const realFs = require("node:fs");
 const constants = Object.assign({}, realFs.constants);
@@ -30,6 +31,8 @@ Module._load = function (request, ...rest) {
   return request === "fs" || request === "node:fs" ? limitedFs : load.call(this, request, ...rest);
 };
 `;
+const UNSAFE_OPEN_ENV = "SECURITY_AUDIT_UNSAFE_OPEN";
+const NO_FOLLOW_REFUSAL = "input: this platform cannot open files without following links (no O_NOFOLLOW). Run in Docker or WSL2, or pass --unsafe-open (SECURITY_AUDIT_UNSAFE_OPEN=1) to use a weaker check at your own risk.";
 const TERMINAL_CONTROL_PAYLOAD = "\u001b\u0007\u0085\u202e\u034f\ufe0f";
 const TERMINAL_CONTROL_BYTES = [
   Buffer.from([0x1b]),
@@ -109,14 +112,22 @@ function errorsFor(value) {
   return validateDocument(value, schema);
 }
 
+// The child environment never inherits the opt-in from the test environment.
+function childEnv(extra = {}) {
+  const env = { ...process.env };
+  delete env[UNSAFE_OPEN_ENV];
+  return { ...env, ...extra };
+}
+
 function runCli(contents, options = {}) {
-  const { args = [], nodeArgs = [], timeout = CLI_TIMEOUT_MS } = options;
+  const { args = [], nodeArgs = [], env = {}, timeout = CLI_TIMEOUT_MS } = options;
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "validate-findings-"));
   const findingsPath = path.join(directory, "findings.json");
   try {
     fs.writeFileSync(findingsPath, contents);
     return spawnSync(process.execPath, [...nodeArgs, validatorPath, ...args, findingsPath], {
       encoding: "utf8",
+      env: childEnv(env),
       timeout,
     });
   } finally {
@@ -125,9 +136,10 @@ function runCli(contents, options = {}) {
 }
 
 function runValidator(args, options = {}) {
-  const { nodeArgs = [], timeout = CLI_TIMEOUT_MS } = options;
+  const { nodeArgs = [], env = {}, timeout = CLI_TIMEOUT_MS } = options;
   return spawnSync(process.execPath, [...nodeArgs, validatorPath, ...args], {
     encoding: "utf8",
+    env: childEnv(env),
     timeout,
   });
 }
@@ -188,14 +200,15 @@ function fifoOrSkip(t, fifoPath) {
   return true;
 }
 
-function writeHideOpenFlagsPreload(directory) {
-  const preloadPath = path.join(directory, "hide-open-flags.cjs");
-  fs.writeFileSync(preloadPath, HIDE_OPEN_FLAGS_PRELOAD);
+// The default platform "aix" stands for any platform other than Windows.
+function writeHideOpenFlagsPreload(directory, platform = "aix") {
+  const preloadPath = path.join(directory, `hide-open-flags-${platform}.cjs`);
+  fs.writeFileSync(preloadPath, hideOpenFlagsPreload(platform));
   const probe = spawnSync(process.execPath, [
     "--require", preloadPath, "-e",
-    "const { constants } = require('node:fs'); console.log(typeof constants.O_NOFOLLOW, typeof constants.O_NONBLOCK, typeof constants.O_RDONLY);",
+    "const { constants } = require('node:fs'); console.log(typeof constants.O_NOFOLLOW, typeof constants.O_NONBLOCK, typeof constants.O_RDONLY, process.platform);",
   ], { encoding: "utf8", timeout: CLI_TIMEOUT_MS });
-  assert.equal(probe.stdout, "undefined undefined number\n", cliOutput(probe));
+  assert.equal(probe.stdout, `undefined undefined number ${platform}\n`, cliOutput(probe));
   return ["--require", preloadPath];
 }
 
@@ -575,18 +588,50 @@ test("CLI rejects a symlink without following it", (t) => {
   try {
     fs.writeFileSync(targetPath, JSON.stringify(producerShapedFindings()));
     if (!symlinkOrSkip(t, targetPath, symlinkPath)) return;
-    const result = spawnSync(process.execPath, [validatorPath, symlinkPath], {
-      encoding: "utf8",
-      timeout: CLI_TIMEOUT_MS,
-    });
+    const result = runValidator([symlinkPath]);
     const output = cliOutput(result);
     assert.notEqual(result.error && result.error.code, "ETIMEDOUT", output);
     assert.equal(result.status, 1, output);
-    assert.match(output, /input must not be a symlink/);
-    assert.doesNotMatch(output, /stack|at validate-findings/i);
+    assert.match(output, /input must not be a symlink; use --unsafe-open \(SECURITY_AUDIT_UNSAFE_OPEN=1\)/);
+    assert.doesNotMatch(output, /PASS|stack|at validate-findings/i);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("CLI reads a symlink target only with the unsafe-open opt-in", (t) => {
+  withTemporaryDirectory("validate-findings-symlink-", (directory) => {
+    const targetPath = path.join(directory, "target.json");
+    const symlinkPath = path.join(directory, "findings.json");
+    fs.writeFileSync(targetPath, JSON.stringify(producerShapedFindings()));
+    if (!symlinkOrSkip(t, targetPath, symlinkPath)) return;
+    const resolved = JSON.stringify(fs.realpathSync(targetPath));
+    for (const options of [{ args: ["--unsafe-open", symlinkPath] }, { args: [symlinkPath], env: { [UNSAFE_OPEN_ENV]: "1" } }]) {
+      const result = runValidator(options.args, options);
+      assert.equal(result.status, 0, cliOutput(result));
+      assert.match(result.stdout, /PASS: 3 findings valid/);
+      assert.ok(result.stderr.includes(`warning: input is a symlink; --unsafe-open (SECURITY_AUDIT_UNSAFE_OPEN=1) is set, so the validator reads its target ${resolved}`), cliOutput(result));
+    }
+    // Any other value of the environment variable is not the opt-in.
+    const other = runValidator([symlinkPath], { env: { [UNSAFE_OPEN_ENV]: "true" } });
+    assert.equal(other.status, 1, cliOutput(other));
+  });
+});
+
+test("CLI rejects a FIFO even with the unsafe-open opt-in", (t) => {
+  withTemporaryDirectory("validate-findings-fifo-", (directory) => {
+    const fifoPath = path.join(directory, "findings.json");
+    const linkPath = path.join(directory, "link.json");
+    if (!fifoOrSkip(t, fifoPath)) return;
+    fs.symlinkSync(fifoPath, linkPath);
+    for (const target of [fifoPath, linkPath]) {
+      const result = runValidator(["--unsafe-open", target]);
+      const output = cliOutput(result);
+      assert.notEqual(result.error && result.error.code, "ETIMEDOUT", output);
+      assert.equal(result.status, 1, output);
+      assert.match(output, /input must be a regular file/);
+    }
+  });
 });
 
 test("CLI rejects an argument list that is not one input path", () => {
@@ -598,6 +643,10 @@ test("CLI rejects an argument list that is not one input path", () => {
 
     const single = runValidator([validPath]);
     assert.equal(single.status, 0, cliOutput(single));
+    for (const args of [["--unsafe-open", validPath], [validPath, "--unsafe-open"], ["--unsafe-open", "--unsafe-open", validPath]]) {
+      const result = runValidator(args);
+      assert.equal(result.status, 0, `${JSON.stringify(args)}: ${cliOutput(result)}`);
+    }
 
     for (const args of [
       [],
@@ -614,10 +663,12 @@ test("CLI rejects an argument list that is not one input path", () => {
       ["--repo", "", validPath],
       ["--repo", directory, "--repo", directory, validPath],
       ["--repo", directory, validPath, invalidPath],
+      ["--unsafe-open=1", validPath],
+      ["--unsafe-open"],
     ]) {
       const result = runValidator(args);
       assert.equal(result.status, 1, `${JSON.stringify(args)}: ${cliOutput(result)}`);
-      assert.match(result.stderr, /^Usage: node validate-findings\.cjs \[--repo <dir>\] <path-to-findings\.json>\n/, JSON.stringify(args));
+      assert.match(result.stderr, /^Usage: node validate-findings\.cjs \[--repo <dir>\] \[--unsafe-open\] <path-to-findings\.json>\n[^]*--unsafe-open {2}Read a symlink input/, JSON.stringify(args));
       assert.equal(result.stdout, "", JSON.stringify(args));
     }
   });
@@ -811,44 +862,67 @@ test("--repo caps reported location errors", () => {
   });
 });
 
-test("reads input without O_NOFOLLOW and O_NONBLOCK", () => {
+test("fails closed without O_NOFOLLOW and O_NONBLOCK unless the user opts in", () => {
   withTemporaryDirectory("validate-findings-fallback-", (directory) => {
     const nodeArgs = writeHideOpenFlagsPreload(directory);
     const repository = path.join(directory, "repo");
     writeFiles(repository, sourceFiles());
+    const contents = JSON.stringify(producerShapedFindings());
 
-    const accepted = runCli(JSON.stringify(producerShapedFindings()), { nodeArgs });
-    assert.equal(accepted.status, 0, cliOutput(accepted));
-    assert.match(accepted.stdout, /PASS: 3 findings valid/);
+    for (const args of [[], ["--repo", repository]]) {
+      const refused = runCli(contents, { nodeArgs, args });
+      assert.equal(refused.status, 1, cliOutput(refused));
+      assert.equal(refused.stderr, `Failed to read findings JSON: ${NO_FOLLOW_REFUSAL}\n`);
+      assert.equal(refused.stdout, "");
+    }
 
-    const withRepo = runCli(JSON.stringify(producerShapedFindings()), { nodeArgs, args: ["--repo", repository] });
+    for (const optIn of [{ args: ["--unsafe-open"] }, { env: { [UNSAFE_OPEN_ENV]: "1" } }]) {
+      const accepted = runCli(contents, { nodeArgs, ...optIn });
+      assert.equal(accepted.status, 0, cliOutput(accepted));
+      assert.match(accepted.stdout, /PASS: 3 findings valid/);
+      assert.match(accepted.stderr, /^warning: --unsafe-open \(SECURITY_AUDIT_UNSAFE_OPEN=1\) is set and this platform cannot open files without following links \(no O_NOFOLLOW\); the validator uses a weaker lstat and fstat check\n$/);
+    }
+  });
+});
+
+test("reads input without O_NOFOLLOW and O_NONBLOCK with the unsafe-open opt-in", () => {
+  withTemporaryDirectory("validate-findings-fallback-", (directory) => {
+    const nodeArgs = writeHideOpenFlagsPreload(directory);
+    const repository = path.join(directory, "repo");
+    writeFiles(repository, sourceFiles());
+    const optIn = ["--unsafe-open"];
+
+    // The source files that --repo reads are opened with the same check; one warning covers them all.
+    const withRepo = runCli(JSON.stringify(producerShapedFindings()), { nodeArgs, args: [...optIn, "--repo", repository] });
     assert.equal(withRepo.status, 0, cliOutput(withRepo));
+    assert.equal(withRepo.stderr.match(/^warning:/gm).length, 1, cliOutput(withRepo));
 
     const pastEnd = confirmed();
     pastEnd.trace[2].line = 31;
-    const rejectedLine = runCli(JSON.stringify([pastEnd]), { nodeArgs, args: ["--repo", repository] });
+    const rejectedLine = runCli(JSON.stringify([pastEnd]), { nodeArgs, args: [...optIn, "--repo", repository] });
     assert.equal(rejectedLine.status, 1, cliOutput(rejectedLine));
     assert.match(rejectedLine.stderr, /\$\[0\]\.trace\[2\]\.line: 31 is past the last line/);
 
-    const invalid = runCli(JSON.stringify([{ verdict: "confirmed" }]), { nodeArgs });
+    const invalid = runCli(JSON.stringify([{ verdict: "confirmed" }]), { nodeArgs, args: optIn });
     assert.equal(invalid.status, 1, cliOutput(invalid));
     assert.match(invalid.stderr, /FAIL: \d+ validation error\(s\)/);
 
-    const oversized = runCli(Buffer.alloc(LIMITS.inputBytes + 1, 0x20), { nodeArgs });
+    // The size limit holds with the opt-in.
+    const oversized = runCli(Buffer.alloc(LIMITS.inputBytes + 1, 0x20), { nodeArgs, args: optIn });
     assert.equal(oversized.status, 1, cliOutput(oversized));
     assert.match(oversized.stderr, new RegExp(`input exceeds ${LIMITS.inputBytes} byte limit`));
 
-    const missing = runValidator([path.join(directory, "absent.json")], { nodeArgs });
+    const missing = runValidator([...optIn, path.join(directory, "absent.json")], { nodeArgs });
     assert.equal(missing.status, 1, cliOutput(missing));
-    assert.equal(missing.stderr, "Failed to read findings JSON: input could not be opened or read safely\n");
+    assert.match(missing.stderr, /Failed to read findings JSON: input could not be opened or read safely\n$/);
 
-    const directoryInput = runValidator([repository], { nodeArgs });
+    const directoryInput = runValidator([...optIn, repository], { nodeArgs });
     assert.equal(directoryInput.status, 1, cliOutput(directoryInput));
     assert.match(directoryInput.stderr, /input must be a regular file/);
   });
 });
 
-test("rejects a symlink without O_NOFOLLOW and O_NONBLOCK", (t) => {
+test("reads a symlink target without O_NOFOLLOW and O_NONBLOCK only with the unsafe-open opt-in", (t) => {
   withTemporaryDirectory("validate-findings-fallback-", (directory) => {
     const nodeArgs = writeHideOpenFlagsPreload(directory);
     const targetPath = path.join(directory, "target.json");
@@ -856,26 +930,49 @@ test("rejects a symlink without O_NOFOLLOW and O_NONBLOCK", (t) => {
     fs.writeFileSync(targetPath, JSON.stringify(producerShapedFindings()));
     if (!symlinkOrSkip(t, targetPath, symlinkPath)) return;
 
-    const result = runValidator([symlinkPath], { nodeArgs });
-    const output = cliOutput(result);
-    assert.equal(result.status, 1, output);
-    assert.match(output, /input must not be a symlink/);
-    assert.doesNotMatch(output, /PASS|stack|at validate-findings/i);
+    const refused = runValidator([symlinkPath], { nodeArgs });
+    assert.equal(refused.status, 1, cliOutput(refused));
+    assert.match(refused.stderr, /no O_NOFOLLOW/);
+
+    const accepted = runValidator(["--unsafe-open", symlinkPath], { nodeArgs });
+    assert.equal(accepted.status, 0, cliOutput(accepted));
+    assert.ok(accepted.stderr.includes(`reads its target ${JSON.stringify(fs.realpathSync(targetPath))}`), cliOutput(accepted));
   });
 });
 
-test("rejects a FIFO without O_NOFOLLOW and O_NONBLOCK", (t) => {
+test("rejects a FIFO without O_NOFOLLOW and O_NONBLOCK even with the unsafe-open opt-in", (t) => {
   withTemporaryDirectory("validate-findings-fallback-", (directory) => {
     const nodeArgs = writeHideOpenFlagsPreload(directory);
     const fifoPath = path.join(directory, "findings.json");
     if (!fifoOrSkip(t, fifoPath)) return;
 
-    const result = runValidator([fifoPath], { nodeArgs });
+    const result = runValidator(["--unsafe-open", fifoPath], { nodeArgs });
     const output = cliOutput(result);
     assert.notEqual(result.error && result.error.code, "ETIMEDOUT", output);
     assert.equal(result.status, 1, output);
     assert.match(output, /input must be a regular file/);
     assert.doesNotMatch(output, /PASS|stack|at validate-findings/i);
+  });
+});
+
+test("reads input on Windows without the unsafe-open opt-in", () => {
+  withTemporaryDirectory("validate-findings-windows-", (directory) => {
+    const nodeArgs = writeHideOpenFlagsPreload(directory, "win32");
+    const repository = path.join(directory, "repo");
+    writeFiles(repository, sourceFiles());
+
+    const accepted = runCli(JSON.stringify(producerShapedFindings()), { nodeArgs, args: ["--repo", repository] });
+    assert.equal(accepted.status, 0, cliOutput(accepted));
+    assert.match(accepted.stdout, /PASS: 3 findings valid/);
+    assert.equal(accepted.stderr, "");
+
+    const oversized = runCli(Buffer.alloc(LIMITS.inputBytes + 1, 0x20), { nodeArgs, args: ["--unsafe-open"] });
+    assert.equal(oversized.status, 1, cliOutput(oversized));
+    assert.match(oversized.stderr, new RegExp(`input exceeds ${LIMITS.inputBytes} byte limit`));
+
+    const directoryInput = runValidator([repository], { nodeArgs });
+    assert.equal(directoryInput.status, 1, cliOutput(directoryInput));
+    assert.match(directoryInput.stderr, /input must be a regular file/);
   });
 });
 

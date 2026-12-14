@@ -8,6 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const planner = require("./plan-units.cjs");
+const targetFiles = require("../target-files.cjs");
 
 // Lens 2: the security fixes in the history of the repository. A commit qualifies when its subject names a security
 // term (FIX_STRONG), or a weaker term (FIX_WEAK) together with a fix word, or when its message names an advisory or a
@@ -91,8 +92,10 @@ const README_KIND = 4;
  * CLAUDE.md, docs and design records, and the security sections of README files. A statement is a sentence of a line,
  * a paragraph, or a bullet that has an invariant word and names a security term. At most INVARIANTS.statements, and
  * INVARIANTS.bytes of text. The line of a statement is the first line of its paragraph or bullet.
+ * A document that is a symbolic link is read only with `acceptLinks` (plan.json `symlinks.accepted`); else its path
+ * goes into `skipped`.
  */
-function statedInvariants(repo) {
+function statedInvariants(repo, { acceptLinks = false, skipped = [] } = {}) {
   const docs = [];
   for (const f of planner.listFiles(repo).files) {
     if (/(^|\/)(node_modules|vendor|third_party|\.git)\//.test(f) || /changelog/i.test(f)) continue;
@@ -104,11 +107,9 @@ function statedInvariants(repo) {
   const seen = new Set();
   for (const doc of docs.slice(0, INVARIANTS.files)) {
     if (byKind[doc.kind].length >= INVARIANTS.statements) continue;
-    let text;
-    try {
-      if (fs.statSync(path.join(repo, doc.file)).size > INVARIANTS.fileBytes) continue;
-      text = fs.readFileSync(path.join(repo, doc.file), "utf8");
-    } catch { continue; }
+    const read = targetFiles.readTarget(repo, doc.file, { maxBytes: INVARIANTS.fileBytes, acceptLinks });
+    if (read.text === undefined) { if (read.skip === targetFiles.SKIP_LINK) skipped.push(doc.file); continue; }
+    const text = read.text;
     // A block is a paragraph, a bullet with its continuation lines, or a table row; a statement is one sentence of it.
     const blocks = [];
     let fence = false;

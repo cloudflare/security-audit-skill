@@ -158,3 +158,16 @@ test("each cross-unit prompt gets the topics that the words of its items select"
   assert.ok(text.indexOf("## Organisation context") < text.indexOf("\n=== CROSS-UNIT DATA ===\n"));
   assert.doesNotMatch(run([]), /Organisation context/);
 });
+
+test("the repository context file is not read through a symbolic link without consent", { skip: process.platform === "win32" }, () => {
+  const outside = temp("org-outside-");
+  fs.writeFileSync(path.join(outside, "context.md"), "## Canary topic\n\nSignals: gateway\n\nOUTSIDE-CANARY\n");
+  const repo = temp("org-link-");
+  fs.symlinkSync(outside, path.join(repo, ".security-audit"));
+  assert.equal(readContext(repo, null), null);
+  assert.match(readContext(repo, null, { acceptLinks: true }).text, /OUTSIDE-CANARY/);
+  const direct = temp("org-file-");
+  fs.mkdirSync(path.join(direct, ".security-audit"));
+  fs.symlinkSync(path.join(outside, "context.md"), path.join(direct, REPO_FILE));
+  assert.equal(readContext(direct, null), null);
+});
