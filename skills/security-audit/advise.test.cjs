@@ -259,6 +259,13 @@ test("route configuration counts in a directory that is not a git checkout, and 
   // A large file that is not a configuration, such as a lockfile, is not an unread route configuration.
   const lockfile = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "package-lock.json": JSON.stringify({ packages: Object.fromEntries(Array.from({ length: 12000 }, (_, i) => [`node_modules/p${i}`, { version: "1.0.0", resolved: `https://registry.npmjs.org/p${i}/-/p${i}-1.0.0.tgz` }])) }) })]));
   assert.ok(!lockfile.warnings.some((w) => /Route advice may be incomplete/.test(w)), lockfile.warnings.join(" | "));
+  // A pretty-printed lockfile whose head names a dependency called routes is still not a route configuration.
+  const pretty = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "package-lock.json": JSON.stringify({ packages: { "": { dependencies: { routes: "^2.1.0" } }, ...Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`node_modules/p${i}`, { version: "1.0.0" }])) } }, null, 2) })]));
+  assert.ok(!pretty.warnings.some((w) => /Route advice may be incomplete/.test(w)), pretty.warnings.join(" | "));
+  // A tracked configuration deleted from the worktree is gone, not unreadable.
+  const gone = repoWith({ "src/a.py": "X = 1\n", "deploy/nginx.conf": NGINX });
+  fs.rmSync(path.join(gone, "deploy", "nginx.conf"));
+  assert.ok(!advise(parseArgs(["--repo", gone])).warnings.some((w) => /Route advice may be incomplete/.test(w)));
 });
 
 test("a link to a route configuration follows the user's choice: not read with --skip-symlinks, read with --accept-symlinks", (t) => {

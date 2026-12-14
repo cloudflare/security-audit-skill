@@ -170,12 +170,13 @@ function configRoutes(repo, listed, scopes, acceptLinks = false) {
     // Dependencies, vendored code, and fixtures are not the repository's own configuration, unless the user names one.
     if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file) && !named(file)) continue;
     const routerConfig = ROUTER_CONFIG.test(file);
-    if (!routerConfig && !/\.(json|ya?ml)$/i.test(file)) continue;
+    // A lockfile is read by deps/scan-deps.cjs; a dependency named routes or match must not make it a route configuration.
+    if (!routerConfig && (!/\.(json|ya?ml)$/i.test(file) || /(^|\/)((package-lock|npm-shrinkwrap)\.json|pnpm-lock\.ya?ml)$/i.test(file))) continue;
     const opened = targetFiles.openTarget(repo, file, { acceptLinks });
     if (opened.skip !== undefined) {
       // A link that is not followed is the user's choice (--skip-symlinks), not a gap. A router configuration that
       // cannot be read otherwise (a special file, a read error) leaves the count low.
-      if (routerConfig && !opened.skip.includes(targetFiles.SKIP_LINK)) unreadable += 1;
+      if (routerConfig && !opened.skip.includes(targetFiles.SKIP_LINK) && opened.skip !== "not found") unreadable += 1;
       continue;
     }
     let text;
