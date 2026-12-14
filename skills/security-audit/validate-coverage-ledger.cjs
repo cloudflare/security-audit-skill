@@ -4,8 +4,8 @@
  * Validates coverage-ledger.json and its canonical coverage IDs.
  * Usage: node validate-coverage-ledger.cjs [options] <path-to-coverage-ledger.json>
  *
- * Each local check artifact must be an existing regular file. The validator
- * resolves artifact paths against the directory of the ledger file.
+ * Each local check artifact must be an existing regular file with one link. The
+ * validator resolves artifact paths against the directory of the ledger file.
  */
 
 const fs = require("node:fs");
@@ -101,8 +101,8 @@ const USAGE = [
   "  --unsafe-open: read a symlink input through its target, and run on a platform other than Windows that cannot",
   "  open files without following links (no O_NOFOLLOW). Both use a weaker check; use at your own risk.",
   "  SECURITY_AUDIT_UNSAFE_OPEN=1 has the same effect.",
-  "  Each local check artifact must be an existing regular file. The validator",
-  "  resolves artifact paths against the directory of the ledger file.",
+  "  Each local check artifact must be an existing regular file with one link. The",
+  "  validator resolves artifact paths against the directory of the ledger file.",
   "  It checks the coverage ledger of a six-phase audit. A unit review writes no coverage ledger.",
 ].join("\n");
 
@@ -452,6 +452,9 @@ function artifactFileProblem(artifact, artifactRoot) {
     }
     if (stat.isSymbolicLink()) return `${label} must not be or pass through a symlink`;
     if (index === segments.length - 1 && !stat.isFile()) return `${label} must be a regular file`;
+    // promote-artifacts.cjs creates each artifact with exactly one link. A second
+    // link means the file did not come from promotion, or was linked afterwards.
+    if (index === segments.length - 1 && stat.nlink !== 1) return `${label} must have exactly one link; promote it with promote-artifacts.cjs`;
   }
   return null;
 }
@@ -1004,6 +1007,7 @@ function run(argv) {
 }
 
 module.exports = {
+  JsonStructureError,
   LIMITS,
   PATH_FORBIDDEN_CHARACTER,
   UNSAFE_DIAGNOSTIC_CHARACTER,

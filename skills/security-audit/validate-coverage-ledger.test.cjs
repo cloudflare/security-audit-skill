@@ -1162,6 +1162,31 @@ test("rejects a local check artifact that is or passes through a symlink", (t) =
   });
 });
 
+test("rejects a local check artifact with more than one link", () => {
+  // An artifact that promote-artifacts.cjs did not create, such as a hard link
+  // into scratch, passed this check before it looked at the link count.
+  withTemporaryDirectory("validate-coverage-ledger-artifact-", (directory) => {
+    writeFiles(directory, { "agents/hunter-1/scratch/result.txt": "evidence\n" });
+    fs.mkdirSync(path.join(directory, "agents", "hunter-1", "artifacts"));
+    const scratchFile = path.join(directory, "agents", "hunter-1", "scratch", "result.txt");
+    fs.linkSync(scratchFile, path.join(directory, "agents", "hunter-1", "artifacts", "result.txt"));
+    const expected = [
+      '$[0].local_checks[0].artifact: artifact file "agents/hunter-1/artifacts/result.txt" must have exactly one link; promote it with promote-artifacts.cjs',
+    ];
+    assert.deepEqual(validateDocument([coveredByLocalCheck()], directory), expected);
+
+    const ledger = path.join(directory, "coverage-ledger.json");
+    fs.writeFileSync(ledger, JSON.stringify([coveredByLocalCheck()]));
+    const result = runValidator([ledger]);
+    assert.equal(result.status, 1, cliOutput(result));
+    assert.ok(result.stderr.includes(`ERROR: ${expected[0]}`), cliOutput(result));
+    assert.doesNotMatch(result.stdout, /PASS/);
+
+    fs.unlinkSync(scratchFile);
+    assert.deepEqual(validateDocument([coveredByLocalCheck()], directory), []);
+  });
+});
+
 test("fails closed when no ledger directory is given", () => {
   for (const artifactRoot of [undefined, null, "", 7]) {
     assert.deepEqual(validateDocument([coveredByLocalCheck()], artifactRoot), [
