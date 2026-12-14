@@ -9,7 +9,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execFileSync } = require("child_process");
+const { gitTarget, rethrowRefused } = require("./safe-git.cjs");
 
 // The exit status of a script that stops because the repository has tracked symbolic links.
 const EXIT_SYMLINKS = 11;
@@ -40,8 +40,8 @@ const isInside = (root, real) => real === root || real.startsWith(root.endsWith(
 function trackedLinks(repo) {
   let out;
   try {
-    out = execFileSync("git", ["-C", repo, "ls-files", "-s", "-z"], { maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8");
-  } catch (_) { return []; }
+    out = gitTarget(repo, ["ls-files", "-s", "-z"], { maxBuffer: 256 * 1024 * 1024 }).toString("utf8");
+  } catch (error) { rethrowRefused(error); return []; }
   let root;
   try { root = fs.realpathSync(repo); } catch (_) { root = path.resolve(repo); }
   const links = [];

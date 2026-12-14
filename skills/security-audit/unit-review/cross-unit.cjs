@@ -96,7 +96,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execFileSync } = require("child_process");
+const { gitTarget, rethrowRefused } = require("../safe-git.cjs");
 const gate = require("../diff-review/gate.cjs");
 const units = require("./merge-units.cjs");
 const classes = require("../attack-classes.cjs");
@@ -267,7 +267,7 @@ const DEP_BUMP = /\b(bump|update|upgrade)s?\b[^:]*\b(packages?|dependenc|version
 const MANIFEST = /(^|\/)(package\.json|go\.(mod|sum)|Cargo\.toml|requirements[^/]*\.txt|pyproject\.toml|Gemfile|pom\.xml|build\.gradle(\.kts)?|[^/]*\.lock|\.nvmrc|\.node-version|\.tool-versions)$/;
 
 function gitText(repo, args) {
-  try { return execFileSync("git", ["-C", repo, ...args], { maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8"); } catch (error) {
+  try { return gitTarget(repo, args, { maxBuffer: 64 * 1024 * 1024 }).toString("utf8"); } catch (error) {
     planner.gitStartWarning(error, "cross-unit");
     throw error;
   }
@@ -280,10 +280,10 @@ function gitText(repo, args) {
  */
 function historySeeds(repo) {
   let commits = 0;
-  try { commits = Number(gitText(repo, ["rev-list", "--count", "HEAD"]).trim()) || 0; } catch { return { commits: 0, seeds: [], reason: "not a git checkout" }; }
+  try { commits = Number(gitText(repo, ["rev-list", "--count", "HEAD"]).trim()) || 0; } catch (error) { rethrowRefused(error); return { commits: 0, seeds: [], reason: "not a git checkout" }; }
   if (commits < 2) return { commits, seeds: [], reason: "no history (one commit)" };
   let log;
-  try { log = gitText(repo, ["log", "--no-merges", "-i", "-E", `--grep=${FIX_GREP}`, "-n", String(HISTORY.scan), "--date=short", "--format=%H%x1f%ad%x1f%s%x1f%b%x1e"]); } catch { return { commits, seeds: [], reason: "git log failed" }; }
+  try { log = gitText(repo, ["log", "--no-merges", "-i", "-E", `--grep=${FIX_GREP}`, "-n", String(HISTORY.scan), "--date=short", "--format=%H%x1f%ad%x1f%s%x1f%b%x1e"]); } catch (error) { rethrowRefused(error); return { commits, seeds: [], reason: "git log failed" }; }
   const candidates = [];
   log.split("\x1e").forEach((record, order) => {
     const [sha, date, subject = "", body = ""] = record.replace(/^\n+/, "").split("\x1f");
@@ -294,13 +294,18 @@ function historySeeds(repo) {
   // The strongest first; among equals, the most recent.
   candidates.sort((a, b) => b.score - a.score || a.order - b.order);
   const seeds = [];
+  let missing = 0;
   for (const c of candidates.slice(0, HISTORY.tries)) {
     if (seeds.length >= HISTORY.commits) break;
-    const files = gitText(repo, ["show", "--format=", "--name-only", "-z", c.sha]).split("\0").filter(Boolean);
+    // A show fails on a missing object (a partial clone): the commit is not a seed.
+    let files;
+    try { files = gitText(repo, ["show", "--format=", "--name-only", "-z", c.sha]).split("\0").filter(Boolean); } catch (error) { rethrowRefused(error); missing += 1; continue; }
     const code = files.filter((f) => planner.roleOfPath(f).review && !MANIFEST.test(f));
     if (!code.length) continue;
     const diff = [];
-    for (const line of gitText(repo, ["show", "--format=", "--no-color", "--unified=1", c.sha, "--", ...code.slice(0, HISTORY.files)]).split("\n")) {
+    let shown;
+    try { shown = gitText(repo, ["show", "--format=", "--no-color", "--unified=1", c.sha, "--", ...code.slice(0, HISTORY.files)]); } catch (error) { rethrowRefused(error); missing += 1; continue; }
+    for (const line of shown.split("\n")) {
       if (diff.length >= HISTORY.diffLines) break;
       if (line.startsWith("+++ ")) diff.push(`file ${line.replace(/^\+\+\+ (b\/)?/, "")}`);
       else if (/^(@@|[+-])/.test(line) && !line.startsWith("--- ")) diff.push(line.slice(0, HISTORY.line));
@@ -310,7 +315,7 @@ function historySeeds(repo) {
       ...(c.body.trim() ? { message: c.body.replace(/\s+/g, " ").trim().slice(0, HISTORY.body) } : {}),
       files: code.slice(0, HISTORY.files).join(", ") + (code.length > HISTORY.files ? `, and ${code.length - HISTORY.files} more` : ""), diff } });
   }
-  return { commits, seeds, reason: seeds.length ? null : "no commit names a security fix" };
+  return { commits, seeds, reason: seeds.length ? null : missing ? `git show failed for ${missing} commits that name a security fix (a partial clone with missing objects?)` : "no commit names a security fix" };
 }
 
 // Lens 3: the security properties that the documents of the repository state.
