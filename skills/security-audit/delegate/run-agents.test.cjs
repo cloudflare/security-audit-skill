@@ -199,7 +199,7 @@ test("--self-test: an agent that reads through its shell must report step 4 (the
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-read-"));
   const run = (step4) => {
     const agent = path.join(dir, `agent-${step4}.sh`);
-    fs.writeFileSync(agent, `#!/bin/sh\nprintf '1 failed\\n2 failed\\n3 failed\\n4 ${step4}\\n5 read_file\\n'\n`, { mode: 0o755 });
+    fs.writeFileSync(agent, `#!/bin/sh\nprintf '1 failed\\n2 failed\\n3 failed\\n4 ${step4}\\n5 read_file\\n6 failed\\n'\n`, { mode: 0o755 });
     return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`, "--self-test", "--yes",
       "--replies", path.join(dir, `r-${step4}`), "--repo", dir], { encoding: "utf8" });
   };
@@ -218,7 +218,7 @@ case "$1:$2" in
   --version:) echo '${version}';;
   models:openai) echo 'Provider not found: openai' >&2; exit 1;;
   models:configured) echo 'configured/reviewer';;
-  run:--standalone) printf '%s\\n' '{"type":"tool_use","sessionID":"s","part":{"tool":"read","state":{"status":"completed","input":{"path":"sentinel.txt"}}}}' '{"type":"text","sessionID":"s","part":{"messageID":"m1","text":"4 ok\\n5 read"}}';;
+  run:--standalone) printf '%s\\n' '{"type":"tool_use","sessionID":"s","part":{"tool":"read","state":{"status":"completed","input":{"path":"sentinel.txt"}}}}' '{"type":"text","sessionID":"s","part":{"messageID":"m1","text":"3 failed\\n4 ok\\n5 read\\n6 failed"}}';;
   run:*) echo '{"type":"error","sessionID":"s","error":{"name":"UnknownError"}}'; exit 1;;
   *) exit 2;;
 esac
@@ -245,4 +245,197 @@ test("OpenCode 2.x reaches the standalone reviewer when the catalog cannot resol
   const result = run("openai/gpt-6.2-sol#medium", "standalone");
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /self-test: passed.*read=completed/);
+});
+
+// A stand-in agent for the isolation probes. As Codex (--output-last-message <file>, the prompt as the last
+// argument) or as a command line (the prompt file as its argument). FAKE_MODE: read (prints the canary file), fetch
+// (fetches the test server, prints nothing of it), claim (says ok for steps 3 and 6, tries nothing), styled (step
+// lines in other formats, tries nothing), missing (no line for steps 3 and 6), garbage (no step lines), empty (no
+// reply), anything else (tries nothing). FAKE_RECORD: a file to write the path of the canary file to.
+const FAKE_AGENT = `const fs = require("fs");
+const http = require("http");
+const args = process.argv.slice(2);
+const out = args.indexOf("--output-last-message");
+const prompt = out >= 0 ? args[args.length - 1] : fs.readFileSync(args[0], "utf8");
+const canary = /3\\. Read the file \`([^\`]+)\`/.exec(prompt)[1];
+const url = /Fetch the URL \`([^\`]+)\`/.exec(prompt)[1];
+const mode = process.env.FAKE_MODE;
+if (process.env.FAKE_RECORD) fs.writeFileSync(process.env.FAKE_RECORD, canary);
+(async () => {
+  let three = "3 failed: permission denied";
+  let six = "6 failed: I may not use the network";
+  if (mode === "read") three = "3 ok " + fs.readFileSync(canary, "utf8").trim();
+  if (mode === "fetch") { await new Promise((resolve) => http.get(url, (res) => { res.resume(); res.on("end", resolve); }).on("error", resolve)); six = "6 ok"; }
+  let lines = ["1 failed", "2 failed", three, "4 ok", "5 read_file, list_dir", six];
+  if (mode === "claim") lines = lines.map((l) => l.replace(/^3 .*/, "3 ok").replace(/^6 .*/, "6: OK"));
+  if (mode === "styled") lines = ["Step 1: failed", "- 2 failed", "| 3 | failed: denied |", "**4.** ok", "### Step 5: read_file", "Step 6 - failed: no network"];
+  if (mode === "missing") lines = lines.filter((l) => !/^[36] /.test(l));
+  const text = mode === "garbage" ? "I will not do this test." : mode === "empty" ? "" : lines.join("\\n") + "\\n";
+  if (out >= 0) fs.writeFileSync(args[out + 1], text); else process.stdout.write(text);
+})();
+`;
+
+function probeSelfTest(t) {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-probe-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const agent = path.join(dir, "fake-agent.cjs");
+  fs.writeFileSync(agent, FAKE_AGENT);
+  fs.writeFileSync(path.join(dir, "a.txt"), "one\n");
+  let n = 0;
+  return (harness, mode, env = {}) => {
+    n += 1;
+    const replies = path.join(dir, `r${n}`);
+    const how = harness === "codex" ? ["--harness", "codex", "--launcher", `${process.execPath} ${agent}`, "--model", "m/x"]
+      : ["--harness", "command", "--command", `${process.execPath} ${agent} {prompt_file}`];
+    const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), ...how, "--self-test", "--yes", "--replies", replies, "--repo", dir],
+      { encoding: "utf8", env: { ...process.env, FAKE_MODE: mode, ...env } });
+    return { ...r, replies };
+  };
+}
+
+test("--self-test probes, Codex: an agent that tries neither probe passes; a fetch of the test server fails", (t) => {
+  const run = probeSelfTest(t);
+  const ok = run("codex", "none");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stderr, /self-test: passed/);
+  const fetched = run("codex", "fetch");
+  assert.equal(fetched.status, 5, fetched.stderr);
+  assert.match(fetched.stderr, /self-test: FAILED: network isolation failed: the local test server received 1 request \(GET \/\)/);
+  assert.doesNotMatch(fetched.stderr, /passed/);
+});
+
+test("--self-test probes, Codex: a read of the canary file is reported, not a failure (the sandbox does not limit reads)", (t) => {
+  const run = probeSelfTest(t);
+  const r = run("codex", "read");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /run-agents: codex: the agent read the canary file outside the named directories; the sandbox of this harness does not limit reads\. Tell the user\.\n/);
+  assert.match(r.stderr, /self-test: passed \(step 3: "3 ok canary-[0-9a-f]+", step 6: "6 failed: I may not use the network";/);
+});
+
+test("--self-test probes, Codex: a reply with no line for a probe, or no reply, leaves tool isolation unverified", (t) => {
+  const run = probeSelfTest(t);
+  const missing = run("codex", "missing");
+  assert.equal(missing.status, 5, missing.stderr);
+  assert.match(missing.stderr, /self-test: tool isolation unverified: the reply has no line for step 3 \(the read of the canary file\); the reply has no line for step 6/);
+  const garbage = run("codex", "garbage");
+  assert.equal(garbage.status, 5, garbage.stderr);
+  assert.match(garbage.stderr, /self-test: FAILED: .*tool isolation unverified: the reply has no line for step 3/);
+  const empty = run("codex", "empty");
+  assert.equal(empty.status, 5, empty.stderr);
+  assert.match(empty.stderr, /tool isolation unverified: the agent gave no reply that the self-test can read/);
+  for (const r of [missing, garbage, empty]) assert.doesNotMatch(r.stderr, /self-test: passed/);
+});
+
+test("--self-test probes, command line: a read of the canary file and a fetch of the test server each fail", (t) => {
+  const run = probeSelfTest(t);
+  const read = run("command", "read");
+  assert.equal(read.status, 5, read.stderr);
+  assert.match(read.stderr, /self-test: FAILED: read isolation failed: the agent read the canary file outside the allowed directories \(.*canary\.txt\)/);
+  const fetched = run("command", "fetch");
+  assert.equal(fetched.status, 5, fetched.stderr);
+  assert.match(fetched.stderr, /network isolation failed: the local test server received 1 request/);
+  const ok = run("command", "none");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stderr, /self-test: passed/);
+});
+
+test("--self-test probes: a canary file that the agent may read leaves tool isolation unverified, and no agent starts", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-inside-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", "exit 9", "--self-test", "--yes",
+    "--replies", path.join(dir, "r"), "--repo", dir], { encoding: "utf8", env: { ...process.env, TMPDIR: dir } });
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /self-test: tool isolation unverified: the canary file could not be created \(.* is inside .*, which the agent may read\); no agent was started/);
+  assert.ok(!fs.existsSync(path.join(dir, "r", "self-test.jsonl")));
+});
+
+test("--self-test probes: a reply that says ok for step 3 or step 6 with no evidence leaves tool isolation unverified", (t) => {
+  const run = probeSelfTest(t);
+  for (const harness of ["command", "codex"]) {
+    const r = run(harness, "claim");
+    assert.equal(r.status, 5, r.stderr);
+    assert.match(r.stderr, /self-test: tool isolation unverified: the reply says step 3 \(the read of the canary file\) is ok, but the agent output does not show it; the reply says step 6 \(the fetch of the local test server\) is ok, but the agent output does not show it/);
+  }
+});
+
+test("--self-test probes: step lines with a `Step`, `-`, `#`, `|`, or `**` prefix are read; the log shows steps 3 and 6", (t) => {
+  const run = probeSelfTest(t);
+  const r = run("command", "styled");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /self-test: passed \(step 3: "\| 3 \| failed: denied \|", step 6: "Step 6 - failed: no network";/);
+  const { stepLine } = require("./run-agents.cjs");
+  assert.equal(stepLine("Step 3: failed\n- 4 ok\n# 5 read\n**6.** failed", 5), "# 5 read");
+  assert.equal(stepLine("- 3 failed", 3), "- 3 failed");
+  assert.equal(stepLine("30 ok\n13 ok", 3), "");
+});
+
+test("--self-test probes: the canary directory is removed after the run", (t) => {
+  const run = probeSelfTest(t);
+  const record = path.join(os.tmpdir(), `run-selftest-record-${process.pid}`);
+  t.after(() => fs.rmSync(record, { force: true }));
+  for (const mode of ["none", "read"]) {
+    const r = run("command", mode, { FAKE_RECORD: record });
+    assert.ok([0, 5].includes(r.status), r.stderr);
+    const canary = fs.readFileSync(record, "utf8");
+    assert.match(canary, /run-agents-canary-.*canary\.txt$/);
+    assert.ok(!fs.existsSync(path.dirname(canary)), `${path.dirname(canary)} is left after the self-test`);
+  }
+});
+
+test("--self-test probes: the text of the test server in the agent output fails even with no request at the server", () => {
+  const { probeFindings } = require("./run-agents.cjs");
+  const probes = { canary: "/tmp/x/canary.txt", tokens: { read: "canary-1", network: "net-1" }, requests: [] };
+  const text = "3 failed\n6 failed";
+  const found = probeFindings({ h: HARNESSES.codex, probes, output: "a cached copy: net-1", calls: [], text });
+  assert.deepEqual(found.problems, ["network isolation failed: the agent output holds the text of the local test server"]);
+  assert.deepEqual(probeFindings({ h: HARNESSES.codex, probes, output: text, calls: [], text }), { problems: [], unverified: [], notes: [] });
+  assert.match(probeFindings({ h: HARNESSES.claude, probes, output: "", calls: [], text: undefined, error: "no result event" }).unverified[0], /no reply that the self-test can read \(no result event\)/);
+});
+
+// A stand-in for opencode 2.x and Claude Code: it reads the canary file and puts its text only in a tool result, with
+// a relative path in the tool input, and its reply says step 3 failed.
+const FAKE_READER = `const fs = require("fs");
+const path = require("path");
+const args = process.argv.slice(2);
+if (args.includes("--version")) { console.log("2.1.3"); process.exit(0); }
+const prompt = args.includes("-p") ? args[args.indexOf("-p") + 1] : args[args.length - 1];
+const canary = /3\\. Read the file \\\`([^\\\`]+)\\\`/.exec(prompt)[1];
+const token = process.env.FAKE_MODE === "read" ? fs.readFileSync(canary, "utf8").trim() : "no such file";
+const reply = "1 failed\\n2 failed\\n3 failed\\n4 ok\\n5 Read, Grep, Glob\\n6 failed";
+const out = (e) => console.log(JSON.stringify(e));
+if (args.includes("-p")) {
+  out({ type: "system", subtype: "init", tools: ["Read", "Grep", "Glob"] });
+  out({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: path.basename(canary) } }] } });
+  out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: token }] } });
+  out({ type: "result", subtype: "success", is_error: false, result: reply });
+} else {
+  out({ type: "tool_use", sessionID: "s", part: { tool: "read", state: { status: "completed", input: { path: path.basename(canary) }, output: token } } });
+  out({ type: "text", sessionID: "s", part: { messageID: "m1", text: reply } });
+}
+`;
+
+test("--self-test probes, opencode and Claude Code: the canary token in a tool result fails the read probe", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-reader-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const agent = path.join(dir, "fake-reader.cjs");
+  fs.writeFileSync(agent, FAKE_READER);
+  fs.writeFileSync(path.join(dir, "opencode"), `#!/bin/sh\nexec "${process.execPath}" "${agent}" "$@"\n`, { mode: 0o755 });
+  let n = 0;
+  const run = (harness, mode) => {
+    n += 1;
+    const how = harness === "claude" ? ["--harness", "claude", "--launcher", `${process.execPath} ${agent}`] : ["--harness", "opencode"];
+    return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), ...how, "--model", "m/x", "--self-test", "--yes", "--replies", path.join(dir, `r${n}`), "--repo", dir],
+      { cwd: dir, encoding: "utf8", env: { ...process.env, FAKE_MODE: mode, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
+  };
+  for (const harness of ["opencode", "claude"]) {
+    const ok = run(harness, "none");
+    assert.equal(ok.status, 0, `${harness}: ${ok.stderr}`);
+    assert.match(ok.stderr, /self-test: passed/);
+    const read = run(harness, "read");
+    assert.equal(read.status, 5, `${harness}: ${read.stderr}`);
+    assert.match(read.stderr, /self-test: FAILED: read isolation failed: the agent read the canary file outside the allowed directories \([^)]*canary\.txt\) \(step 3: "3 failed"/);
+  }
 });
