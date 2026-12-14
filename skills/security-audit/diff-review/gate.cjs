@@ -178,11 +178,23 @@ function extractObject(raw, field, who) {
     // Stream-JSON: one event per line; the last result event holds the answer.
     const events = text.split("\n").map(tryParse).filter((e) => e && typeof e === "object");
     const result = events.filter((e) => e.type === "result").pop();
+    const agyResult = events.filter((e) => e.event === "result" && e.result && typeof e.result === "object").pop();
     if (result) value = result;
+    else if (agyResult) value = agyResult.result;
     else if (events.some(isOpencodeEvent)) return extractObject(opencodeReply(events, who), field, who);
   }
   if (value && typeof value === "object" && !Array.isArray(value) && isOpencodeEvent(value)) return extractObject(opencodeReply([value], who), field, who);
+  if (value && typeof value === "object" && !Array.isArray(value) && value.event === "result" && value.result && typeof value.result === "object") value = value.result;
   if (Array.isArray(value)) value = value.filter((e) => e && e.type === "result").pop();
+  // Antigravity CLI (`agy --output-format json` / `stream-json`): { conversation_id, status, response, error, structured_output }.
+  const agyEnvelope = value && typeof value === "object" && !Array.isArray(value)
+    && typeof value.status === "string" && ("conversation_id" in value || (!wanted(value) && ("response" in value || "error" in value)));
+  if (agyEnvelope) {
+    if (value.status !== "SUCCESS") throw new OutputError(`the ${who} run ended with an error (${cleanText(value.error || value.status, 80)})`);
+    if (wanted(value.structured_output)) return value.structured_output;
+    if (typeof value.response !== "string") throw new OutputError(`the ${who} run has no result text`);
+    return extractObject(value.response, field, who);
+  }
   // The envelope of the agent CLI comes before the review object: an error envelope is never a review.
   const envelope = value && typeof value === "object" && !Array.isArray(value)
     && (value.type === "result" || value.is_error === true || "structured_output" in value || (!wanted(value) && "result" in value));
