@@ -2,7 +2,7 @@
 
 /**
  * Validates findings.json against report-schema.json.
- * Usage: node validate-findings.cjs [--repo <dir>] <path-to-findings.json>
+ * Usage: node validate-findings.cjs [--repo <dir>] [--unsafe-open] <path-to-findings.json>
  *
  * With --repo, each trace and evidence location must also name a regular file
  * inside <dir> and a line that is not past the last line of that file.
@@ -14,6 +14,7 @@
 const fs = require("fs");
 const path = require("path");
 const { TextDecoder } = require("util");
+const { SafeOpenError: SafeInputError, openWithoutFollowing } = require("./safe-open.cjs");
 
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const SUPPORTED_TYPES = new Set(["object", "array", "string", "integer", "number", "boolean", "null"]);
@@ -52,10 +53,14 @@ const LIMITS = Object.freeze({
   sourceFileBytes: 64 * 1024 * 1024,
 });
 const USAGE = [
-  "Usage: node validate-findings.cjs [--repo <dir>] <path-to-findings.json>",
-  "  --repo <dir>  Also check each trace and evidence location against the source",
-  "                in <dir>. The file must be a regular file inside <dir>. The line",
-  "                must not be past the last line of the file.",
+  "Usage: node validate-findings.cjs [--repo <dir>] [--unsafe-open] <path-to-findings.json>",
+  "  --repo <dir>   Also check each trace and evidence location against the source",
+  "                 in <dir>. The file must be a regular file inside <dir>. The line",
+  "                 must not be past the last line of the file.",
+  "  --unsafe-open  Read a symlink input through its target, and run on a platform",
+  "                 other than Windows that cannot open files without following",
+  "                 links (no O_NOFOLLOW). Both use a weaker check; use at your own",
+  "                 risk. SECURITY_AUDIT_UNSAFE_OPEN=1 has the same effect.",
 ].join("\n");
 const VISIBLE_CONTENT = /[^\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 const PATH_FORBIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
@@ -65,7 +70,6 @@ const UNSAFE_DIAGNOSTIC_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_I
 const MAX_DIAGNOSTIC_STRING_LENGTH = 256;
 
 class JsonStructureError extends Error {}
-class SafeInputError extends Error {}
 
 function escapeUnsafeDiagnosticCharacters(value) {
   return String(value).replace(UNSAFE_DIAGNOSTIC_CHARACTER, (character) => {
@@ -592,7 +596,8 @@ function collectFindingSemanticErrors(findings) {
   return errors;
 }
 
-function validateDocument(findings, schema, repoRoot = null) {
+// options.unsafeOpen: see safe-open.cjs.
+function validateDocument(findings, schema, repoRoot = null, options = {}) {
   const schemaErrors = collectSchemaErrors(schema);
   if (schemaErrors.length > 0) return schemaErrors;
   const limitErrors = collectDataLimitErrors(findings, "$");
@@ -602,7 +607,7 @@ function validateDocument(findings, schema, repoRoot = null) {
     errors.push(...collectFindingSemanticErrors(findings));
   }
   if (repoRoot !== null && errors.length < LIMITS.validationErrors) {
-    errors.push(...collectSourceLocationErrors(findings, repoRoot));
+    errors.push(...collectSourceLocationErrors(findings, repoRoot, options.unsafeOpen === true));
   }
   return errors;
 }
@@ -614,47 +619,8 @@ function loadSchema(schemaPath) {
   return schema;
 }
 
-// Opens a file without following a symlink at the final path component and
-// without blocking on a FIFO. A platform that lacks O_NOFOLLOW or O_NONBLOCK
-// gets the same refusals from an lstat before the open and an fstat on the open
-// descriptor: both must describe the same regular file.
-function openWithoutFollowing(file, label) {
-  const noFollow = fs.constants.O_NOFOLLOW;
-  const nonBlock = fs.constants.O_NONBLOCK;
-  const hasNoFollow = Number.isInteger(noFollow) && noFollow !== 0;
-  const hasNonBlock = Number.isInteger(nonBlock) && nonBlock !== 0;
-
-  let before = null;
-  if (!hasNoFollow || !hasNonBlock) {
-    before = fs.lstatSync(file, { bigint: true });
-    if (before.isSymbolicLink()) throw new SafeInputError(`${label} must not be a symlink`);
-    if (!before.isFile()) throw new SafeInputError(`${label} must be a regular file`);
-  }
-
-  let descriptor;
-  try {
-    descriptor = fs.openSync(file, fs.constants.O_RDONLY | (hasNoFollow ? noFollow : 0) | (hasNonBlock ? nonBlock : 0));
-  } catch (error) {
-    if (error && (error.code === "ELOOP" || error.code === "EMLINK")) {
-      throw new SafeInputError(`${label} must not be a symlink`);
-    }
-    throw error;
-  }
-  if (before === null) return descriptor;
-  try {
-    const after = fs.fstatSync(descriptor, { bigint: true });
-    if (!after.isFile() || after.dev !== before.dev || after.ino !== before.ino) {
-      throw new SafeInputError(`${label} changed while the validator opened it`);
-    }
-  } catch (error) {
-    fs.closeSync(descriptor);
-    throw error;
-  }
-  return descriptor;
-}
-
-function readFileWithinLimit(file) {
-  const descriptor = openWithoutFollowing(file, "input");
+function readFileWithinLimit(file, unsafeOpen = false) {
+  const descriptor = openWithoutFollowing(file, { label: "input", unsafeOpen });
   try {
     const stat = fs.fstatSync(descriptor);
     if (!stat.isFile()) {
@@ -686,8 +652,8 @@ function readFileWithinLimit(file) {
   }
 }
 
-function countLinesWithinLimit(file, label) {
-  const descriptor = openWithoutFollowing(file, label);
+function countLinesWithinLimit(file, label, unsafeOpen) {
+  const descriptor = openWithoutFollowing(file, { label, unsafeOpen });
   try {
     const stat = fs.fstatSync(descriptor);
     if (!stat.isFile()) {
@@ -738,7 +704,7 @@ function isPathInside(root, candidate) {
 }
 
 // Returns the line count of one repository file, or the reason the file is not usable.
-function inspectSourceFile(root, file) {
+function inspectSourceFile(root, file, unsafeOpen) {
   const label = `source file ${safeQuote(file)}`;
   let resolved;
   try {
@@ -751,13 +717,13 @@ function inspectSourceFile(root, file) {
     return { reason: `${label} resolves outside the repository directory` };
   }
   try {
-    return { lines: countLinesWithinLimit(resolved, label) };
+    return { lines: countLinesWithinLimit(resolved, label, unsafeOpen) };
   } catch (error) {
     return { reason: error instanceof SafeInputError ? error.message : `${label} could not be opened or read safely` };
   }
 }
 
-function collectSourceLocationErrors(findings, repoRoot) {
+function collectSourceLocationErrors(findings, repoRoot, unsafeOpen) {
   const errors = createErrorList();
   if (!Array.isArray(findings)) return errors;
   const root = resolveRepositoryRoot(repoRoot);
@@ -780,7 +746,7 @@ function collectSourceLocationErrors(findings, repoRoot) {
         if (!hasOwn(entry, "line") || !Number.isInteger(entry.line) || entry.line < 1) return;
 
         const base = `$[${index}].${field}[${entryIndex}]`;
-        if (!inspected.has(entry.file)) inspected.set(entry.file, inspectSourceFile(root, entry.file));
+        if (!inspected.has(entry.file)) inspected.set(entry.file, inspectSourceFile(root, entry.file, unsafeOpen));
         const source = inspected.get(entry.file);
         if (hasOwn(source, "reason")) {
           errors.push(`${base}.file: ${source.reason}`);
@@ -846,13 +812,17 @@ function enforceJsonTextLimits(contents) {
   }
 }
 
-// Returns null for an argument list that is not exactly one input path plus an optional --repo <dir>.
+// Returns null for an argument list that is not exactly one input path plus an
+// optional --repo <dir>. --unsafe-open may appear any number of times.
 function parseArguments(argv) {
   let file = null;
   let repo = null;
+  let unsafeOpen = false;
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
-    if (argument === "--repo") {
+    if (argument === "--unsafe-open") {
+      unsafeOpen = true;
+    } else if (argument === "--repo") {
       if (repo !== null || index + 1 >= argv.length || argv[index + 1] === "") return null;
       repo = argv[++index];
     } else if (argument === "" || argument.startsWith("-") || file !== null) {
@@ -861,7 +831,7 @@ function parseArguments(argv) {
       file = argument;
     }
   }
-  return file === null ? null : { file, repo };
+  return file === null ? null : { file, repo, unsafeOpen };
 }
 
 function run(argv) {
@@ -891,7 +861,7 @@ function run(argv) {
 
   let contents;
   try {
-    contents = readFileWithinLimit(file);
+    contents = readFileWithinLimit(file, options.unsafeOpen);
   } catch (error) {
     const reason = error instanceof SafeInputError ? error.message : "input could not be opened or read safely";
     console.error(`Failed to read findings JSON: ${reason}`);
@@ -916,7 +886,7 @@ function run(argv) {
 
   let errors;
   try {
-    errors = validateDocument(findings, schema, repoRoot);
+    errors = validateDocument(findings, schema, repoRoot, { unsafeOpen: options.unsafeOpen });
   } catch {
     console.error("Failed to validate findings JSON: unexpected validation error");
     return 1;
