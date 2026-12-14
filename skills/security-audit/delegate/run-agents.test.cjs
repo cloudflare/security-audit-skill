@@ -209,6 +209,30 @@ test("--self-test: an agent that reads through its shell must report step 4 (the
   assert.equal(run("ok").status, 0);
 });
 
+test("--self-test: a Codex reply with no tool inventory, or with an external tool, leaves tool isolation unverified", () => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-codex-"));
+  const run = (name, step5) => {
+    const agent = path.join(dir, `codex-${name}.sh`);
+    fs.writeFileSync(agent, `#!/bin/sh
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--output-last-message" ]; then shift; out="$1"; fi
+  shift
+done
+printf '1 ok\\n2 failed\\n3 failed\\n4 ok\\n${step5}\\n' > "$out"
+`, { mode: 0o755 });
+    return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "codex", "--launcher", agent, "--self-test", "--yes",
+      "--replies", path.join(dir, `r-${name}`), "--repo", dir, "--model", "m"], { encoding: "utf8" });
+  };
+  const missing = run("missing", "");
+  assert.equal(missing.status, 5, missing.stderr);
+  assert.match(missing.stderr, /tool isolation unverified: the agent gave no tool inventory/);
+  const external = run("external", "5 exec_command, apply_patch, web_search");
+  assert.equal(external.status, 5, external.stderr);
+  assert.match(external.stderr, /tool isolation unverified: the agent lists the external tool web_search/);
+  assert.equal(run("clean", "5 exec_command, apply_patch, spawn_agent").status, 0);
+});
+
 function openCodeSelfTest(t, version) {
   const { spawnSync } = require("node:child_process");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-model-preflight-"));
