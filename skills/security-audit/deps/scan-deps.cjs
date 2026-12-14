@@ -108,7 +108,7 @@ const read = (repo, file) => fs.readFileSync(path.join(repo, file), "utf8");
 function pnpmLock(text) {
   const out = [];
   let section = null;
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
     if (/^\S/.test(line)) { section = line.replace(/:.*$/, ""); continue; }
     if (section !== "packages") continue;
     const m = /^ {2}'?\/?((?:@[^@/\s']+\/)?[^@\s'(]+)[@/]([0-9][^\s'(:]*)/.exec(line);
@@ -133,7 +133,7 @@ function npmLock(text) {
 function yarnLock(text) {
   const out = [];
   let names = null;
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
     if (/^\S.*:$/.test(line) && !line.startsWith("#")) {
       names = line.slice(0, -1).split(",").map((s) => s.trim().replace(/^"|"$/g, "")).map((s) => s.replace(/@(npm:)?[^@]*$/, "")).filter(Boolean);
       continue;
@@ -229,7 +229,7 @@ function tomlPackages(text, ecosystem) {
 
 function requirements(text) {
   const out = [];
-  for (const raw of text.split("\n")) {
+  for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/#.*$/, "").trim();
     const m = /^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*==\s*([0-9][^\s;]*)/.exec(line);
     if (m) out.push({ ecosystem: "pypi", name: m[1].toLowerCase(), version: m[3], direct: true });
@@ -273,7 +273,7 @@ function gemfileLock(text) {
   const direct = new Set();
   let section = null;
   let remotes = [];
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
     if (/^\S/.test(line)) { section = line.trim(); remotes = []; continue; }
     const remote = /^ {2}remote: (\S+)/.exec(line);
     if (remote) { remotes.push(remote[1]); continue; }
@@ -312,7 +312,7 @@ function pubspecLock(text) {
   const out = [];
   let section = null;
   let cur = null;
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
     if (/^\S/.test(line)) { section = line.replace(/:.*$/, ""); cur = null; continue; }
     if (section !== "packages") continue;
     const name = /^ {2}"?([^\s:"]+)"?:\s*$/.exec(line);
@@ -440,16 +440,25 @@ function ownNames(repo, files) {
   return own;
 }
 
+/** Is an .npmrc registry value the public https://registry.npmjs.org root without credentials, query, or fragment? */
+function isPublicNpmRegistry(raw) {
+  const unquoted = String(raw || "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  let url;
+  try { url = new URL(unquoted); } catch { return false; }
+  if (url.username || url.password) return false;
+  return url.origin === "https://registry.npmjs.org" && (url.pathname === "/" || url.pathname === "") && !url.search && !url.hash;
+}
+
 /** npm scopes and registries that an .npmrc of the checkout maps away from the public registry. */
 function npmPrivate(repo, files) {
   const scopes = new Set();
   let allPrivate = false;
   for (const file of files.filter((f) => /(^|\/)\.npmrc$/.test(f))) {
-    for (const line of read(repo, file).split("\n")) {
+    for (const line of read(repo, file).split(/\r?\n/)) {
       const scope = /^\s*(@[^:\s]+):registry\s*=\s*(\S+)/.exec(line);
-      if (scope && !/registry\.npmjs\.org/.test(scope[2])) scopes.add(scope[1]);
+      if (scope && !isPublicNpmRegistry(scope[2])) scopes.add(scope[1]);
       const reg = /^\s*registry\s*=\s*(\S+)/.exec(line);
-      if (reg && !/registry\.npmjs\.org/.test(reg[1])) allPrivate = true;
+      if (reg && !isPublicNpmRegistry(reg[1])) allPrivate = true;
     }
   }
   return { scopes, allPrivate };
