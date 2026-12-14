@@ -8,12 +8,12 @@ const { build, render } = require("./final-report.cjs");
 const checked = { check: { verdict: "confirmed" } };
 const f = (id, file, line, severity, extra = {}) => ({ id, file, line, severity, confidence: "high", title: `T ${id}`, category: "c", attacker: "a", path: "p", missing_control: "m", impact: "i", fix: "x", ...extra });
 
-function audit({ passes = [], failed = 0 } = {}) {
+function audit({ passes = [], failed = 0, checkout } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "final-"));
   fs.mkdirSync(path.join(dir, "report"));
   fs.writeFileSync(path.join(dir, "report", "findings.json"), JSON.stringify({
     commit: "abc", health: { model: "m/x", skill_version: "123", second_check: true },
-    summary: { units: { total: 3, reviewed: 3 - failed, failed } }, units: { failed: failed ? [{ id: "u003" }] : [] },
+    summary: { units: { total: 3, reviewed: 3 - failed, failed } }, units: { failed: failed ? [{ id: "u003" }] : [] }, ...(checkout ? { checkout } : {}),
     findings: [f("F-1", "src/a.py", 10, "medium", { check: { verdict: "confirmed", severity: "high" } }), f("F-2", "src/b.py", 5, "low", { check: { verdict: "refuted", reason: "guarded" } })],
   }));
   for (const [sub, data] of passes) {
@@ -100,6 +100,19 @@ test("gaps: a unit without review and a missing cross-unit pass make the report 
   assert.ok(r.gaps.some((g) => /1 units were not reviewed: u003/.test(g)));
   assert.ok(r.gaps.some((g) => /cross-unit pass did not run/.test(g)));
   assert.match(render(r), /^# Security audit \(INCOMPLETE\)/);
+});
+
+test("gaps: the code that the checkout does not hold (findings.json `checkout`, from plan.json) makes the report INCOMPLETE", () => {
+  const round1 = ["", { kind: "round1", findings: [], resolutions: [], missing: [] }];
+  const r = build({ out: audit({ passes: [round1], checkout: { sparse: 1, lfs_pointers: 2, shallow: true } }) });
+  assert.deepEqual(r.gaps, [
+    "1 tracked file is not in the worktree (sparse checkout): no unit reads it.",
+    "2 files are Git LFS pointers, not the content: no unit reads them.",
+    "The checkout is a shallow clone: the history lens, the checks of the git history, and an incremental baseline see only the commits that were fetched.",
+  ]);
+  assert.equal(r.status, "incomplete");
+  assert.match(render(r), /## Gaps\n\n- 1 tracked file is not in the worktree \(sparse checkout\)/);
+  assert.deepEqual(build({ out: audit({ passes: [round1] }) }).gaps, []);
 });
 
 test("the report names the lenses: companion sections from plan.json, the history lens or why it did not run, the stated invariants", () => {

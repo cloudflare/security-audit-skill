@@ -345,6 +345,12 @@ function advise(opts) {
   const container = containerSigns();
   if (!container.length) warnings.unshift(CONTAINER_WARNING);
   if (exec.emptySubmodules.length) warnings.push(`Submodules are not checked out (${exec.emptySubmodules.join(", ")}): no unit reads them. Ask the user to check them out when they hold security code.`);
+  // The code that the checkout does not hold (plan.json `checkout`): the final report names each one as a gap.
+  const checkout = plan.checkout || {};
+  if (checkout.sparse) warnings.push(`${planner.checkoutGaps({ sparse: checkout.sparse })[0]} Check out the files (git sparse-checkout disable), or name the gap in the report.`);
+  if (checkout.lfs_pointers) warnings.push(`${planner.checkoutGaps({ lfs_pointers: checkout.lfs_pointers })[0]} Get the content (git lfs pull), or name the gap in the report.`);
+  // Diff review reads one change, not the history.
+  if (checkout.shallow && opts.request !== "change") warnings.push(`${planner.checkoutGaps({ shallow: true })[0]} Fetch the full history (git fetch --unshallow), or name the gap in the report.`);
   if (config.oversized) warnings.push(`Route advice may be incomplete: ${config.oversized} router or proxy configuration ${config.oversized === 1 ? "file is" : "files are"} larger than 400000 bytes and ${config.oversized === 1 ? "was" : "were"} not read, so the route count can be low. Give ${config.oversized === 1 ? "it" : "them"} to a reviewer with --scope when ${config.oversized === 1 ? "it" : "they"} decides a security check.`);
   if (config.unreadable) warnings.push(`Route advice may be incomplete: ${config.unreadable} in-scope router or proxy configuration ${config.unreadable === 1 ? "file" : "files"} could not be read (a special file or a read error), so the route count can be low.`);
   // A walk of a directory that is not a checkout is how the planner reads it too, and is complete. A walk of a directory

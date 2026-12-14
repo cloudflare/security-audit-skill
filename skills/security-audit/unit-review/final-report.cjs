@@ -29,7 +29,7 @@
  *
  * Exit status: 0 the audit is complete. 3 the report is written, and it names gaps (units not reviewed, steps not
  * run, prompts without a reply, findings without a second check, by step, a lockfile that the dependency check could
- * not read). 2 bad arguments, or no merged unit review in --out.
+ * not read, code that the checkout does not hold: plan.json `checkout`). 2 bad arguments, or no merged unit review in --out.
  * A step whose script ran and wrote no prompt (its items.json has no packets) is listed as "ran, nothing to do", with
  * the reason that items.json gives, not as "not run".
  * With a scope (findings.json `scope`), a finding of a pass at a file outside it is not in the report; the header counts them.
@@ -243,6 +243,8 @@ function build(opts) {
   for (const d of depsFiles) for (const l of d.lockfiles || []) if (l && l.file && (l.error || l.packages === 0) && !unread.has(l.file)) unread.set(l.file, l.error || "");
   for (const [file, error] of unread) gaps.push(`The dependency check read no package from ${file}${error ? ` (${gate.cleanText(error, 200)})` : ""}.`);
   for (const [kind, label, required] of STEPS) if (required && !kinds.has(kind)) gaps.push(`The ${label} did not run.`);
+  // The code that the checkout does not hold (plan.json `checkout`, in findings.json of the merge).
+  gaps.push(...planner.checkoutGaps(unit.data.checkout));
   for (const p of passes) if ((p.data.missing || []).length) gaps.push(`${p.data.missing.length} prompts of the ${p.data.kind} have no reply.`);
   const lens = lenses(opts.out, passes);
   // A step with no merged pass either did not run, or its script ran and wrote no prompt (items.json with no packets):

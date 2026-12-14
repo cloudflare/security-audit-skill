@@ -6,6 +6,11 @@ const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const { advise, parseArgs, render } = require("./advise.cjs");
 
+// The tests must not read the git configuration of the machine that runs them (an empty file, as in plan-units.test.cjs).
+process.env.GIT_CONFIG_GLOBAL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gitconfig-")), "config");
+fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, "");
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+
 function repoWith(files, { git = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
   for (const [name, content] of Object.entries(files)) {
@@ -322,4 +327,22 @@ test("the advice warns first when no container sign is found, and not when one i
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
   }
+});
+
+test("the advice warns once for each part of the code that the checkout does not hold: an LFS pointer, a sparse checkout, a shallow clone; a full clone has no such warning", () => {
+  const checkoutWarnings = (repo, request = "audit") => advise(parseArgs(["--repo", repo, "--request", request])).warnings.filter((w) => /sparse checkout|Git LFS|shallow clone/.test(w));
+  const full = repoWith({ "src/a.py": "a = 1\n" });
+  assert.deepEqual(checkoutWarnings(full), []);
+  const lfs = repoWith({ "src/a.py": "a = 1\n", "src/rules.py": "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 5\n" });
+  assert.deepEqual(checkoutWarnings(lfs), ["1 file is a Git LFS pointer, not the content: no unit reads it. Get the content (git lfs pull), or name the gap in the report."]);
+  const sparse = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "advise-sparse-")), "target");
+  spawnSync("sh", [path.join(__dirname, "..", "..", "examples", "sparse-checkout", "create-fixture.sh"), sparse]);
+  assert.deepEqual(checkoutWarnings(sparse), ["1 tracked file is not in the worktree (sparse checkout): no unit reads it. Check out the files (git sparse-checkout disable), or name the gap in the report."]);
+  const shallow = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "advise-shallow-")), "clone");
+  spawnSync("git", ["clone", "-q", "--depth", "1", `file://${full}`, shallow]);
+  const [warning] = checkoutWarnings(shallow);
+  assert.match(warning, /^The checkout is a shallow clone: the history lens[^]* Fetch the full history \(git fetch --unshallow\), or name the gap in the report\.$/);
+  assert.match(render(advise(parseArgs(["--repo", shallow]))), /Warnings:\n(  - .*\n)*  - The checkout is a shallow clone/);
+  // Diff review reads one change, not the history.
+  assert.deepEqual(checkoutWarnings(shallow, "change"), []);
 });
