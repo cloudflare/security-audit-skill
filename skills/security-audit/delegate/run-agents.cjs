@@ -298,6 +298,18 @@ function jsonLines(file) {
   return text.split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e && typeof e === "object");
 }
 
+/** Stops a timed-out agent and everything it started. Windows has no process groups for a negative pid
+ * (process.kill(-pid) throws ESRCH there and the agent kept running, #202), so use taskkill /T there. */
+function killTree(child, platform = process.platform, spawn = childProcess.spawn) {
+  if (platform === "win32") {
+    try { spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }); return; }
+    catch { /* fall through to the direct kill */ }
+  } else {
+    try { process.kill(-child.pid, "SIGKILL"); return; } catch { /* group already gone */ }
+  }
+  try { child.kill("SIGKILL"); } catch { /* ended */ }
+}
+
 /** Runs one agent. Resolves with { code, killed, reply }. */
 function runAgent(opts, prompt, rawFile) {
   const work = path.join(opts.replies, ".work");
@@ -311,7 +323,7 @@ function runAgent(opts, prompt, rawFile) {
     const child = childProcess.spawn(cmd, args, { cwd: work, env: { ...process.env, ...(env || {}) }, stdio: ["ignore", out, err], detached: true });
     let killed = false;
     // Some agent command lines do not stop on SIGTERM: kill the whole process group.
-    const timer = setTimeout(() => { killed = true; try { process.kill(-child.pid, "SIGKILL"); } catch { /* ended */ } }, opts.timeout * 1000);
+    const timer = setTimeout(() => { killed = true; killTree(child); }, opts.timeout * 1000);
     const done = (code) => { clearTimeout(timer); try { fs.closeSync(out); fs.closeSync(err); } catch { /* closed */ } resolve({ code, killed, reply: harness.reply(rawFile, replyFile, { code, killed }) }); };
     child.on("error", () => done(127));
     child.on("exit", done);
@@ -459,4 +471,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, firstErrorLine, forbidden, invalidReply, opencodeArgs, parseArgs, promptFor };
+module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, firstErrorLine, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, promptFor };
