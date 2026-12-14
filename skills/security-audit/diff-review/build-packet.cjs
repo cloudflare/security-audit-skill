@@ -28,6 +28,9 @@
  *   --baseline <file>       baseline.json of the last audit (unit-review/merge-units.cjs): its findings in the
  *                           files of the change go into the packet as known findings
  *   --no-line-numbers       do not put line numbers on the lines of the diff
+ *   --accept-symlinks       with --head WORKTREE: read a threat model file that is a symbolic link (also a link that
+ *                           leaves the repository). Only when the user agreed; CI does not set it. A changed file that
+ *                           is a link is always shown as its link text, never as the file that it names
  *   --write-host-instructions
  *                           write instructions.host.md next to this script and stop (see hostInstructions below)
  *   --help                  print this text
@@ -45,6 +48,7 @@ const path = require("path");
 const classes = require("../attack-classes.cjs");
 const frameworks = require("../framework-defaults.cjs");
 const orgContext = require("../org-context.cjs");
+const targetFiles = require("../target-files.cjs");
 const gate = require("./gate.cjs");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
@@ -67,6 +71,7 @@ const HOST_INSTRUCTIONS = path.join(__dirname, "instructions.host.md");
 const LIMITS = Object.freeze({
   gitOutputBytes: 256 * 1024 * 1024,
   threatModelBytes: 60000,
+  threatModelFileBytes: 16 * 1024 * 1024, // a larger threat model file of the working tree is not read
   knownFindings: 30,
   listedFiles: 200,
   listedRanges: 200,
@@ -121,7 +126,7 @@ function parseArgs(argv) {
   };
   const flags = {
     "--no-merge-base": ["mergeBase", false], "--no-line-numbers": ["lineNumbers", false],
-    "--write-host-instructions": ["writeHostInstructions", true],
+    "--write-host-instructions": ["writeHostInstructions", true], "--accept-symlinks": ["acceptSymlinks", true],
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -247,6 +252,8 @@ function parseDiff(text) {
       if (line.startsWith("@@ ")) {
         // fall through to hunk handling
       } else {
+        // Mode 120000 at head: the file is a symbolic link, and its diff is the link text.
+        if (/^(new file mode|new mode) 120000$/.test(line) || /^index \S+ 120000$/.test(line)) file.link = true;
         if (line.startsWith("new file mode")) file.status = "added";
         else if (line.startsWith("deleted file mode")) file.status = "deleted";
         else if (line.startsWith("rename from ")) { file.status = "renamed"; file.oldPath = unquoteGitPath(line.slice(12)); }
@@ -516,8 +523,7 @@ function untrackedFile(top, rel) {
     const full = path.join(top, rel);
     const stat = fs.lstatSync(full);
     // Like git, a link is its target path. The file that the link names is not read.
-    if (stat.isSymbolicLink()) text = fs.readlinkSync(full);
-    else if (!stat.isFile()) return null;
+    if (stat.isSymbolicLink()) { text = fs.readlinkSync(full); file.link = true; } else if (!stat.isFile()) return null;
     else if (stat.size > LIMITS.untrackedFileBytes) { file.binary = true; return file; }
     else {
       const data = fs.readFileSync(full);
@@ -543,6 +549,12 @@ function byteOrder(a, b) {
 function formatRanges(ranges, max = LIMITS.listedRanges) {
   const shown = ranges.slice(0, max).map(([s, e]) => (s === e ? `${s}` : `${s}-${e}`));
   return shown.join(", ") + (ranges.length > max ? `, and ${ranges.length - max} more ranges` : "");
+}
+
+/** The target of a changed file that is a symbolic link at head: its link text, the added line of its diff. */
+function linkTarget(file) {
+  const added = file.hunks.flatMap((h) => h.lines).filter((l) => l.sign === "+");
+  return added.length ? `\`${visible(added[added.length - 1].text.slice(0, 300))}\`` : "a path that the diff does not show";
 }
 
 /** The changed lines of a file that the packet does not hold, as the file list states them. */
@@ -648,9 +660,14 @@ function build(opts) {
       candidate = findThreatModelPath(paths);
       if (!candidate) return null;
     }
-    const text = rev === null
-      ? (fs.existsSync(path.join(top, candidate)) ? fs.readFileSync(path.join(top, candidate), "utf8") : null)
-      : git(["show", `${rev}:${candidate}`], { allowFail: true });
+    if (rev === null) {
+      // The working tree: a link is read only with --accept-symlinks; a FIFO or a device never.
+      const read = targetFiles.readTarget(top, candidate, { maxBytes: LIMITS.threatModelFileBytes, acceptLinks: opts.acceptSymlinks });
+      if (read.text !== undefined) return { path: candidate, text: read.text };
+      if (read.skip !== "not found") tm.skipped = { path: candidate, reason: read.skip };
+      return null;
+    }
+    const text = git(["show", `${rev}:${candidate}`], { allowFail: true });
     return text === null ? null : { path: candidate, text };
   };
   const atBase = tmAt(from);
@@ -662,6 +679,7 @@ function build(opts) {
       warnings.push(`the threat model ${atHead.path} is new in this change; it was written by the change author and needs human review`);
     }
   }
+  if (tm.text === null && tm.skipped) warnings.push(`the threat model at ${visible(tm.skipped.path)} was not read: ${tm.skipped.reason}`);
   if (tm.text !== null) {
     tm.sha256 = crypto.createHash("sha256").update(tm.text).digest("hex");
     tm.changedInDiff = files.some((f) => f.path === tm.path || f.oldPath === tm.path);
@@ -791,6 +809,9 @@ function build(opts) {
     out.push(`${f}markdown\n${tm.text.trim()}\n${f}`);
   } else if (tm.text) {
     out.push(`The base of the change has no threat model file. The change adds \`${tm.path}\`: it is in the change data below, and the owners have not reviewed it. Infer the principals and trust boundaries from the code you read, and state the attacker you assume in each finding.`);
+  } else if (tm.skipped) {
+    const why = tm.skipped.reason === targetFiles.SKIP_LINK ? "is a symbolic link and was not read" : `was not read (${tm.skipped.reason})`;
+    out.push(`The threat model at \`${visible(tm.skipped.path)}\` ${why}. Infer the principals and trust boundaries from the code you read, and state the attacker you assume in each finding.`);
   } else {
     out.push("The repository has no threat model file. Infer the principals and trust boundaries from the code you read, and state the attacker you assume in each finding.");
   }
@@ -833,6 +854,7 @@ function build(opts) {
     else notes.push(`diff not shown (budget); ${missingText(f)}`);
     if (f.promoted) notes.push("moved from a path that is not reviewed: read the whole file at head");
     if (f.demoted) notes.push("moved from a reviewed path: review it as source");
+    if (f.link) notes.push(`symbolic link to ${linkTarget(f)}, not followed`);
     const name = f.status === "renamed" ? `${visible(f.oldPath)} -> ${visible(f.path)}` : visible(f.path);
     const mode = f.modeChange ? `, mode ${f.oldMode || "?"} -> ${f.newMode || "?"}` : "";
     return `- ${name} [${f.status} +${f.added} -${f.deleted}${mode}] ${notes.join("; ")}`;

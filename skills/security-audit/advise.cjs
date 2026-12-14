@@ -8,6 +8,7 @@
  *
  * Usage:
  *   node advise.cjs --repo <dir> [--request audit|change|deep] [--scope <path> ...] [--exclude <path> ...] [--json]
+ *                   [--accept-symlinks]
  *
  *   --request audit    a full audit (the default)
  *   --request change   the review of one change (diff review mode)
@@ -15,12 +16,18 @@
  *   --scope <path>     audit a part of the repository (more than one time)
  *   --exclude <path>   leave a directory or file out of the audit, for example a large UI tree (more than one time)
  *   --json             print the advice as JSON
+ *   --accept-symlinks  follow the symbolic links of the repository, also links that leave it. Only when the user
+ *                      agreed: without it, advise lists the tracked links and stops (exit 11). The steps it prints
+ *                      then carry the flag
  *   --second-pass <findings.json> --plan <plan.json>
  *                      after a unit review: rank the units for a second pass, and print the third of them that the
  *                      first pass left the most open (leads, open conditions, findings with an inferred step) or that
  *                      hold session, token, grant, or factor code
  *
  * It warns when it finds no sign of a container or VM (containerSigns): a reminder, never a block.
+ *
+ * Exit status: 0 done. 11 the repository has tracked symbolic links and --accept-symlinks is not given. 2 usage or
+ * file error.
  *
  * The estimates come from measured runs (effort medium, 4 agents at a time; see COST). Treat them as an order of
  * magnitude. Show them to the user before you start agents (DELEGATION.md).
@@ -34,6 +41,7 @@ const planner = require("./unit-review/plan-units.cjs");
 const crossUnit = require("./unit-review/cross-unit.cjs");
 const scanDeps = require("./deps/scan-deps.cjs");
 const parsers = require("./deps/parsers.cjs");
+const targetFiles = require("./target-files.cjs");
 
 // The estimates, calibrated on 11 full audits of 4 to 183 units (2026-11, effort medium, delegate/run-agents.cjs, 4
 // agents at a time and one at 6, on a shared host). The earlier estimate was low by a factor of 1.1 to 2.0 in agents
@@ -73,15 +81,18 @@ const CONFIG_ROUTE_WORDS = /"(?:path|path_regexp|prefix|path_prefix|safe_regex)"
 // The entry-point pass runs from this many routes, or from this many routes in router configuration.
 const ENTRY_ROUTES = 20;
 const ENTRY_CONFIG_ROUTES = 5;
+// The largest file that advise reads for its signals.
+const READ_BYTES = 400000;
 // Dependencies whose behaviour decides a security check, by ecosystem file.
 const SECURITY_DEPS = /(simplewebauthn|webauthn|xmlbuilder|xml-crypto|xmldom|saml|passport|jsonwebtoken|jose|golang-jwt|go-jose|oauth2|openid|linkedom|dompurify|sanitize-html|bcrypt|argon2|cryptography|pyjwt)/i;
 
 function parseArgs(argv) {
-  const opts = { repo: process.cwd(), request: "audit", scope: [], exclude: [], json: false, help: false, secondPass: null, plan: null };
+  const opts = { repo: process.cwd(), request: "audit", scope: [], exclude: [], json: false, help: false, secondPass: null, plan: null, acceptSymlinks: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (arg === "--json") { opts.json = true; continue; }
+    if (arg === "--accept-symlinks") { opts.acceptSymlinks = true; continue; }
     if (!["--repo", "--request", "--scope", "--exclude", "--second-pass", "--plan"].includes(arg)) throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
     const value = argv[i + 1];
@@ -133,15 +144,16 @@ function execution(repo) {
 }
 
 /** The routes that the router and proxy configuration files of the checkout define, and those files. */
-function configRoutes(repo, tracked) {
+function configRoutes(repo, tracked, acceptLinks = false) {
   let routes = 0;
   const files = [];
   for (const file of tracked) {
     if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file)) continue;
     const named = ROUTER_CONFIG.test(file);
     if (!named && !/\.(json|ya?ml)$/i.test(file)) continue;
-    let text;
-    try { if (fs.statSync(path.join(repo, file)).size > 400000) continue; text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { continue; }
+    const read = targetFiles.readTarget(repo, file, { maxBytes: READ_BYTES, acceptLinks });
+    if (read.text === undefined) continue;
+    const text = read.text;
     if (!named && !ROUTES_KEY.test(text)) continue;
     const n = (text.match(CONFIG_ROUTE_WORDS) || []).length;
     if (!n) continue;
@@ -152,8 +164,8 @@ function configRoutes(repo, tracked) {
 }
 
 /** The lockfiles and the locked packages of the checkout (deps/scan-deps.cjs collect). Reads no network. */
-function lockedPackages(repo) {
-  try { return scanDeps.collect(scanDeps.parseArgs(["--repo", repo, "--out", os.tmpdir()])); } catch { return { lockfiles: [], packages: [] }; }
+function lockedPackages(repo, acceptLinks = false) {
+  try { return scanDeps.collect(scanDeps.parseArgs(["--repo", repo, "--out", os.tmpdir(), ...(acceptLinks ? ["--accept-symlinks"] : [])])); } catch { return { lockfiles: [], packages: [] }; }
 }
 
 /** The direct public dependencies that parse untrusted data (deps/parsers.cjs), of the locked packages. */
@@ -176,15 +188,15 @@ function securityDeps(fetchable) {
   return [...out.values()];
 }
 
-function signals(repo, files) {
+function signals(repo, files, acceptLinks = false) {
   let state = 0;
   let trust = 0;
   let routes = 0;
   const stateFiles = new Set();
   for (const file of files) {
-    let text;
-    try { text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { continue; }
-    if (text.length > 400000) continue;
+    const read = targetFiles.readTarget(repo, file, { maxBytes: READ_BYTES, acceptLinks });
+    if (read.text === undefined) continue;
+    const text = read.text;
     const s = (text.match(STATE_WORDS) || []).length;
     const t = (text.match(TRUST_WORDS) || []).length;
     routes += (text.match(ROUTE_WORDS) || []).length;
@@ -215,27 +227,28 @@ function advise(opts) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
   let plan;
   try {
-    const args = ["--repo", opts.repo, "--out", tmp, ...opts.scope.flatMap((s) => ["--scope", s]), ...opts.exclude.flatMap((s) => ["--exclude", s])];
-    plan = planner.build(planner.parseArgs(args));
+    const args = ["--repo", opts.repo, "--out", tmp, ...opts.scope.flatMap((s) => ["--scope", s]), ...opts.exclude.flatMap((s) => ["--exclude", s]), ...(opts.acceptSymlinks ? ["--accept-symlinks"] : [])];
+    // Diff review never stops for links (target-files.cjs): the planner then skips each link and does not stop.
+    plan = planner.build({ ...planner.parseArgs(args), ...(opts.request === "change" ? { linkStop: false } : {}) });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   const units = plan.units.length;
   const files = plan.units.flatMap((u) => u.files);
   const exec = execution(opts.repo);
-  const sig = signals(opts.repo, files);
+  const sig = signals(opts.repo, files, opts.acceptSymlinks);
   const est = estimate(units, plan);
   // The history lens and the stated invariants (UNIT-REVIEW.md): read from git and the documents, no agent.
   const history = opts.request === "change" ? { commits: 0, seeds: [], reason: "not asked" } : crossUnit.historySeeds(opts.repo);
-  const invariants = opts.request === "change" ? 0 : crossUnit.statedInvariants(opts.repo).length;
+  const invariants = opts.request === "change" ? 0 : crossUnit.statedInvariants(opts.repo, { acceptLinks: opts.acceptSymlinks }).length;
   const stateHeavy = sig.stateFiles >= 10 || sig.state >= 400;
   const trustHeavy = sig.trust >= 150;
   const skipped = plan.skipped || {};
   const skip = (reason) => (Array.isArray(skipped[reason]) ? skipped[reason].length : typeof skipped[reason] === "number" ? skipped[reason] : (skipped[reason] && skipped[reason].count) || 0);
   const tracked = git(opts.repo, ["ls-files"]).split("\n").filter(Boolean);
-  const config = opts.request === "change" ? { routes: 0, files: [] } : configRoutes(opts.repo, tracked);
+  const config = opts.request === "change" ? { routes: 0, files: [] } : configRoutes(opts.repo, tracked, opts.acceptSymlinks);
   sig.configRoutes = config.routes;
   sig.configFiles = config.files.slice(0, 6);
   // One reading of the lockfiles (deps/scan-deps.cjs) for the dependency check, the dependency parsers, and round 2.
-  const locked = opts.request === "change" ? { lockfiles: [], packages: [] } : lockedPackages(opts.repo);
+  const locked = opts.request === "change" ? { lockfiles: [], packages: [] } : lockedPackages(opts.repo, opts.acceptSymlinks);
   const fetchable = crossUnit.fetchablePackages(locked.packages);
   const parserList = parserDeps(locked.packages);
   sig.parserDeps = parserList.slice(0, 12);
@@ -301,7 +314,7 @@ function advise(opts) {
   const total = steps.reduce((n, s) => n + (typeof s.agents === "number" ? s.agents : 0) + (s.check ? COST.checkAgents : 0), 0);
   const hours = Math.round(((COST.fixedMinutes + (COST.agentMinutes * total) / COST.parallel) / 60) * 10) / 10;
   questions.unshift(`May I start about ${total} agent processes, ${COST.parallel} at a time, for about ${hours} hours at effort medium (high takes longer)? (DELEGATION.md)`);
-  return { repo: opts.repo, request: opts.request, units, files: est.files, threat_model: plan.threat_model ? plan.threat_model.path : null, container, execution: exec, signals: sig,
+  return { repo: opts.repo, request: opts.request, accept_symlinks: Boolean(opts.acceptSymlinks), symlinks: (plan.symlinks || {}).links || [], units, files: est.files, threat_model: plan.threat_model ? plan.threat_model.path : null, container, execution: exec, signals: sig,
     lenses: { history: { commits: history.commits, seeds: history.seeds.length, reason: history.reason }, invariants }, steps, questions, warnings };
 }
 
@@ -310,6 +323,8 @@ function secondPass(opts) {
   const report = JSON.parse(fs.readFileSync(opts.secondPass, "utf8"));
   const plan = JSON.parse(fs.readFileSync(opts.plan, "utf8"));
   const unitOf = (file) => ((plan.files || {})[file] || {}).unit || null;
+  // The decision of the planner (plan.json), or the flag of this command.
+  const acceptLinks = opts.acceptSymlinks || targetFiles.linksAccepted(plan);
   const score = new Map(plan.units.filter((u) => u.packet).map((u) => [u.id, { id: u.id, files: u.files.length, open: 0, state: 0 }]));
   const add = (id, n) => { if (score.has(id)) score.get(id).open += n; };
   for (const lead of report.leads || []) add(lead.from, 1);
@@ -318,7 +333,7 @@ function secondPass(opts) {
   for (const u of plan.units) {
     if (!score.has(u.id)) continue;
     let words = 0;
-    for (const file of u.files) { try { words += (fs.readFileSync(path.join(opts.repo, file), "utf8").match(STATE_WORDS) || []).length; } catch { /* gone */ } }
+    for (const file of u.files) { const read = targetFiles.readTarget(opts.repo, file, { maxBytes: READ_BYTES, acceptLinks }); if (read.text !== undefined) words += (read.text.match(STATE_WORDS) || []).length; }
     score.get(u.id).state = words;
   }
   const rows = [...score.values()];
@@ -337,6 +352,8 @@ function render(a) {
   if (a.request !== "change") lines.push(`  Routes: ${a.signals.routes} in code, ${a.signals.configRoutes || 0} in router or proxy configuration. Parser dependencies: ${(a.signals.parserDeps || []).length ? a.signals.parserDeps.slice(0, 6).join("; ") : "none found"}.`);
   if (a.request !== "change") lines.push(`  Lenses: history ${a.lenses.history.seeds ? `${a.lenses.history.seeds} security-fix commits` : `none (${a.lenses.history.reason})`}; stated invariants ${a.lenses.invariants} (round 1 of the cross-unit pass checks them, with no extra agent).`);
   lines.push("", "Run, in this order:");
+  // The user accepted the links once: the commands of the steps carry the decision, so that no step asks again.
+  if (a.accept_symlinks && a.symlinks.length) lines.push(`  The user accepted the ${a.symlinks.length} symbolic links: give --accept-symlinks to unit-review/plan-units.cjs, deps/scan-deps.cjs, and diff-review/build-packet.cjs in these steps. The later scripts read the decision from plan.json.`);
   a.steps.forEach((s, i) => lines.push(`  ${i + 1}. ${s.step} (${s.doc}): ${typeof s.agents === "number" ? `${s.agents} agent${s.agents === 1 ? "" : "s"}${s.basis ? ` (${s.basis})` : ""}` : s.agents}${s.hours ? `, about ${s.hours} h` : ""}${s.check ? `; ${s.check}` : ""}. Why: ${s.why}.`));
   if (a.warnings.length) { lines.push("", "Warnings:"); for (const w of a.warnings) lines.push(`  - ${w}`); }
   lines.push("", "Ask the user:");
@@ -356,7 +373,11 @@ function main(argv) {
     return 0;
   }
   let result;
-  try { result = advise(opts); } catch (error) { process.stderr.write(`advise: ${error.message}\n`); return 2; }
+  try { result = advise(opts); } catch (error) {
+    if (error instanceof targetFiles.LinksFound) { process.stderr.write(targetFiles.linkStop("advise", error.links)); return targetFiles.EXIT_SYMLINKS; }
+    process.stderr.write(`advise: ${error.message}\n`);
+    return 2;
+  }
   process.stdout.write(opts.json ? `${JSON.stringify(result, null, 2)}\n` : render(result));
   return 0;
 }

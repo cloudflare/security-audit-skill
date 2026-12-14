@@ -28,6 +28,9 @@
  *                         no install script runs), for the agents of the reachability check. Maven: the -sources.jar
  *                         of Maven Central (some artifacts have none). PHP: the dist archive that Packagist names
  *                         (often a GitHub zipball). Swift has no registry archive: Swift packages are not fetched.
+ *                         A name or version of an unknown shape is not fetched (`failed`: unsafe name or version), each
+ *                         URL part is encoded, each archive and directory must be a direct child of <dir>, and after
+ *                         unpacking each symbolic link, FIFO, socket, and device is removed (`links_removed`).
  *   --fetch-package <n>   also unpack the locked version of this package into --fetch-sources (more than one time), for
  *                         a dependency that decides a security check without an advisory (round 2 of the cross-unit pass)
  *   --sizes               with --fetch-package: ask the registry for the size of each named package, print it, and write
@@ -38,6 +41,8 @@
  *                         common hosts are)
  *   --yes                 the user approved the network requests. Without it, the script lists the packages, prints
  *                         what it would send and to which hosts, and exits 4.
+ *   --accept-symlinks     follow the symbolic links of the checkout, also links that leave it. Only when the user
+ *                         agreed: without it, the script lists the tracked links and stops (exit 11)
  *   --help                print this text
  *
  * Only public packages are sent: npm packages outside a scope or a registry that an .npmrc maps elsewhere, Go
@@ -55,13 +60,18 @@
  * pyproject.toml, the module of a go.mod) is not a dependency: it is not in `packages`, deps.json names it in `own`,
  * and it is never sent.
  *
+ * A registry configuration (.npmrc, pip.conf, pom.xml, NuGet.config, and the others) that cannot be read makes its
+ * ecosystem private: nothing of it is sent.
+ *
  * Exit status: 0 done. 4 not approved. 2 bad arguments or input. 3 a service did not answer: the report says which.
+ * 11 the checkout has tracked symbolic links and --accept-symlinks is not given: nothing is read or sent.
  */
 
 const childProcess = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const planner = require("../unit-review/plan-units.cjs");
+const targetFiles = require("../target-files.cjs");
 
 const OSV = "https://api.osv.dev/v1";
 const PUBLIC_GO_HOSTS = ["github.com", "gitlab.com", "bitbucket.org", "golang.org", "google.golang.org", "gopkg.in", "go.uber.org", "go.opentelemetry.io",
@@ -73,11 +83,12 @@ const ECOSYSTEM = Object.freeze({ npm: "npm", go: "Go", cargo: "crates.io", pypi
 const EXIT = Object.freeze({ notApproved: 4, unavailable: 3 });
 
 function parseArgs(argv) {
-  const opts = { repo: null, out: null, advisories: false, outdated: false, sizes: false, fetchSources: null, fetchPackage: [], private: [], publicHost: [], yes: false, help: false };
+  const opts = { repo: null, out: null, advisories: false, outdated: false, sizes: false, fetchSources: null, fetchPackage: [], private: [], publicHost: [], yes: false, acceptSymlinks: false, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (["--advisories", "--outdated", "--sizes", "--yes"].includes(arg)) { opts[arg.slice(2)] = true; continue; }
+    if (arg === "--accept-symlinks") { opts.acceptSymlinks = true; continue; }
     const key = { "--repo": "repo", "--out": "out", "--fetch-sources": "fetchSources", "--fetch-package": "fetchPackage", "--private": "private", "--public-host": "publicHost" }[arg];
     if (!key) throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
@@ -101,7 +112,18 @@ function trackedFiles(repo) {
   }
 }
 
-const read = (repo, file) => fs.readFileSync(path.join(repo, file), "utf8");
+// The largest lockfile or manifest that is read.
+const READ_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The text of a file of the checkout (target-files.cjs readTarget). `src` is { repo, acceptLinks }. A link without
+ * --accept-symlinks, a file that is not a regular file, or a file above READ_BYTES throws with the reason.
+ */
+function read(src, file) {
+  const r = targetFiles.readTarget(src.repo, file, { maxBytes: READ_BYTES, acceptLinks: src.acceptLinks });
+  if (r.text === undefined) throw new Error(`${file}: ${r.skip}`);
+  return r.text;
+}
 
 // --- parsers: each returns [{ ecosystem, name, version, source? }] ---
 
@@ -364,19 +386,19 @@ const LOCKFILES = [
 ];
 
 /** The direct dependencies that the manifests name, as "ecosystem name" keys. */
-function directNames(repo, files) {
+function directNames(src, files) {
   const direct = new Set();
   const dev = new Set();
   const prod = new Set();
   for (const file of files.filter((f) => /(^|\/)package\.json$/.test(f))) {
     let pkg;
-    try { pkg = JSON.parse(read(repo, file)); } catch { continue; }
+    try { pkg = JSON.parse(read(src, file)); } catch { continue; }
     for (const n of [...Object.keys(pkg.dependencies || {}), ...Object.keys(pkg.optionalDependencies || {})]) { direct.add(`npm ${n}`); prod.add(`npm ${n}`); }
     for (const n of Object.keys(pkg.devDependencies || {})) { direct.add(`npm ${n}`); dev.add(`npm ${n}`); }
   }
   for (const file of files.filter((f) => /(^|\/)Cargo\.toml$/.test(f))) {
     let section = "";
-    for (const line of read(repo, file).split("\n")) {
+    for (const line of read(src, file).split("\n")) {
       const s = /^\[([^\]]+)\]/.exec(line);
       if (s) { section = s[1]; continue; }
       const m = /^([A-Za-z0-9_-]+)\s*=/.exec(line);
@@ -384,22 +406,22 @@ function directNames(repo, files) {
     }
   }
   for (const file of files.filter((f) => /(^|\/)pyproject\.toml$/.test(f))) {
-    for (const m of read(repo, file).matchAll(/^\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)\s*[<>=~!^"]/gm)) direct.add(`pypi ${m[1].toLowerCase()}`);
+    for (const m of read(src, file).matchAll(/^\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)\s*[<>=~!^"]/gm)) direct.add(`pypi ${m[1].toLowerCase()}`);
   }
   for (const file of files.filter((f) => /(^|\/)composer\.json$/.test(f))) {
     let pkg;
-    try { pkg = JSON.parse(read(repo, file)); } catch { continue; }
+    try { pkg = JSON.parse(read(src, file)); } catch { continue; }
     for (const n of Object.keys(pkg.require || {})) { direct.add(`packagist ${n}`); prod.add(`packagist ${n}`); }
     for (const n of Object.keys(pkg["require-dev"] || {})) { direct.add(`packagist ${n}`); dev.add(`packagist ${n}`); }
   }
   // A Gradle build names a dependency as "group:artifact:version" (or "group:artifact" in a version catalog).
   for (const file of files.filter((f) => /\.gradle(\.kts)?$|(^|\/)libs\.versions\.toml$/.test(f))) {
-    for (const line of read(repo, file).split("\n")) for (const m of line.matchAll(/["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)(:[^"'\s]*)?["']/g)) {
+    for (const line of read(src, file).split("\n")) for (const m of line.matchAll(/["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)(:[^"'\s]*)?["']/g)) {
       direct.add(`maven ${m[1]}:${m[2]}`); (/^\s*(test|androidTest)\w*\b/.test(line) ? dev : prod).add(`maven ${m[1]}:${m[2]}`);
     }
   }
   for (const file of files.filter((f) => /(^|\/)mix\.exs$/.test(f))) {
-    for (const m of read(repo, file).matchAll(/\{:(\w+),([^}]*)\}/g)) { direct.add(`hex ${m[1]}`); (/\bonly:/.test(m[2]) ? dev : prod).add(`hex ${m[1]}`); }
+    for (const m of read(src, file).matchAll(/\{:(\w+),([^}]*)\}/g)) { direct.add(`hex ${m[1]}`); (/\bonly:/.test(m[2]) ? dev : prod).add(`hex ${m[1]}`); }
   }
   for (const key of prod) dev.delete(key); // a package that the product also uses is not dev-only
   return { direct, dev };
@@ -415,7 +437,7 @@ const ownKey = (ecosystem, name) => `${ecosystem} ${ecosystem === "pypi" ? name.
  * Cargo.toml, the [project] or [tool.poetry] name of each pyproject.toml, and the module of each go.mod. A lockfile
  * lists them, but they are not dependencies: they are never sent, fetched, or named as a dependency.
  */
-function ownNames(repo, files) {
+function ownNames(src, files) {
   const own = new Set();
   const tomlName = (text, sections) => {
     let section = "";
@@ -430,7 +452,7 @@ function ownNames(repo, files) {
   for (const file of files.filter((f) => !NOT_OWN.test(f))) {
     let text;
     try {
-      if (/(^|\/)(package\.json|Cargo\.toml|pyproject\.toml|go\.mod)$/.test(file)) text = read(repo, file); else continue;
+      if (/(^|\/)(package\.json|Cargo\.toml|pyproject\.toml|go\.mod)$/.test(file)) text = read(src, file); else continue;
     } catch { continue; }
     if (/package\.json$/.test(file)) { try { const name = JSON.parse(text).name; if (typeof name === "string" && name) own.add(ownKey("npm", name)); } catch { /* not JSON */ } }
     else if (/Cargo\.toml$/.test(file)) { const name = tomlName(text, ["package"]); if (name) own.add(ownKey("cargo", name)); }
@@ -450,11 +472,13 @@ function isPublicNpmRegistry(raw) {
 }
 
 /** npm scopes and registries that an .npmrc of the checkout maps away from the public registry. */
-function npmPrivate(repo, files) {
+function npmPrivate(src, files) {
   const scopes = new Set();
   let allPrivate = false;
   for (const file of files.filter((f) => /(^|\/)\.npmrc$/.test(f))) {
-    for (const line of read(repo, file).split(/\r?\n/)) {
+    let text;
+    try { text = read(src, file); } catch { allPrivate = true; continue; } // not read: private, never public
+    for (const line of text.split(/\r?\n/)) {
       const scope = /^\s*(@[^:\s]+):registry\s*=\s*(\S+)/.exec(line);
       if (scope && !isPublicNpmRegistry(scope[2])) scopes.add(scope[1]);
       const reg = /^\s*registry\s*=\s*(\S+)/.exec(line);
@@ -465,17 +489,20 @@ function npmPrivate(repo, files) {
 }
 
 /** Why no Maven package is sent: the checkout names a repository or mirror that is not Maven Central. Null when none. */
-function mavenPrivate(repo, files) {
+function mavenPrivate(src, files) {
   const other = (file) => `${file} names a repository that is not Maven Central`;
   for (const file of files.filter((f) => /(^|\/)(pom|settings)\.xml$/.test(f))) {
     // distributionManagement names where to publish, not where to resolve from: it is not read.
-    for (const [, , block] of read(repo, file).replace(/<!--[\s\S]*?-->/g, "").matchAll(/<(repositories|pluginRepositories|mirrors)>([\s\S]*?)<\/\1>/g)) {
+    let text;
+    try { text = read(src, file); } catch (error) { return `${error.message}: not read`; }
+    for (const [, , block] of text.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<(repositories|pluginRepositories|mirrors)>([\s\S]*?)<\/\1>/g)) {
       for (const [, url] of block.matchAll(/<url>\s*([^<]*?)\s*<\/url>/g)) if (!MAVEN_CENTRAL.test(url)) return other(file);
     }
   }
   let declared = false;
   for (const file of files.filter((f) => /\.gradle(\.kts)?$/.test(f))) {
-    const text = read(repo, file);
+    let text;
+    try { text = read(src, file); } catch (error) { return `${error.message}: not read`; }
     if (/\brepositories\s*\{/.test(text)) declared = true;
     if (/\b(google|gradlePluginPortal|mavenLocal|jcenter)\s*\(\s*\)|\b(ivy|flatDir)\s*[({]/.test(text)) return other(file);
     for (const [, block] of text.matchAll(/\bmaven\s*(\{[^}]*\}|\([^)]*\))/g)) {
@@ -489,9 +516,11 @@ function mavenPrivate(repo, files) {
 }
 
 /** Why no NuGet package is sent: a NuGet.config of the checkout names a package source that is not nuget.org. */
-function nugetPrivate(repo, files) {
+function nugetPrivate(src, files) {
   for (const file of files.filter((f) => /(^|\/)nuget\.config$/i.test(f))) {
-    for (const [, block] of read(repo, file).replace(/<!--[\s\S]*?-->/g, "").matchAll(/<packageSources>([\s\S]*?)<\/packageSources>/gi)) {
+    let text;
+    try { text = read(src, file); } catch (error) { return `${error.message}: not read`; }
+    for (const [, block] of text.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<packageSources>([\s\S]*?)<\/packageSources>/gi)) {
       for (const [, value] of block.matchAll(/\bvalue\s*=\s*"([^"]*)"/gi)) if (!/^https:\/\/(api|www)\.nuget\.org\//i.test(value)) return `${file} names a package source that is not nuget.org`;
     }
   }
@@ -533,10 +562,16 @@ function isPrivate(p, ctx) {
 
 function collect(opts) {
   const files = trackedFiles(opts.repo);
-  const { direct, dev } = directNames(opts.repo, files);
-  const ctx = { userPrivate: opts.private, publicHost: opts.publicHost, npm: npmPrivate(opts.repo, files), maven: mavenPrivate(opts.repo, files), nuget: nugetPrivate(opts.repo, files),
-    pypiIndex: files.some((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml)$/.test(f) && /(--(extra-)?index-url|\[\[tool\.(poetry|uv)\.source\]\]|index-url\s*=)/.test(read(opts.repo, f))) };
-  const own = ownNames(opts.repo, files);
+  // A tracked symbolic link stops the script until the user decides (--accept-symlinks): nothing is read or sent.
+  const links = targetFiles.trackedLinks(opts.repo);
+  if (links.length && !opts.acceptSymlinks) throw new targetFiles.LinksFound(links);
+  const src = { repo: opts.repo, acceptLinks: Boolean(opts.acceptSymlinks) };
+  // A Python configuration that cannot be read counts as one that names another index.
+  const pypiIndex = (f) => { try { return /(--(extra-)?index-url|\[\[tool\.(poetry|uv)\.source\]\]|index-url\s*=)/.test(read(src, f)); } catch { return true; } };
+  const { direct, dev } = directNames(src, files);
+  const ctx = { userPrivate: opts.private, publicHost: opts.publicHost, npm: npmPrivate(src, files), maven: mavenPrivate(src, files), nuget: nugetPrivate(src, files),
+    pypiIndex: files.some((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml)$/.test(f) && pypiIndex(f)) };
+  const own = ownNames(src, files);
   const ownFound = new Set();
   const seen = new Map();
   const lockfiles = [];
@@ -544,7 +579,7 @@ function collect(opts) {
     const parser = LOCKFILES.find(([re]) => re.test(file));
     if (!parser) continue;
     let list;
-    try { list = parser[1](read(opts.repo, file)); } catch (error) { lockfiles.push({ file, error: error.message.slice(0, 200) }); continue; }
+    try { list = parser[1](read(src, file)); } catch (error) { lockfiles.push({ file, error: error.message.slice(0, 200) }); continue; }
     lockfiles.push({ file, packages: list.length });
     list = list.filter((p) => {
       if (!own.has(ownKey(p.ecosystem, p.name))) return true;
@@ -564,7 +599,7 @@ function collect(opts) {
     }
   }
   // The Go of the build is the image of the Dockerfile when one names it: go.mod names only the lowest version.
-  const images = files.filter((f) => /(^|\/)Dockerfile[^/]*$/.test(f)).flatMap((f) => [...read(opts.repo, f).matchAll(/^\s*FROM\s+\S*golang:(\d+\.\d+(?:\.\d+)?)/gim)].map((m) => m[1]));
+  const images = files.filter((f) => /(^|\/)Dockerfile[^/]*$/.test(f)).flatMap((f) => [...read(src, f).matchAll(/^\s*FROM\s+\S*golang:(\d+\.\d+(?:\.\d+)?)/gim)].map((m) => m[1]));
   if (images.length) {
     const newest = images.sort((x, y) => y.localeCompare(x, undefined, { numeric: true }))[0];
     for (const p of seen.values()) if (p.ecosystem === "go" && p.name === "stdlib") { p.go_mod = p.version; p.version = newest; p.from = "Dockerfile"; delete p.minimum; }
@@ -639,28 +674,59 @@ async function advisories(fetch, packages) {
 
 const goEscape = (m) => m.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`);
 
+// A lockfile is input of the checkout: a name or version goes into a URL or a path only when it has a known shape.
+const SEG = "[A-Za-z0-9._~+-]+";
+const SAFE_NAME = Object.freeze({
+  npm: new RegExp(`^(@${SEG}/)?${SEG}$`), go: new RegExp(`^${SEG}(/${SEG})*$`), swift: new RegExp(`^${SEG}(/${SEG})*$`),
+  maven: /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*:[A-Za-z0-9._-]+$/, packagist: new RegExp(`^${SEG}/${SEG}$`),
+});
+const SAFE_VERSION = /^[A-Za-z0-9][A-Za-z0-9._+!~-]{0,127}$/;
+
+/** True when the name of a package is safe in a registry URL and in a directory name. */
+function safeName(p) {
+  const name = String(p.name);
+  if (name.length > 256 || name.includes("..") || !(SAFE_NAME[p.ecosystem] || new RegExp(`^${SEG}$`)).test(name)) return false;
+  return name.split(/[/:]/).every((s) => s !== "." && s !== "");
+}
+
+/** True when the name and version of a package are safe in a registry URL and in a directory name. */
+const safeCoordinate = (p) => safeName(p) && SAFE_VERSION.test(String(p.version)) && !String(p.version).includes("..");
+
+function assertSafe(p) { if (!safeCoordinate(p)) throw new Error("unsafe name or version"); }
+
+/** Each `/`-separated part of a name, URL-encoded, joined by `/`. */
+const segs = (s) => String(s).split("/").map(encodeURIComponent).join("/");
+/** An npm name in a URL path: `@scope/name` keeps the `@` and the `/`. */
+const npmPath = (name) => segs(name).replace(/^%40/, "@");
+
 async function latest(fetch, p) {
-  if (p.ecosystem === "npm") { const d = await getJson(fetch, `https://registry.npmjs.org/-/package/${p.name.replace("/", "%2f")}/dist-tags`); return d && d.latest; }
+  // The version is not part of any URL here: only the name is checked.
+  if (!safeName(p)) throw new Error("unsafe name");
+  if (p.ecosystem === "npm") { const d = await getJson(fetch, `https://registry.npmjs.org/-/package/${encodeURIComponent(p.name).replace(/^%40/, "@")}/dist-tags`); return d && d.latest; }
   if (p.ecosystem === "go") {
     if (p.name === "stdlib") { const d = await getJson(fetch, "https://go.dev/dl/?mode=json"); return d && d[0] && d[0].version.replace(/^go/, ""); }
-    const d = await getJson(fetch, `https://proxy.golang.org/${goEscape(p.name)}/@latest`); return d && d.Version;
+    const d = await getJson(fetch, `https://proxy.golang.org/${segs(goEscape(p.name))}/@latest`); return d && d.Version;
   }
-  if (p.ecosystem === "cargo") { const d = await getJson(fetch, `https://crates.io/api/v1/crates/${p.name}`); return d && d.crate && (d.crate.max_stable_version || d.crate.max_version); }
-  if (p.ecosystem === "pypi") { const d = await getJson(fetch, `https://pypi.org/pypi/${p.name}/json`); return d && d.info && d.info.version; }
+  const n = encodeURIComponent(p.name);
+  if (p.ecosystem === "cargo") { const d = await getJson(fetch, `https://crates.io/api/v1/crates/${n}`); return d && d.crate && (d.crate.max_stable_version || d.crate.max_version); }
+  if (p.ecosystem === "pypi") { const d = await getJson(fetch, `https://pypi.org/pypi/${n}/json`); return d && d.info && d.info.version; }
   if (p.ecosystem === "maven") { const x = await getText(fetch, `${mavenPath(p.name)}/maven-metadata.xml`); const m = x && /<release>([^<]+)<\/release>/.exec(x); return m && m[1]; }
-  if (p.ecosystem === "rubygems") { const d = await getJson(fetch, `https://rubygems.org/api/v1/versions/${p.name}/latest.json`); return d && d.version !== "unknown" ? d.version : null; }
+  if (p.ecosystem === "rubygems") { const d = await getJson(fetch, `https://rubygems.org/api/v1/versions/${n}/latest.json`); return d && d.version !== "unknown" ? d.version : null; }
   if (p.ecosystem === "packagist") { const v = (await packagistVersions(fetch, p.name)).find((x) => !/-|^dev/i.test(x.version)); return v && v.version; }
-  if (p.ecosystem === "nuget") { const d = await getJson(fetch, `https://api.nuget.org/v3-flatcontainer/${p.name.toLowerCase()}/index.json`); return d && (d.versions || []).filter((v) => !v.includes("-")).pop(); }
-  if (p.ecosystem === "pub") { const d = await getJson(fetch, `https://pub.dev/api/packages/${p.name}`); return d && d.latest && d.latest.version; }
-  if (p.ecosystem === "hex") { const d = await getJson(fetch, `https://hex.pm/api/packages/${p.name}`); return d && (d.latest_stable_version || d.latest_version); }
+  if (p.ecosystem === "nuget") { const d = await getJson(fetch, `https://api.nuget.org/v3-flatcontainer/${encodeURIComponent(p.name.toLowerCase())}/index.json`); return d && (d.versions || []).filter((v) => !v.includes("-")).pop(); }
+  if (p.ecosystem === "pub") { const d = await getJson(fetch, `https://pub.dev/api/packages/${n}`); return d && d.latest && d.latest.version; }
+  if (p.ecosystem === "hex") { const d = await getJson(fetch, `https://hex.pm/api/packages/${n}`); return d && (d.latest_stable_version || d.latest_version); }
   return null; // swift: no public registry
 }
 
-const mavenPath = (name) => { const [group, artifact] = name.split(":"); return `https://repo1.maven.org/maven2/${group.replace(/\./g, "/")}/${artifact}`; };
+const mavenPath = (name) => {
+  const [group, artifact] = name.split(":");
+  return `https://repo1.maven.org/maven2/${group.split(".").map(encodeURIComponent).join("/")}/${encodeURIComponent(artifact)}`;
+};
 
 /** The versions of a Packagist package, newest first, with the leading `v` removed as in the lockfile parser. */
 async function packagistVersions(fetch, name) {
-  const d = await getJson(fetch, `https://repo.packagist.org/p2/${name}.json`);
+  const d = await getJson(fetch, `https://repo.packagist.org/p2/${segs(name)}.json`);
   // The p2 metadata is minified: a version lists only the fields that differ from the version before it.
   let prev = {};
   return ((d && d.packages && d.packages[name]) || []).map((x) => {
@@ -690,59 +756,103 @@ async function outdated(fetch, packages) {
 
 /** The registry archive of one package version, or null for an ecosystem that has none here. */
 async function archiveUrl(fetch, p) {
-  if (p.ecosystem === "npm") return { url: `https://registry.npmjs.org/${p.name}/-/${p.name.split("/").pop()}-${p.version}.tgz`, kind: "tgz" };
-  if (p.ecosystem === "go" && p.name !== "stdlib") return { url: `https://proxy.golang.org/${goEscape(p.name)}/@v/${p.version}.zip`, kind: "zip" };
-  if (p.ecosystem === "cargo") return { url: `https://static.crates.io/crates/${p.name}/${p.name}-${p.version}.crate`, kind: "tgz" };
+  assertSafe(p);
+  const [n, v] = [encodeURIComponent(p.name), encodeURIComponent(p.version)];
+  if (p.ecosystem === "npm") return { url: `https://registry.npmjs.org/${npmPath(p.name)}/-/${encodeURIComponent(p.name.split("/").pop())}-${v}.tgz`, kind: "tgz" };
+  if (p.ecosystem === "go" && p.name !== "stdlib") return { url: `https://proxy.golang.org/${segs(goEscape(p.name))}/@v/${v}.zip`, kind: "zip" };
+  if (p.ecosystem === "cargo") return { url: `https://static.crates.io/crates/${n}/${n}-${v}.crate`, kind: "tgz" };
   if (p.ecosystem === "pypi") {
-    const d = await getJson(fetch, `https://pypi.org/pypi/${p.name}/${p.version}/json`);
+    const d = await getJson(fetch, `https://pypi.org/pypi/${n}/${v}/json`);
     const sdist = d && (d.urls || []).find((u) => u.packagetype === "sdist");
     return sdist ? { url: sdist.url, kind: /\.zip$/.test(sdist.url) ? "zip" : "tgz" } : null;
   }
-  if (p.ecosystem === "maven") { const artifact = p.name.split(":")[1]; return { url: `${mavenPath(p.name)}/${p.version}/${artifact}-${p.version}-sources.jar`, kind: "zip" }; }
-  if (p.ecosystem === "rubygems") return { url: `https://rubygems.org/downloads/${p.name}-${p.version}.gem`, kind: "tar", inner: "data.tar.gz" };
-  if (p.ecosystem === "hex") return { url: `https://repo.hex.pm/tarballs/${p.name}-${p.version}.tar`, kind: "tar", inner: "contents.tar.gz" };
-  if (p.ecosystem === "nuget") { const [id, v] = [p.name.toLowerCase(), p.version.toLowerCase()]; return { url: `https://api.nuget.org/v3-flatcontainer/${id}/${v}/${id}.${v}.nupkg`, kind: "zip" }; }
+  if (p.ecosystem === "maven") { const artifact = encodeURIComponent(p.name.split(":")[1]); return { url: `${mavenPath(p.name)}/${v}/${artifact}-${v}-sources.jar`, kind: "zip" }; }
+  if (p.ecosystem === "rubygems") return { url: `https://rubygems.org/downloads/${n}-${v}.gem`, kind: "tar", inner: "data.tar.gz" };
+  if (p.ecosystem === "hex") return { url: `https://repo.hex.pm/tarballs/${n}-${v}.tar`, kind: "tar", inner: "contents.tar.gz" };
+  if (p.ecosystem === "nuget") { const [id, lv] = [n.toLowerCase(), v.toLowerCase()]; return { url: `https://api.nuget.org/v3-flatcontainer/${id}/${lv}/${id}.${lv}.nupkg`, kind: "zip" }; }
   if (p.ecosystem === "pub") {
-    const d = await getJson(fetch, `https://pub.dev/api/packages/${p.name}/versions/${p.version}`);
+    const d = await getJson(fetch, `https://pub.dev/api/packages/${n}/versions/${v}`);
     return d && d.archive_url ? { url: d.archive_url, kind: "tgz" } : null;
   }
   if (p.ecosystem === "packagist") {
-    const v = (await packagistVersions(fetch, p.name)).find((x) => x.version === p.version);
-    return v && v.dist && v.dist.url ? { url: v.dist.url, kind: "zip" } : null;
+    const x = (await packagistVersions(fetch, p.name)).find((e) => e.version === p.version);
+    return x && x.dist && x.dist.url ? { url: x.dist.url, kind: "zip" } : null;
   }
   return null; // swift: no registry archive
+}
+
+/** The directory that --fetch-sources unpacks a package version into (cross-unit.cjs sourceDirs reads the same name). */
+const sourceDirName = (ecosystem, name, version) => [ecosystem, name, version].map((s) => String(s).replace(/[^A-Za-z0-9._-]+/g, "_")).join("-");
+
+/** True when `file` is a direct child of `dir`. */
+const childOf = (dir, file) => path.dirname(path.resolve(file)) === path.resolve(dir) && !["", ".", ".."].includes(path.basename(file));
+
+const isLink = (file) => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
+/** Removes each symbolic link, FIFO, socket, and device below `dir` (an archive can hold them). Follows no link. */
+function removeSpecialFiles(dir) {
+  // An archive can hold a directory at mode 000: open it before reading it. Only real directories reach this line.
+  fs.chmodSync(dir, fs.lstatSync(dir).mode | 0o700);
+  let removed = 0;
+  for (const entry of fs.readdirSync(dir)) {
+    const file = path.join(dir, entry);
+    const st = fs.lstatSync(file);
+    if (st.isDirectory()) removed += removeSpecialFiles(file);
+    else if (!st.isFile()) { fs.unlinkSync(file); removed += 1; }
+  }
+  return removed;
 }
 
 async function fetchSources(fetch, list, dir) {
   fs.mkdirSync(dir, { recursive: true });
   const done = [];
   const failed = [];
+  let linksRemoved = 0;
   const unique = [...new Map(list.map((a) => [`${a.ecosystem} ${a.package} ${a.version}`, a])).values()];
   for (const a of unique) {
-    const name = `${a.ecosystem}-${a.package.replace(/[^A-Za-z0-9._-]+/g, "_")}-${a.version}`;
+    const p = { ecosystem: a.ecosystem, name: a.package, version: a.version };
+    const name = sourceDirName(a.ecosystem, a.package, a.version);
     const target = path.join(dir, name);
-    if (fs.existsSync(target)) { done.push(name); continue; }
+    if (!safeCoordinate(p) || !childOf(dir, target)) { failed.push(`${name}: unsafe name or version`); continue; }
+    if (fs.existsSync(target) || isLink(target)) {
+      // A directory of an older version or an earlier run gets the same cleaning as a new one.
+      try {
+        if (!fs.lstatSync(target).isDirectory()) throw new Error("not a directory");
+        linksRemoved += removeSpecialFiles(target);
+        done.push(name);
+      } catch (error) { failed.push(`${name}: ${error.message.slice(0, 120)}`); }
+      continue;
+    }
+    let file = null;
     try {
-      const where = await archiveUrl(fetch, { ecosystem: a.ecosystem, name: a.package, version: a.version });
+      const where = await archiveUrl(fetch, p);
       if (!where) { failed.push(`${name}: no archive for this ecosystem`); continue; }
       const res = await fetch(where.url, { headers: { "user-agent": "security-audit-skill scan-deps" } });
       if (!res.ok) { failed.push(`${name}: HTTP ${res.status}`); continue; }
-      const file = `${target}.${where.kind}`;
+      file = `${target}.${where.kind}`;
+      if (!childOf(dir, file)) throw new Error("unsafe name or version");
       fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
       fs.mkdirSync(target);
       // Unpack only: no install script, no build. tar and unzip refuse absolute paths and `..` by default.
       if (where.kind === "zip") childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
       else if (where.kind === "tar") {
         // A .gem or a Hex tarball is a plain tar that holds the source as one inner .tar.gz.
+        const inner = path.join(target, where.inner);
         childProcess.execFileSync("tar", ["-xf", file, "-C", target, "--no-same-owner", "--no-same-permissions", where.inner]);
-        childProcess.execFileSync("tar", ["-xzf", path.join(target, where.inner), "-C", target, "--no-same-owner", "--no-same-permissions"]);
-        fs.rmSync(path.join(target, where.inner));
+        if (!fs.lstatSync(inner).isFile()) throw new Error(`${where.inner} is not a regular file`);
+        childProcess.execFileSync("tar", ["-xzf", inner, "-C", target, "--no-same-owner", "--no-same-permissions"]);
+        fs.rmSync(inner);
       } else childProcess.execFileSync("tar", ["-xzf", file, "-C", target, "--no-same-owner", "--no-same-permissions"]);
       fs.rmSync(file);
+      linksRemoved += removeSpecialFiles(target);
       done.push(name);
-    } catch (error) { failed.push(`${name}: ${error.message.slice(0, 120)}`); }
+    } catch (error) {
+      failed.push(`${name}: ${error.message.slice(0, 120)}`);
+      // A partial directory would count as done on the next run.
+      for (const f of [file, target]) if (f) try { fs.rmSync(f, { recursive: true, force: true }); } catch { /* left in place */ }
+    }
   }
-  return { dir: path.resolve(dir), done, failed };
+  return { dir: path.resolve(dir), done, failed, links_removed: linksRemoved };
 }
 
 /**
@@ -755,10 +865,11 @@ async function archiveSizes(fetch, list) {
   for (const p of list) {
     const key = `${p.ecosystem} ${p.name} ${p.version}`;
     out[key] = null;
+    if (!safeCoordinate(p)) continue;
     try {
       if (p.ecosystem === "npm") {
         let meta = null;
-        try { meta = await getJson(fetch, `https://registry.npmjs.org/${p.name}/${encodeURIComponent(p.version)}`); } catch { /* the archive length below */ }
+        try { meta = await getJson(fetch, `https://registry.npmjs.org/${npmPath(p.name)}/${encodeURIComponent(p.version)}`); } catch { /* the archive length below */ }
         const n = meta && meta.dist && Number(meta.dist.unpackedSize);
         if (Number.isFinite(n) && n > 0) { out[key] = n; continue; }
       }
@@ -802,7 +913,7 @@ function render(result) {
     for (const [key, n] of Object.entries(result.sizes)) lines.push(`- ${key}: ${sizeText(n)}`);
     lines.push("");
   }
-  if (result.sources) lines.push("## Sources for the reachability check", "", `Unpacked in \`${result.sources.dir}\`: ${result.sources.done.length}. Failed: ${result.sources.failed.join("; ") || "none"}.`, "");
+  if (result.sources) lines.push("## Sources for the reachability check", "", `Unpacked in \`${result.sources.dir}\`: ${result.sources.done.length}. Links and special files removed: ${result.sources.links_removed || 0}. Failed: ${result.sources.failed.join("; ") || "none"}.`, "");
   return `${lines.join("\n")}\n`;
 }
 
@@ -822,7 +933,8 @@ async function run(opts, baseFetch = globalThis.fetch) {
   const { lockfiles, packages, own } = collect(opts);
   const pub = packages.filter((p) => !p.private);
   const wants = opts.advisories || opts.outdated || opts.fetchSources || opts.sizes;
-  const result = { version: 1, repo: opts.repo, lockfiles, packages, own, advisories: null, outdated: null, sizes: null, sources: null, errors: [] };
+  // accept_symlinks: the decision of the user, for the scan-deps commands that cross-unit.cjs prints.
+  const result = { version: 1, repo: opts.repo, ...(opts.acceptSymlinks ? { accept_symlinks: true } : {}), lockfiles, packages, own, advisories: null, outdated: null, sizes: null, sources: null, errors: [] };
   if (wants && !opts.yes) {
     const hosts = [opts.advisories && "api.osv.dev", opts.outdated && "the public registry of each ecosystem", (opts.fetchSources || opts.sizes) && "the archive hosts of the affected packages"].filter(Boolean);
     process.stdout.write(`scan-deps would send ${pub.length} public package names and versions (of ${packages.length}; ${packages.length - pub.length} private are never sent) to ${hosts.join(", ")}.\n`
@@ -858,7 +970,11 @@ async function main(argv) {
   let opts;
   try { opts = parseArgs(argv); } catch (error) { process.stderr.write(`scan-deps: ${error.message}\n`); return 2; }
   if (opts.help) { process.stdout.write(fs.readFileSync(__filename, "utf8").split("*/")[0].replace(/^[\s\S]*?\/\*\*/, "").replace(/^ \* ?/gm, "")); return 0; }
-  try { return await run(opts); } catch (error) { process.stderr.write(`scan-deps: ${error.message}\n`); return 2; }
+  try { return await run(opts); } catch (error) {
+    if (error instanceof targetFiles.LinksFound) { process.stderr.write(targetFiles.linkStop("scan-deps", error.links)); return targetFiles.EXIT_SYMLINKS; }
+    process.stderr.write(`scan-deps: ${error.message}\n`);
+    return 2;
+  }
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
