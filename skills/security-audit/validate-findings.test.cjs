@@ -1083,7 +1083,7 @@ test("CLI boundary object at the field limit reaches schema validation", () => {
   assert.doesNotMatch(output, /field object limit/);
 });
 
-test("CLI rejects duplicate object keys instead of keeping the last one", { skip: !HAS_SAFE_INPUT_OPEN }, () => {
+test("CLI rejects duplicate object keys instead of keeping the last one", () => {
   const valid = JSON.stringify([rejected()]);
   assert.equal(runCli(valid).status, 0, cliOutput(runCli(valid)));
 
@@ -1106,7 +1106,7 @@ test("CLI rejects duplicate object keys instead of keeping the last one", { skip
   assertNoInjectedControlBytes(control.stderr);
 });
 
-test("CLI keeps distinct decoded keys and identical keys in separate objects", { skip: !HAS_SAFE_INPUT_OPEN }, () => {
+test("CLI keeps distinct decoded keys and identical keys in separate objects", () => {
   const finding = confirmed();
   finding.execution.payloads = [{}];
   const separateObjects = JSON.stringify([finding]);
