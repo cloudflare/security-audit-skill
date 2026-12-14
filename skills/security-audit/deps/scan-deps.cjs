@@ -28,6 +28,9 @@
  *                         no install script runs), for the agents of the reachability check. Maven: the -sources.jar
  *                         of Maven Central (some artifacts have none). PHP: the dist archive that Packagist names
  *                         (often a GitHub zipball). Swift has no registry archive: Swift packages are not fetched.
+ *                         A name or version of an unknown shape is not fetched (`failed`: unsafe name or version), each
+ *                         URL part is encoded, each archive and directory must be a direct child of <dir>, and after
+ *                         unpacking each symbolic link, FIFO, socket, and device is removed (`links_removed`).
  *   --fetch-package <n>   also unpack the locked version of this package into --fetch-sources (more than one time), for
  *                         a dependency that decides a security check without an advisory (round 2 of the cross-unit pass)
  *   --sizes               with --fetch-package: ask the registry for the size of each named package, print it, and write
@@ -639,28 +642,59 @@ async function advisories(fetch, packages) {
 
 const goEscape = (m) => m.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`);
 
+// A lockfile is input of the checkout: a name or version goes into a URL or a path only when it has a known shape.
+const SEG = "[A-Za-z0-9._~+-]+";
+const SAFE_NAME = Object.freeze({
+  npm: new RegExp(`^(@${SEG}/)?${SEG}$`), go: new RegExp(`^${SEG}(/${SEG})*$`), swift: new RegExp(`^${SEG}(/${SEG})*$`),
+  maven: /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*:[A-Za-z0-9._-]+$/, packagist: new RegExp(`^${SEG}/${SEG}$`),
+});
+const SAFE_VERSION = /^[A-Za-z0-9][A-Za-z0-9._+!~-]{0,127}$/;
+
+/** True when the name of a package is safe in a registry URL and in a directory name. */
+function safeName(p) {
+  const name = String(p.name);
+  if (name.length > 256 || name.includes("..") || !(SAFE_NAME[p.ecosystem] || new RegExp(`^${SEG}$`)).test(name)) return false;
+  return name.split(/[/:]/).every((s) => s !== "." && s !== "");
+}
+
+/** True when the name and version of a package are safe in a registry URL and in a directory name. */
+const safeCoordinate = (p) => safeName(p) && SAFE_VERSION.test(String(p.version)) && !String(p.version).includes("..");
+
+function assertSafe(p) { if (!safeCoordinate(p)) throw new Error("unsafe name or version"); }
+
+/** Each `/`-separated part of a name, URL-encoded, joined by `/`. */
+const segs = (s) => String(s).split("/").map(encodeURIComponent).join("/");
+/** An npm name in a URL path: `@scope/name` keeps the `@` and the `/`. */
+const npmPath = (name) => segs(name).replace(/^%40/, "@");
+
 async function latest(fetch, p) {
-  if (p.ecosystem === "npm") { const d = await getJson(fetch, `https://registry.npmjs.org/-/package/${p.name.replace("/", "%2f")}/dist-tags`); return d && d.latest; }
+  // The version is not part of any URL here: only the name is checked.
+  if (!safeName(p)) throw new Error("unsafe name");
+  if (p.ecosystem === "npm") { const d = await getJson(fetch, `https://registry.npmjs.org/-/package/${encodeURIComponent(p.name).replace(/^%40/, "@")}/dist-tags`); return d && d.latest; }
   if (p.ecosystem === "go") {
     if (p.name === "stdlib") { const d = await getJson(fetch, "https://go.dev/dl/?mode=json"); return d && d[0] && d[0].version.replace(/^go/, ""); }
-    const d = await getJson(fetch, `https://proxy.golang.org/${goEscape(p.name)}/@latest`); return d && d.Version;
+    const d = await getJson(fetch, `https://proxy.golang.org/${segs(goEscape(p.name))}/@latest`); return d && d.Version;
   }
-  if (p.ecosystem === "cargo") { const d = await getJson(fetch, `https://crates.io/api/v1/crates/${p.name}`); return d && d.crate && (d.crate.max_stable_version || d.crate.max_version); }
-  if (p.ecosystem === "pypi") { const d = await getJson(fetch, `https://pypi.org/pypi/${p.name}/json`); return d && d.info && d.info.version; }
+  const n = encodeURIComponent(p.name);
+  if (p.ecosystem === "cargo") { const d = await getJson(fetch, `https://crates.io/api/v1/crates/${n}`); return d && d.crate && (d.crate.max_stable_version || d.crate.max_version); }
+  if (p.ecosystem === "pypi") { const d = await getJson(fetch, `https://pypi.org/pypi/${n}/json`); return d && d.info && d.info.version; }
   if (p.ecosystem === "maven") { const x = await getText(fetch, `${mavenPath(p.name)}/maven-metadata.xml`); const m = x && /<release>([^<]+)<\/release>/.exec(x); return m && m[1]; }
-  if (p.ecosystem === "rubygems") { const d = await getJson(fetch, `https://rubygems.org/api/v1/versions/${p.name}/latest.json`); return d && d.version !== "unknown" ? d.version : null; }
+  if (p.ecosystem === "rubygems") { const d = await getJson(fetch, `https://rubygems.org/api/v1/versions/${n}/latest.json`); return d && d.version !== "unknown" ? d.version : null; }
   if (p.ecosystem === "packagist") { const v = (await packagistVersions(fetch, p.name)).find((x) => !/-|^dev/i.test(x.version)); return v && v.version; }
-  if (p.ecosystem === "nuget") { const d = await getJson(fetch, `https://api.nuget.org/v3-flatcontainer/${p.name.toLowerCase()}/index.json`); return d && (d.versions || []).filter((v) => !v.includes("-")).pop(); }
-  if (p.ecosystem === "pub") { const d = await getJson(fetch, `https://pub.dev/api/packages/${p.name}`); return d && d.latest && d.latest.version; }
-  if (p.ecosystem === "hex") { const d = await getJson(fetch, `https://hex.pm/api/packages/${p.name}`); return d && (d.latest_stable_version || d.latest_version); }
+  if (p.ecosystem === "nuget") { const d = await getJson(fetch, `https://api.nuget.org/v3-flatcontainer/${encodeURIComponent(p.name.toLowerCase())}/index.json`); return d && (d.versions || []).filter((v) => !v.includes("-")).pop(); }
+  if (p.ecosystem === "pub") { const d = await getJson(fetch, `https://pub.dev/api/packages/${n}`); return d && d.latest && d.latest.version; }
+  if (p.ecosystem === "hex") { const d = await getJson(fetch, `https://hex.pm/api/packages/${n}`); return d && (d.latest_stable_version || d.latest_version); }
   return null; // swift: no public registry
 }
 
-const mavenPath = (name) => { const [group, artifact] = name.split(":"); return `https://repo1.maven.org/maven2/${group.replace(/\./g, "/")}/${artifact}`; };
+const mavenPath = (name) => {
+  const [group, artifact] = name.split(":");
+  return `https://repo1.maven.org/maven2/${group.split(".").map(encodeURIComponent).join("/")}/${encodeURIComponent(artifact)}`;
+};
 
 /** The versions of a Packagist package, newest first, with the leading `v` removed as in the lockfile parser. */
 async function packagistVersions(fetch, name) {
-  const d = await getJson(fetch, `https://repo.packagist.org/p2/${name}.json`);
+  const d = await getJson(fetch, `https://repo.packagist.org/p2/${segs(name)}.json`);
   // The p2 metadata is minified: a version lists only the fields that differ from the version before it.
   let prev = {};
   return ((d && d.packages && d.packages[name]) || []).map((x) => {
@@ -690,59 +724,103 @@ async function outdated(fetch, packages) {
 
 /** The registry archive of one package version, or null for an ecosystem that has none here. */
 async function archiveUrl(fetch, p) {
-  if (p.ecosystem === "npm") return { url: `https://registry.npmjs.org/${p.name}/-/${p.name.split("/").pop()}-${p.version}.tgz`, kind: "tgz" };
-  if (p.ecosystem === "go" && p.name !== "stdlib") return { url: `https://proxy.golang.org/${goEscape(p.name)}/@v/${p.version}.zip`, kind: "zip" };
-  if (p.ecosystem === "cargo") return { url: `https://static.crates.io/crates/${p.name}/${p.name}-${p.version}.crate`, kind: "tgz" };
+  assertSafe(p);
+  const [n, v] = [encodeURIComponent(p.name), encodeURIComponent(p.version)];
+  if (p.ecosystem === "npm") return { url: `https://registry.npmjs.org/${npmPath(p.name)}/-/${encodeURIComponent(p.name.split("/").pop())}-${v}.tgz`, kind: "tgz" };
+  if (p.ecosystem === "go" && p.name !== "stdlib") return { url: `https://proxy.golang.org/${segs(goEscape(p.name))}/@v/${v}.zip`, kind: "zip" };
+  if (p.ecosystem === "cargo") return { url: `https://static.crates.io/crates/${n}/${n}-${v}.crate`, kind: "tgz" };
   if (p.ecosystem === "pypi") {
-    const d = await getJson(fetch, `https://pypi.org/pypi/${p.name}/${p.version}/json`);
+    const d = await getJson(fetch, `https://pypi.org/pypi/${n}/${v}/json`);
     const sdist = d && (d.urls || []).find((u) => u.packagetype === "sdist");
     return sdist ? { url: sdist.url, kind: /\.zip$/.test(sdist.url) ? "zip" : "tgz" } : null;
   }
-  if (p.ecosystem === "maven") { const artifact = p.name.split(":")[1]; return { url: `${mavenPath(p.name)}/${p.version}/${artifact}-${p.version}-sources.jar`, kind: "zip" }; }
-  if (p.ecosystem === "rubygems") return { url: `https://rubygems.org/downloads/${p.name}-${p.version}.gem`, kind: "tar", inner: "data.tar.gz" };
-  if (p.ecosystem === "hex") return { url: `https://repo.hex.pm/tarballs/${p.name}-${p.version}.tar`, kind: "tar", inner: "contents.tar.gz" };
-  if (p.ecosystem === "nuget") { const [id, v] = [p.name.toLowerCase(), p.version.toLowerCase()]; return { url: `https://api.nuget.org/v3-flatcontainer/${id}/${v}/${id}.${v}.nupkg`, kind: "zip" }; }
+  if (p.ecosystem === "maven") { const artifact = encodeURIComponent(p.name.split(":")[1]); return { url: `${mavenPath(p.name)}/${v}/${artifact}-${v}-sources.jar`, kind: "zip" }; }
+  if (p.ecosystem === "rubygems") return { url: `https://rubygems.org/downloads/${n}-${v}.gem`, kind: "tar", inner: "data.tar.gz" };
+  if (p.ecosystem === "hex") return { url: `https://repo.hex.pm/tarballs/${n}-${v}.tar`, kind: "tar", inner: "contents.tar.gz" };
+  if (p.ecosystem === "nuget") { const [id, lv] = [n.toLowerCase(), v.toLowerCase()]; return { url: `https://api.nuget.org/v3-flatcontainer/${id}/${lv}/${id}.${lv}.nupkg`, kind: "zip" }; }
   if (p.ecosystem === "pub") {
-    const d = await getJson(fetch, `https://pub.dev/api/packages/${p.name}/versions/${p.version}`);
+    const d = await getJson(fetch, `https://pub.dev/api/packages/${n}/versions/${v}`);
     return d && d.archive_url ? { url: d.archive_url, kind: "tgz" } : null;
   }
   if (p.ecosystem === "packagist") {
-    const v = (await packagistVersions(fetch, p.name)).find((x) => x.version === p.version);
-    return v && v.dist && v.dist.url ? { url: v.dist.url, kind: "zip" } : null;
+    const x = (await packagistVersions(fetch, p.name)).find((e) => e.version === p.version);
+    return x && x.dist && x.dist.url ? { url: x.dist.url, kind: "zip" } : null;
   }
   return null; // swift: no registry archive
+}
+
+/** The directory that --fetch-sources unpacks a package version into (cross-unit.cjs sourceDirs reads the same name). */
+const sourceDirName = (ecosystem, name, version) => [ecosystem, name, version].map((s) => String(s).replace(/[^A-Za-z0-9._-]+/g, "_")).join("-");
+
+/** True when `file` is a direct child of `dir`. */
+const childOf = (dir, file) => path.dirname(path.resolve(file)) === path.resolve(dir) && !["", ".", ".."].includes(path.basename(file));
+
+const isLink = (file) => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
+/** Removes each symbolic link, FIFO, socket, and device below `dir` (an archive can hold them). Follows no link. */
+function removeSpecialFiles(dir) {
+  // An archive can hold a directory at mode 000: open it before reading it. Only real directories reach this line.
+  fs.chmodSync(dir, fs.lstatSync(dir).mode | 0o700);
+  let removed = 0;
+  for (const entry of fs.readdirSync(dir)) {
+    const file = path.join(dir, entry);
+    const st = fs.lstatSync(file);
+    if (st.isDirectory()) removed += removeSpecialFiles(file);
+    else if (!st.isFile()) { fs.unlinkSync(file); removed += 1; }
+  }
+  return removed;
 }
 
 async function fetchSources(fetch, list, dir) {
   fs.mkdirSync(dir, { recursive: true });
   const done = [];
   const failed = [];
+  let linksRemoved = 0;
   const unique = [...new Map(list.map((a) => [`${a.ecosystem} ${a.package} ${a.version}`, a])).values()];
   for (const a of unique) {
-    const name = `${a.ecosystem}-${a.package.replace(/[^A-Za-z0-9._-]+/g, "_")}-${a.version}`;
+    const p = { ecosystem: a.ecosystem, name: a.package, version: a.version };
+    const name = sourceDirName(a.ecosystem, a.package, a.version);
     const target = path.join(dir, name);
-    if (fs.existsSync(target)) { done.push(name); continue; }
+    if (!safeCoordinate(p) || !childOf(dir, target)) { failed.push(`${name}: unsafe name or version`); continue; }
+    if (fs.existsSync(target) || isLink(target)) {
+      // A directory of an older version or an earlier run gets the same cleaning as a new one.
+      try {
+        if (!fs.lstatSync(target).isDirectory()) throw new Error("not a directory");
+        linksRemoved += removeSpecialFiles(target);
+        done.push(name);
+      } catch (error) { failed.push(`${name}: ${error.message.slice(0, 120)}`); }
+      continue;
+    }
+    let file = null;
     try {
-      const where = await archiveUrl(fetch, { ecosystem: a.ecosystem, name: a.package, version: a.version });
+      const where = await archiveUrl(fetch, p);
       if (!where) { failed.push(`${name}: no archive for this ecosystem`); continue; }
       const res = await fetch(where.url, { headers: { "user-agent": "security-audit-skill scan-deps" } });
       if (!res.ok) { failed.push(`${name}: HTTP ${res.status}`); continue; }
-      const file = `${target}.${where.kind}`;
+      file = `${target}.${where.kind}`;
+      if (!childOf(dir, file)) throw new Error("unsafe name or version");
       fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
       fs.mkdirSync(target);
       // Unpack only: no install script, no build. tar and unzip refuse absolute paths and `..` by default.
       if (where.kind === "zip") childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
       else if (where.kind === "tar") {
         // A .gem or a Hex tarball is a plain tar that holds the source as one inner .tar.gz.
+        const inner = path.join(target, where.inner);
         childProcess.execFileSync("tar", ["-xf", file, "-C", target, "--no-same-owner", "--no-same-permissions", where.inner]);
-        childProcess.execFileSync("tar", ["-xzf", path.join(target, where.inner), "-C", target, "--no-same-owner", "--no-same-permissions"]);
-        fs.rmSync(path.join(target, where.inner));
+        if (!fs.lstatSync(inner).isFile()) throw new Error(`${where.inner} is not a regular file`);
+        childProcess.execFileSync("tar", ["-xzf", inner, "-C", target, "--no-same-owner", "--no-same-permissions"]);
+        fs.rmSync(inner);
       } else childProcess.execFileSync("tar", ["-xzf", file, "-C", target, "--no-same-owner", "--no-same-permissions"]);
       fs.rmSync(file);
+      linksRemoved += removeSpecialFiles(target);
       done.push(name);
-    } catch (error) { failed.push(`${name}: ${error.message.slice(0, 120)}`); }
+    } catch (error) {
+      failed.push(`${name}: ${error.message.slice(0, 120)}`);
+      // A partial directory would count as done on the next run.
+      for (const f of [file, target]) if (f) try { fs.rmSync(f, { recursive: true, force: true }); } catch { /* left in place */ }
+    }
   }
-  return { dir: path.resolve(dir), done, failed };
+  return { dir: path.resolve(dir), done, failed, links_removed: linksRemoved };
 }
 
 /**
@@ -755,10 +833,11 @@ async function archiveSizes(fetch, list) {
   for (const p of list) {
     const key = `${p.ecosystem} ${p.name} ${p.version}`;
     out[key] = null;
+    if (!safeCoordinate(p)) continue;
     try {
       if (p.ecosystem === "npm") {
         let meta = null;
-        try { meta = await getJson(fetch, `https://registry.npmjs.org/${p.name}/${encodeURIComponent(p.version)}`); } catch { /* the archive length below */ }
+        try { meta = await getJson(fetch, `https://registry.npmjs.org/${npmPath(p.name)}/${encodeURIComponent(p.version)}`); } catch { /* the archive length below */ }
         const n = meta && meta.dist && Number(meta.dist.unpackedSize);
         if (Number.isFinite(n) && n > 0) { out[key] = n; continue; }
       }
@@ -802,7 +881,7 @@ function render(result) {
     for (const [key, n] of Object.entries(result.sizes)) lines.push(`- ${key}: ${sizeText(n)}`);
     lines.push("");
   }
-  if (result.sources) lines.push("## Sources for the reachability check", "", `Unpacked in \`${result.sources.dir}\`: ${result.sources.done.length}. Failed: ${result.sources.failed.join("; ") || "none"}.`, "");
+  if (result.sources) lines.push("## Sources for the reachability check", "", `Unpacked in \`${result.sources.dir}\`: ${result.sources.done.length}. Links and special files removed: ${result.sources.links_removed || 0}. Failed: ${result.sources.failed.join("; ") || "none"}.`, "");
   return `${lines.join("\n")}\n`;
 }
 
