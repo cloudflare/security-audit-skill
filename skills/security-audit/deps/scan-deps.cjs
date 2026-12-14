@@ -43,6 +43,8 @@
  *                         what it would send and to which hosts, and exits 4.
  *   --accept-symlinks     follow the symbolic links of the checkout, also links that leave it. Only when the user
  *                         agreed: without it, the script lists the tracked links and stops (exit 11)
+ *   --skip-symlinks       the other answer: continue and read no link (a skipped registry configuration makes its
+ *                         ecosystem private)
  *   --help                print this text
  *
  * Only public packages are sent: npm packages outside a scope or a registry that an .npmrc maps elsewhere, Go
@@ -64,7 +66,8 @@
  * ecosystem private: nothing of it is sent.
  *
  * Exit status: 0 done. 4 not approved. 2 bad arguments or input. 3 a service did not answer: the report says which.
- * 11 the checkout has tracked symbolic links and --accept-symlinks is not given: nothing is read or sent.
+ * 11 the checkout has tracked symbolic links and the user has not chosen --accept-symlinks or --skip-symlinks: nothing
+ * is read or sent.
  */
 
 const childProcess = require("child_process");
@@ -84,12 +87,13 @@ const ECOSYSTEM = Object.freeze({ npm: "npm", go: "Go", cargo: "crates.io", pypi
 const EXIT = Object.freeze({ notApproved: 4, unavailable: 3 });
 
 function parseArgs(argv) {
-  const opts = { repo: null, out: null, advisories: false, outdated: false, sizes: false, fetchSources: null, fetchPackage: [], private: [], publicHost: [], yes: false, acceptSymlinks: false, help: false };
+  const opts = { repo: null, out: null, advisories: false, outdated: false, sizes: false, fetchSources: null, fetchPackage: [], private: [], publicHost: [], yes: false, acceptSymlinks: false, skipSymlinks: false, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (["--advisories", "--outdated", "--sizes", "--yes"].includes(arg)) { opts[arg.slice(2)] = true; continue; }
     if (arg === "--accept-symlinks") { opts.acceptSymlinks = true; continue; }
+    if (arg === "--skip-symlinks") { opts.skipSymlinks = true; continue; }
     const key = { "--repo": "repo", "--out": "out", "--fetch-sources": "fetchSources", "--fetch-package": "fetchPackage", "--private": "private", "--public-host": "publicHost" }[arg];
     if (!key) throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
@@ -99,6 +103,7 @@ function parseArgs(argv) {
   if (!opts.repo || !opts.out) throw new Error("--repo and --out are required");
   if (opts.fetchPackage.length && !opts.fetchSources && !opts.sizes) throw new Error("--fetch-package needs --fetch-sources or --sizes");
   if (opts.sizes && !opts.fetchPackage.length) throw new Error("--sizes needs --fetch-package");
+  targetFiles.checkLinkChoice(opts);
   opts.repo = path.resolve(opts.repo);
   return opts;
 }
@@ -564,9 +569,9 @@ function isPrivate(p, ctx) {
 
 function collect(opts) {
   const files = trackedFiles(opts.repo);
-  // A tracked symbolic link stops the script until the user decides (--accept-symlinks): nothing is read or sent.
+  // A tracked symbolic link stops the script until the user decides (--accept-symlinks or --skip-symlinks): nothing is read or sent.
   const links = targetFiles.trackedLinks(opts.repo);
-  if (links.length && !opts.acceptSymlinks) throw new targetFiles.LinksFound(links);
+  if (links.length && !opts.acceptSymlinks && !opts.skipSymlinks) throw new targetFiles.LinksFound(links);
   const src = { repo: opts.repo, acceptLinks: Boolean(opts.acceptSymlinks) };
   // A Python configuration that cannot be read counts as one that names another index.
   const pypiIndex = (f) => { try { return /(--(extra-)?index-url|\[\[tool\.(poetry|uv)\.source\]\]|index-url\s*=)/.test(read(src, f)); } catch { return true; } };
@@ -935,8 +940,8 @@ async function run(opts, baseFetch = globalThis.fetch) {
   const { lockfiles, packages, own } = collect(opts);
   const pub = packages.filter((p) => !p.private);
   const wants = opts.advisories || opts.outdated || opts.fetchSources || opts.sizes;
-  // accept_symlinks: the decision of the user, for the scan-deps commands that cross-unit.cjs prints.
-  const result = { version: 1, repo: opts.repo, ...(opts.acceptSymlinks ? { accept_symlinks: true } : {}), lockfiles, packages, own, advisories: null, outdated: null, sizes: null, sources: null, errors: [] };
+  // accept_symlinks, skip_symlinks: the decision of the user, for the scan-deps commands that cross-unit.cjs prints.
+  const result = { version: 1, repo: opts.repo, ...(opts.acceptSymlinks ? { accept_symlinks: true } : {}), ...(opts.skipSymlinks ? { skip_symlinks: true } : {}), lockfiles, packages, own, advisories: null, outdated: null, sizes: null, sources: null, errors: [] };
   if (wants && !opts.yes) {
     const hosts = [opts.advisories && "api.osv.dev", opts.outdated && "the public registry of each ecosystem", (opts.fetchSources || opts.sizes) && "the archive hosts of the affected packages"].filter(Boolean);
     process.stdout.write(`scan-deps would send ${pub.length} public package names and versions (of ${packages.length}; ${packages.length - pub.length} private are never sent) to ${hosts.join(", ")}.\n`

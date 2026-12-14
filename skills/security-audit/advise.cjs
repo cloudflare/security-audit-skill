@@ -8,7 +8,7 @@
  *
  * Usage:
  *   node advise.cjs --repo <dir> [--request audit|change|deep] [--scope <path> ...] [--exclude <path> ...] [--json]
- *                   [--accept-symlinks]
+ *                   [--accept-symlinks | --skip-symlinks]
  *
  *   --request audit    a full audit (the default)
  *   --request change   the review of one change (diff review mode)
@@ -19,6 +19,7 @@
  *   --accept-symlinks  follow the symbolic links of the repository, also links that leave it. Only when the user
  *                      agreed: without it, advise lists the tracked links and stops (exit 11). The steps it prints
  *                      then carry the flag
+ *   --skip-symlinks    the other answer: continue and read no link. The steps it prints then carry this flag
  *   --second-pass <findings.json> --plan <plan.json>
  *                      after a unit review: rank the units for a second pass, and print the third of them that the
  *                      first pass left the most open (leads, open conditions, findings with an inferred step) or that
@@ -26,8 +27,8 @@
  *
  * It warns when it finds no sign of a container or VM (containerSigns): a reminder, never a block.
  *
- * Exit status: 0 done. 11 the repository has tracked symbolic links and --accept-symlinks is not given. 2 usage or
- * file error.
+ * Exit status: 0 done. 11 the repository has tracked symbolic links and the user has not chosen --accept-symlinks or
+ * --skip-symlinks. 2 usage or file error.
  *
  * The estimates come from measured runs (effort medium, 4 agents at a time; see COST). Treat them as an order of
  * magnitude. Show them to the user before you start agents (DELEGATION.md).
@@ -87,12 +88,13 @@ const READ_BYTES = 400000;
 const SECURITY_DEPS = /(simplewebauthn|webauthn|xmlbuilder|xml-crypto|xmldom|saml|passport|jsonwebtoken|jose|golang-jwt|go-jose|oauth2|openid|linkedom|dompurify|sanitize-html|bcrypt|argon2|cryptography|pyjwt)/i;
 
 function parseArgs(argv) {
-  const opts = { repo: process.cwd(), request: "audit", scope: [], exclude: [], json: false, help: false, secondPass: null, plan: null, acceptSymlinks: false };
+  const opts = { repo: process.cwd(), request: "audit", scope: [], exclude: [], json: false, help: false, secondPass: null, plan: null, acceptSymlinks: false, skipSymlinks: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (arg === "--json") { opts.json = true; continue; }
     if (arg === "--accept-symlinks") { opts.acceptSymlinks = true; continue; }
+    if (arg === "--skip-symlinks") { opts.skipSymlinks = true; continue; }
     if (!["--repo", "--request", "--scope", "--exclude", "--second-pass", "--plan"].includes(arg)) throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
     const value = argv[i + 1];
@@ -103,6 +105,7 @@ function parseArgs(argv) {
     else opts[arg.slice(2)] = value;
   }
   if (!["audit", "change", "deep"].includes(opts.request)) throw new Error("--request: audit, change, or deep");
+  targetFiles.checkLinkChoice(opts);
   if (Boolean(opts.secondPass) !== Boolean(opts.plan)) throw new Error("--second-pass and --plan go together");
   opts.repo = path.resolve(opts.repo);
   return opts;
@@ -117,6 +120,9 @@ function git(repo, args) {
  * not proof of a host, and a sign is not proof of isolation. An image that this check does not detect sets
  * SECURITY_AUDIT_CONTAINER=1.
  */
+// The reminder when no container sign is found. render prints it first, before the steps.
+const CONTAINER_WARNING = "No sign of a container or VM was found (/.dockerenv, /run/.containerenv, a container cgroup, or the variables container, CI, SECURITY_AUDIT_CONTAINER). The audit reads code that may be hostile, with an agent that can run commands as the user. Tell the user that we recommend a disposable container or VM (containers/README.md in the security-audit-skill repository), and continue if they choose to. In an image that this check does not detect, set SECURITY_AUDIT_CONTAINER=1.";
+
 function containerSigns(env = process.env, exists = fs.existsSync, read = (file) => fs.readFileSync(file, "utf8")) {
   const signs = [];
   if (env.SECURITY_AUDIT_CONTAINER === "1") signs.push("SECURITY_AUDIT_CONTAINER=1");
@@ -164,8 +170,8 @@ function configRoutes(repo, tracked, acceptLinks = false) {
 }
 
 /** The lockfiles and the locked packages of the checkout (deps/scan-deps.cjs collect). Reads no network. */
-function lockedPackages(repo, acceptLinks = false) {
-  try { return scanDeps.collect(scanDeps.parseArgs(["--repo", repo, "--out", os.tmpdir(), ...(acceptLinks ? ["--accept-symlinks"] : [])])); } catch { return { lockfiles: [], packages: [] }; }
+function lockedPackages(repo, flag = []) {
+  try { return scanDeps.collect(scanDeps.parseArgs(["--repo", repo, "--out", os.tmpdir(), ...flag])); } catch { return { lockfiles: [], packages: [] }; }
 }
 
 /** The direct public dependencies that parse untrusted data (deps/parsers.cjs), of the locked packages. */
@@ -227,7 +233,7 @@ function advise(opts) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
   let plan;
   try {
-    const args = ["--repo", opts.repo, "--out", tmp, ...opts.scope.flatMap((s) => ["--scope", s]), ...opts.exclude.flatMap((s) => ["--exclude", s]), ...(opts.acceptSymlinks ? ["--accept-symlinks"] : [])];
+    const args = ["--repo", opts.repo, "--out", tmp, ...opts.scope.flatMap((s) => ["--scope", s]), ...opts.exclude.flatMap((s) => ["--exclude", s]), ...targetFiles.linkFlag(opts.acceptSymlinks, opts.skipSymlinks)];
     // Diff review never stops for links (target-files.cjs): the planner then skips each link and does not stop.
     plan = planner.build({ ...planner.parseArgs(args), ...(opts.request === "change" ? { linkStop: false } : {}) });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -248,7 +254,7 @@ function advise(opts) {
   sig.configRoutes = config.routes;
   sig.configFiles = config.files.slice(0, 6);
   // One reading of the lockfiles (deps/scan-deps.cjs) for the dependency check, the dependency parsers, and round 2.
-  const locked = opts.request === "change" ? { lockfiles: [], packages: [] } : lockedPackages(opts.repo, opts.acceptSymlinks);
+  const locked = opts.request === "change" ? { lockfiles: [], packages: [] } : lockedPackages(opts.repo, targetFiles.linkFlag(opts.acceptSymlinks, opts.skipSymlinks));
   const fetchable = crossUnit.fetchablePackages(locked.packages);
   const parserList = parserDeps(locked.packages);
   sig.parserDeps = parserList.slice(0, 12);
@@ -302,7 +308,7 @@ function advise(opts) {
     }
   }
   const container = containerSigns();
-  if (!container.length) warnings.unshift("No sign of a container or VM was found (/.dockerenv, /run/.containerenv, a container cgroup, or the variables container, CI, SECURITY_AUDIT_CONTAINER). The audit reads code that may be hostile, with an agent that can run commands as the user. Tell the user that we recommend a disposable container or VM (containers/README.md in the security-audit-skill repository), and continue if they choose to. In an image that this check does not detect, set SECURITY_AUDIT_CONTAINER=1.");
+  if (!container.length) warnings.unshift(CONTAINER_WARNING);
   if (exec.emptySubmodules.length) warnings.push(`Submodules are not checked out (${exec.emptySubmodules.join(", ")}): no unit reads them. Ask the user to check them out when they hold security code.`);
   if (skip("generated")) warnings.push(`The planner skips ${skip("generated")} files as generated. When a generated file is the code that runs, its template or source is the place of a defect: check that a unit reads it.`);
   if (skip("large data file")) warnings.push(`The planner skips ${skip("large data file")} large data files. A code template or a schema that drives authorization in that list is not reviewed: list them in plan.json and give them to a reviewer with --scope.`);
@@ -314,7 +320,7 @@ function advise(opts) {
   const total = steps.reduce((n, s) => n + (typeof s.agents === "number" ? s.agents : 0) + (s.check ? COST.checkAgents : 0), 0);
   const hours = Math.round(((COST.fixedMinutes + (COST.agentMinutes * total) / COST.parallel) / 60) * 10) / 10;
   questions.unshift(`May I start about ${total} agent processes, ${COST.parallel} at a time, for about ${hours} hours at effort medium (high takes longer)? (DELEGATION.md)`);
-  return { repo: opts.repo, request: opts.request, accept_symlinks: Boolean(opts.acceptSymlinks), symlinks: (plan.symlinks || {}).links || [], units, files: est.files, threat_model: plan.threat_model ? plan.threat_model.path : null, container, execution: exec, signals: sig,
+  return { repo: opts.repo, request: opts.request, accept_symlinks: Boolean(opts.acceptSymlinks), skip_symlinks: Boolean(opts.skipSymlinks), symlinks: (plan.symlinks || {}).links || [], units, files: est.files, threat_model: plan.threat_model ? plan.threat_model.path : null, container, execution: exec, signals: sig,
     lenses: { history: { commits: history.commits, seeds: history.seeds.length, reason: history.reason }, invariants }, steps, questions, warnings };
 }
 
@@ -351,11 +357,15 @@ function render(a) {
   lines.push(`  Signals: ${a.signals.stateFiles} files with session/token/grant code; trust words ${a.signals.trust}; security dependencies: ${a.signals.securityDeps.length ? a.signals.securityDeps.slice(0, 6).join("; ") : "none found"}.`);
   if (a.request !== "change") lines.push(`  Routes: ${a.signals.routes} in code, ${a.signals.configRoutes || 0} in router or proxy configuration. Parser dependencies: ${(a.signals.parserDeps || []).length ? a.signals.parserDeps.slice(0, 6).join("; ") : "none found"}.`);
   if (a.request !== "change") lines.push(`  Lenses: history ${a.lenses.history.seeds ? `${a.lenses.history.seeds} security-fix commits` : `none (${a.lenses.history.reason})`}; stated invariants ${a.lenses.invariants} (round 1 of the cross-unit pass checks them, with no extra agent).`);
+  // The container reminder is the first thing the user sees, before the steps.
+  if (a.warnings.includes(CONTAINER_WARNING)) lines.push("", `Warning: ${CONTAINER_WARNING}`);
   lines.push("", "Run, in this order:");
-  // The user accepted the links once: the commands of the steps carry the decision, so that no step asks again.
+  // The user answered the link stop once: the commands of the steps carry the decision, so that no step asks again.
   if (a.accept_symlinks && a.symlinks.length) lines.push(`  The user accepted the ${a.symlinks.length} symbolic links: give --accept-symlinks to unit-review/plan-units.cjs, deps/scan-deps.cjs, and diff-review/build-packet.cjs in these steps. The later scripts read the decision from plan.json.`);
+  if (a.skip_symlinks && a.symlinks.length) lines.push(`  The user chose not to follow the ${a.symlinks.length} symbolic links: give --skip-symlinks to unit-review/plan-units.cjs, deps/scan-deps.cjs, and diff-review/build-packet.cjs in these steps. The later scripts read the decision from plan.json.`);
   a.steps.forEach((s, i) => lines.push(`  ${i + 1}. ${s.step} (${s.doc}): ${typeof s.agents === "number" ? `${s.agents} agent${s.agents === 1 ? "" : "s"}${s.basis ? ` (${s.basis})` : ""}` : s.agents}${s.hours ? `, about ${s.hours} h` : ""}${s.check ? `; ${s.check}` : ""}. Why: ${s.why}.`));
-  if (a.warnings.length) { lines.push("", "Warnings:"); for (const w of a.warnings) lines.push(`  - ${w}`); }
+  const others = a.warnings.filter((w) => w !== CONTAINER_WARNING);
+  if (others.length) { lines.push("", "Warnings:"); for (const w of others) lines.push(`  - ${w}`); }
   lines.push("", "Ask the user:");
   for (const q of a.questions) lines.push(`  - ${q}`);
   return `${lines.join("\n")}\n`;
@@ -384,4 +394,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { COST, advise, containerSigns, parseArgs, render, secondPass };
+module.exports = { COST, CONTAINER_WARNING, advise, containerSigns, parseArgs, render, secondPass };

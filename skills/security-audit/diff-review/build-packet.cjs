@@ -31,6 +31,7 @@
  *   --accept-symlinks       with --head WORKTREE: read a threat model file that is a symbolic link (also a link that
  *                           leaves the repository). Only when the user agreed; CI does not set it. A changed file that
  *                           is a link is always shown as its link text, never as the file that it names
+ *   --skip-symlinks         the other answer: read no link (the default of this script, which never stops for links)
  *   --write-host-instructions
  *                           write instructions.host.md next to this script and stop (see hostInstructions below)
  *   --help                  print this text
@@ -126,7 +127,7 @@ function parseArgs(argv) {
   };
   const flags = {
     "--no-merge-base": ["mergeBase", false], "--no-line-numbers": ["lineNumbers", false],
-    "--write-host-instructions": ["writeHostInstructions", true], "--accept-symlinks": ["acceptSymlinks", true],
+    "--write-host-instructions": ["writeHostInstructions", true], "--accept-symlinks": ["acceptSymlinks", true], "--skip-symlinks": ["skipSymlinks", true],
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -147,6 +148,7 @@ function parseArgs(argv) {
     if (!/^\d{1,9}$/.test(opts[key])) throw new UsageError(`${flag} needs a non-negative integer`);
     opts[key] = Number(opts[key]);
   }
+  try { targetFiles.checkLinkChoice(opts); } catch (error) { throw new UsageError(error.message); }
   return opts;
 }
 
