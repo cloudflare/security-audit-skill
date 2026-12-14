@@ -103,7 +103,7 @@ An agent that runs this mode inside its own session is the driver of the steps. 
 
    - Use the generic agent type of the harness, or its restricted packet reader where [DELEGATION.md](DELEGATION.md) specifies one. Do not use an agent with a different output schema or a smaller model.
    - Set the model (the model of the session, unless the user names another) and the effort for each sub-agent, and check them in the session data of the harness after the first group. Give the merge the same `--model` and `--effort`.
-   - Run the self-test of [DELEGATION.md](DELEGATION.md) (`The limits of each agent`) with the same agent type, and stop when a limit does not hold.
+   - Run the self-test of [DELEGATION.md](DELEGATION.md) (`The limits of each agent`) with the same agent type, and stop when a limit does not hold or `run-agents.cjs --self-test` says `tool isolation unverified`.
    - In a session that runs without a user, do not set a timer or a wake-up: wait for the agents to end.
 
    Use a kind of subagent that can read and search files and cannot change them, when your harness has one. On OMP, use the [native reviewer setup](DELEGATION.md#native-omp-reviewers). When you cannot start subagents, do what [DELEGATION.md](DELEGATION.md) says: tell the user why, and how to continue. Do not review a unit yourself. The sub-agents use the model of the session: do not select another model unless the user names one. Give the sub-agent this prompt, with the two paths filled in, and no other text. On OMP, use the prompt in [Native OMP reviewers](DELEGATION.md#native-omp-reviewers) instead:

@@ -477,7 +477,8 @@ function sourceDirs(contexts, ecosystem, name, versions) {
   const out = [];
   for (const dir of contexts) {
     for (const v of versions) {
-      const d = path.resolve(dir, `${ecosystem}-${String(name).replace(/[^A-Za-z0-9._-]+/g, "_")}-${v}`);
+      // The same name as scan-deps.cjs sourceDirName.
+      const d = path.resolve(dir, [ecosystem, name, v].map((s) => String(s).replace(/[^A-Za-z0-9._-]+/g, "_")).join("-"));
       if (!fs.existsSync(d)) continue;
       let entries = [];
       try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { /* unreadable */ }
