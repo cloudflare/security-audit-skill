@@ -42,6 +42,7 @@ const path = require("path");
 const gate = require("../diff-review/gate.cjs");
 const units = require("./merge-units.cjs");
 const planner = require("./plan-units.cjs");
+const targetFiles = require("../target-files.cjs");
 
 const EXIT_GAPS = 3;
 // The steps of a full audit, as `kind` of cross-unit.json (the dependency check also has deps.json).
@@ -261,9 +262,13 @@ function build(opts) {
   if (!deps) notRun.push("dependency check");
 
   return {
-    version: 1, commit: unit.data.commit || null, model: health.model || null, skill_version: health.skill_version || null,
+    version: 1,
+    status: gaps.length ? "incomplete" : "complete",
+    coverage: { units_reviewed: Number(unit.data.summary.units.reviewed) || 0, units_total: Number(unit.data.summary.units.total) || 0 },
+    commit: unit.data.commit || null, model: health.model || null, skill_version: health.skill_version || null,
     steps: { unit: unit.data.summary.units, second_check: checked, passes: [...kinds], dependency_check: Boolean(deps), not_run: notRun, nothing_to_do: nothingToDo },
     lenses: lens,
+    ...(targetFiles.linkSummary(unit.data.symlinks) ? { symlinks: targetFiles.linkSummary(unit.data.symlinks) } : {}),
     scope: { paths: scope, out_of_scope: outside },
     location_check: location,
     findings,
@@ -339,7 +344,7 @@ function mergeRuns(runs) {
     }
   });
 
-  const info = runs.map(({ dir, report: r }, i) => ({ run: i + 1, dir, commit: r.commit, model: r.model, skill_version: r.skill_version, steps: r.steps, lenses: r.lenses, scope: r.scope, gaps: r.gaps }));
+  const info = runs.map(({ dir, report: r }, i) => ({ run: i + 1, dir, commit: r.commit, model: r.model, skill_version: r.skill_version, steps: r.steps, lenses: r.lenses, scope: r.scope, gaps: r.gaps, ...(r.symlinks ? { symlinks: r.symlinks } : {}) }));
   const commits = [...new Set(info.map((x) => x.commit))];
   const gaps = [];
   if (commits.length > 1) gaps.push(`The runs audited different commits (${info.map((x) => `run ${x.run} ${x.commit || "not known"}`).join(", ")}): a finding of one run can be absent at the commit of another.`);
@@ -353,7 +358,16 @@ function mergeRuns(runs) {
   for (const f of findings) overlap[f.runs.length === runs.length ? "all" : f.runs.length === 1 ? "one" : "some"] += 1;
   const same = (k) => { const v = [...new Set(info.map((x) => x[k]))]; return v.length === 1 ? v[0] : null; };
   return {
-    version: 1, commit: commits.length === 1 ? commits[0] : null, model: same("model"), skill_version: same("skill_version"),
+    version: 1,
+    status: gaps.length ? "incomplete" : "complete",
+    coverage: {
+      runs: info.map((x) => ({
+        run: x.run,
+        units_reviewed: Number(x.steps.unit.reviewed) || 0,
+        units_total: Number(x.steps.unit.total) || 0,
+      })),
+    },
+    commit: commits.length === 1 ? commits[0] : null, model: same("model"), skill_version: same("skill_version"),
     runs: info, overlap, location_check: location,
     findings, primitives, open: open.map((o) => o.item), refuted, gaps,
     sources: { runs: runs.map(({ dir, report: r }, i) => ({ run: i + 1, dir, unit: r.sources.unit, passes: r.sources.passes })) },
@@ -368,6 +382,7 @@ function runHeader(r, code) {
   if (r.steps.not_run.length) lines.push(`- Not run: ${r.steps.not_run.join("; ")}.`);
   if ((r.steps.nothing_to_do || []).length) lines.push(`- Ran, nothing to do (the script wrote no prompt): ${r.steps.nothing_to_do.join("; ")}.`);
   if (r.lenses) lines.push(`- Lenses: ${lensText(r.lenses)}.`);
+  if (targetFiles.linkReport(r.symlinks)) lines.push(`- ${targetFiles.linkReport(r.symlinks)}.`);
   if (r.scope && r.scope.paths.length) lines.push(`- Scope: ${planner.scopeText(r.scope.paths, code)}. ${r.scope.out_of_scope ? `${r.scope.out_of_scope} finding${r.scope.out_of_scope === 1 ? "" : "s"} of the passes at a file outside the scope ${r.scope.out_of_scope === 1 ? "is" : "are"} not in this report.` : "No finding of a pass is outside it."}`);
   return lines;
 }
@@ -379,6 +394,7 @@ function runsHeader(r, code) {
     const s = x.steps;
     lines.push(`- Run ${x.run} (${code(x.dir)}): commit ${x.commit ? code(x.commit) : "not known"}, model ${x.model ? code(x.model) : "not recorded"}, skill ${x.skill_version ? code(x.skill_version) : "not known"}. Steps: unit review (${s.unit.reviewed} of ${s.unit.total} units); ${s.second_check ? "second check" : "no second check"}; ${stepList(s)}.${s.not_run.length ? ` Not run: ${s.not_run.join("; ")}.` : ""}${x.scope && x.scope.paths.length ? ` Scope: ${x.scope.paths.map(code).join(", ")}.` : ""}`);
   }
+  for (const x of r.runs) if (targetFiles.linkReport(x.symlinks)) lines.push(`- Run ${x.run}: ${targetFiles.linkReport(x.symlinks)}.`);
   if (new Set(r.runs.map((x) => x.commit)).size > 1) lines.push("- **Warning:** the runs audited different commits. Read each finding at the commit of its run.");
   return lines;
 }
@@ -386,12 +402,34 @@ function runsHeader(r, code) {
 /** The runs of a primitive or a refuted record of a merged report, with the other ids. */
 const runsText = (x) => `Runs ${x.runs.join(", ")}${x.also.length ? `; also ${x.also.join(", ")}` : ""}.`;
 
+/** The source-unit review coverage text for the headline and summary of a single or merged report. */
+function coverageText(r, merged) {
+  const fmt = (reviewed, total) => `${reviewed} of ${total} source unit${total === 1 ? "" : "s"} reviewed`;
+  if (!merged) return fmt(Number(r.steps.unit.reviewed) || 0, Number(r.steps.unit.total) || 0);
+  const first = r.runs[0].steps.unit;
+  if (r.runs.every((x) => x.steps.unit.reviewed === first.reviewed && x.steps.unit.total === first.total)) {
+    return fmt(Number(first.reviewed) || 0, Number(first.total) || 0);
+  }
+  return `source units reviewed per run: ${r.runs.map((x) => `run ${x.run} ${x.steps.unit.reviewed} of ${x.steps.unit.total}`).join(", ")}`;
+}
+
 function render(r) {
   const code = (t) => `\`${gate.cleanText(String(t), 300).replace(/`/g, "'")}\``;
   const count = Object.fromEntries(gate.SEVERITIES.map((s) => [s, r.findings.filter((f) => f.severity === s).length]));
   const primitives = r.primitives || [];
   const merged = Array.isArray(r.runs);
-  const lines = [`# Security audit${r.gaps.length ? " (INCOMPLETE)" : ""}: ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}${merged ? ` in ${r.runs.length} runs` : ""}`, ""];
+  const noSourceReviewed = merged ? r.runs.every((x) => (x.steps.unit.reviewed || 0) === 0) : (r.steps.unit.reviewed || 0) === 0;
+  const coverage = coverageText(r, merged);
+  const findingsPart = noSourceReviewed && !r.findings.length ? "" : `; ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}`;
+  const headline = r.gaps.length
+    ? `# Security audit (INCOMPLETE) — ${coverage}${findingsPart}${merged ? ` in ${r.runs.length} runs` : ""}`
+    : `# Security audit: ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}${merged ? ` in ${r.runs.length} runs` : ""}`;
+  const lines = [headline, ""];
+  if (r.gaps.length) {
+    lines.push(`- Status: INCOMPLETE — ${coverage}.`);
+    const depDone = merged ? r.runs.every((x) => x.steps.dependency_check) : Boolean(r.steps.dependency_check);
+    if (depDone) lines.push("- Dependency advisory lookup completed.");
+  }
   const unclear = r.findings.filter((f) => f.check && f.check.verdict === "unclear").length;
   const unchecked = r.findings.filter((f) => !f.check).length;
   lines.push(`- Findings ${r.findings.length} (critical ${count.critical}, high ${count.high}, medium ${count.medium}, low ${count.low}${unclear ? `; ${unclear} with the second check unclear` : ""}${unchecked ? `; ${unchecked} not checked` : ""}). Primitives ${primitives.length}. Facts for the owners ${r.open.length}. Refuted and not security ${r.refuted.length}.`);
@@ -406,7 +444,11 @@ function render(r) {
   lines.push("");
   if (r.gaps.length) { lines.push("## Gaps", "", ...r.gaps.map((g) => `- ${g}`), ""); }
   lines.push("## Findings", "");
-  if (!r.findings.length) lines.push("No finding.", "");
+  if (!r.findings.length) {
+    if (noSourceReviewed) lines.push("No source unit was reviewed; source findings are unavailable.", "");
+    else if (r.gaps.length) lines.push("No finding in the reviewed scope (audit incomplete — see Gaps).", "");
+    else lines.push("No finding.", "");
+  }
   r.findings.forEach((f, i) => {
     const verdict = f.check ? `second check: ${f.check.verdict}` : "not checked";
     lines.push(`### ${i + 1}. ${gate.md(f.title)}`, "", `${f.severity}${f.reported_severity ? ` (reported ${f.reported_severity})` : ""}${f.holds_if ? " · conditional" : ""} · confidence ${f.confidence} · ${verdict} · ${code(`${f.file}:${f.line}`)} · ${f.step} · ${f.id}`, "");

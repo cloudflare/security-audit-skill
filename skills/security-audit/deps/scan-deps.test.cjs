@@ -7,14 +7,19 @@ const test = require("node:test");
 const { EXIT, archiveUrl, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, latest, mixLock, nugetLock, packageResolved, parseArgs, pnpmLock, pomXml, pubspecLock, render, requirements, run,
   tomlPackages, yarnLock } = require("./scan-deps.cjs");
 
+// git runs without the user and system configuration.
+const GIT_EMPTY_CONFIG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "scan-git-")), "config");
+fs.writeFileSync(GIT_EMPTY_CONFIG, "");
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: GIT_EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: "1" };
+
 function repoWith(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scan-deps-"));
   for (const [name, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), content);
   }
-  spawnSync("git", ["init", "-q"], { cwd: dir });
-  spawnSync("git", ["add", "."], { cwd: dir });
+  spawnSync("git", ["init", "-q"], { cwd: dir, env: GIT_ENV });
+  spawnSync("git", ["add", "."], { cwd: dir, env: GIT_ENV });
   return dir;
 }
 
@@ -182,8 +187,8 @@ test("a .gem archive is unpacked from its inner data.tar.gz", async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-gem-"));
   fs.mkdirSync(path.join(work, "src", "lib"), { recursive: true });
   fs.writeFileSync(path.join(work, "src", "lib", "rack.rb"), "module Rack; end\n");
-  spawnSync("tar", ["-czf", path.join(work, "data.tar.gz"), "-C", path.join(work, "src"), "lib"]);
-  spawnSync("tar", ["-cf", path.join(work, "rack.gem"), "-C", work, "data.tar.gz"]);
+  spawnSync("tar", ["-czf", "data.tar.gz", "-C", "src", "lib"], { cwd: work });
+  spawnSync("tar", ["-cf", "rack.gem", "data.tar.gz"], { cwd: work });
   const gem = fs.readFileSync(path.join(work, "rack.gem"));
   const repo = repoWith({ "Gemfile.lock": "GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.8)\n\nDEPENDENCIES\n  rack\n" });
   const sources = path.join(work, "sources");
@@ -365,4 +370,234 @@ test("a blocked network is named as a warning and an error, not read as no advis
   } finally { process.stderr.write = write; }
   assert.equal(written.length, 1);
   assert.match(written[0], /^advise: WARNING: git could not start \(EPERM spawnSync git\): the harness sandbox can block it\./);
+});
+
+test("jsonc handles comments after trailing commas, preserves token separation, and rejects unterminated comments", () => {
+  const { jsonc } = require("./scan-deps.cjs");
+  assert.deepEqual(jsonc('{\n  "a": 1, // line comment\n}\n'), { a: 1 });
+  assert.deepEqual(jsonc('{\r\n  "a": 1, // crlf line comment\r\n}\r\n'), { a: 1 });
+  assert.deepEqual(jsonc('{ "a": 1, /* block */ }'), { a: 1 });
+  assert.deepEqual(jsonc('[1, /* block */ ]'), [1]);
+  assert.deepEqual(jsonc('[\n  1, // comment\n]\n'), [1]);
+  assert.deepEqual(jsonc('{ "u": "https://example.com/*not*/, //still string", /* c */ }'), { u: "https://example.com/*not*/, //still string" });
+  assert.throws(() => jsonc("[1/* note */2]"), SyntaxError);
+  assert.throws(() => jsonc("[1,,]"), SyntaxError);
+  assert.throws(() => jsonc('{"a": 1 /* unterminated'), SyntaxError);
+});
+
+test(".npmrc registry checks match only the public registry.npmjs.org origin", () => {
+  const yarn = '# yarn lockfile v1\n\n"@corp/pkg@^1.0.0":\n  version "1.0.0"\n\nlodash@^4.17.21:\n  version "4.17.21"\n';
+  for (const reg of [
+    "https://registry.npmjs.org.corp.internal/",
+    "https://artifactory.corp.internal/registry.npmjs.org/",
+    "https://npm.corp.internal/?mirror=registry.npmjs.org",
+    "https://user:pass@registry.npmjs.org/",
+    "http://registry.npmjs.org/",
+  ]) {
+    const repoGlobal = repoWith({ ".npmrc": `registry=${reg}\n`, "yarn.lock": yarn });
+    const resGlobal = collect(parseArgs(["--repo", repoGlobal, "--out", os.tmpdir()]));
+    assert.equal(resGlobal.packages.filter((p) => !p.private).length, 0, `global ${reg} must mark all packages private`);
+
+    const repoScope = repoWith({ ".npmrc": `@corp:registry=${reg}\n`, "yarn.lock": yarn });
+    const resScope = collect(parseArgs(["--repo", repoScope, "--out", os.tmpdir()]));
+    assert.deepEqual(resScope.packages.filter((p) => !p.private).map((p) => p.name), ["lodash"], `scoped ${reg} must keep @corp private`);
+  }
+  for (const pub of [
+    "https://registry.npmjs.org/",
+    "https://REGISTRY.NPMJS.ORG:443/",
+    '"https://registry.npmjs.org"',
+  ]) {
+    const repoPub = repoWith({ ".npmrc": `registry=${pub}\r\n@corp:registry=${pub}\r\n`, "yarn.lock": yarn });
+    const resPub = collect(parseArgs(["--repo", repoPub, "--out", os.tmpdir()]));
+    assert.deepEqual(resPub.packages.filter((p) => !p.private).map((p) => p.name).sort(), ["@corp/pkg", "lodash"], `public ${pub} must remain public`);
+  }
+});
+
+test("CRLF lockfiles parse identically to LF lockfiles (pnpm, yarn, Bundler, pubspec, requirements)", () => {
+  const toCrlf = (s) => s.replace(/\r?\n/g, "\r\n");
+  const pnpm = "lockfileVersion: '9.0'\npackages:\n  lodash@4.17.21:\n    resolution: {}\n";
+  const yarn = '# yarn lockfile v1\n\nlodash@^4.17.21:\n  version "4.17.21"\n';
+  const gem = "GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.8)\n\nDEPENDENCIES\n  rack\n";
+  const pubspec = 'packages:\n  http:\n    dependency: "direct main"\n    source: hosted\n    description:\n      url: "https://pub.dev"\n    version: "1.2.1"\n';
+  const req = "requests==2.32.3#inline-comment\n";
+
+  assert.deepEqual(pnpmLock(toCrlf(pnpm)), pnpmLock(pnpm));
+  assert.equal(pnpmLock(toCrlf(pnpm)).length, 1);
+  assert.deepEqual(yarnLock(toCrlf(yarn)), yarnLock(yarn));
+  assert.equal(yarnLock(toCrlf(yarn)).length, 1);
+  assert.deepEqual(gemfileLock(toCrlf(gem)), gemfileLock(gem));
+  assert.equal(gemfileLock(toCrlf(gem)).length, 1);
+  assert.deepEqual(pubspecLock(toCrlf(pubspec)), pubspecLock(pubspec));
+  assert.equal(pubspecLock(toCrlf(pubspec)).length, 1);
+  assert.deepEqual(requirements(toCrlf(req)), requirements(req));
+  assert.equal(requirements(toCrlf(req))[0].version, "2.32.3");
+
+  const repo = repoWith({
+    "pnpm-lock.yaml": toCrlf(pnpm),
+    "yarn.lock": toCrlf(yarn),
+    "Gemfile.lock": toCrlf(gem),
+    "gems.locked": toCrlf(gem),
+    "pubspec.lock": toCrlf(pubspec),
+    "requirements.txt": toCrlf(req),
+  });
+  const result = collect(parseArgs(["--repo", repo, "--out", os.tmpdir()]));
+  assert.deepEqual(
+    result.lockfiles.map((l) => [l.file, l.packages]).sort((a, b) => a[0].localeCompare(b[0])),
+    [
+      ["Gemfile.lock", 1],
+      ["gems.locked", 1],
+      ["pnpm-lock.yaml", 1],
+      ["pubspec.lock", 1],
+      ["requirements.txt", 1],
+      ["yarn.lock", 1],
+    ],
+  );
+});
+
+// --- fetch hardening: a lockfile is input of the checkout ---
+
+/** Every path below `dir`, relative, found with lstat (no link is followed). */
+function tree(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir)) {
+    const st = fs.lstatSync(path.join(dir, entry));
+    out.push(entry);
+    if (st.isDirectory()) out.push(...tree(path.join(dir, entry)).map((e) => path.join(entry, e)));
+  }
+  return out.sort();
+}
+
+const tgzReply = (buf) => ({ ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) });
+
+test("a hostile lockfile name or version is not fetched and writes nothing outside --fetch-sources", async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-escape-"));
+  fs.mkdirSync(path.join(work, "pkg", "package"), { recursive: true });
+  fs.writeFileSync(path.join(work, "pkg", "package", "index.js"), "x\n");
+  spawnSync("tar", ["-czf", path.join(work, "pkg.tgz"), "-C", path.join(work, "pkg"), "package"]);
+  const tgz = fs.readFileSync(path.join(work, "pkg.tgz"));
+  fs.rmSync(path.join(work, "pkg"), { recursive: true });
+  fs.rmSync(path.join(work, "pkg.tgz"));
+  const hostile = { a: ["a", "1.0.0/../../../escape"], b: ["..", "1.0.0"], c: ["%2e%2e", "1.0.0"], d: ["x\\..\\..\\y", "1.0.0"], e: ["@s/../../z", "1.0.0"] };
+  const lock = { lockfileVersion: 3, packages: Object.fromEntries(Object.entries(hostile).map(([k, [name, version]]) => [`node_modules/${k}`, { name, version }])) };
+  const repo = repoWith({ "package-lock.json": JSON.stringify(lock) });
+  const sources = path.join(work, "a", "b", "sources");
+  const asked = [];
+  const fakeFetch = async (url, init = {}) => {
+    asked.push(url);
+    if (url.endsWith("/querybatch")) return { ok: true, status: 200, json: async () => ({ results: JSON.parse(init.body).queries.map(() => ({ vulns: [{ id: "GHSA-x" }] })) }) };
+    if (url.includes("api.osv.dev")) return { ok: true, status: 200, json: async () => ({ id: "GHSA-x", affected: [] }) };
+    return tgzReply(tgz);
+  };
+  const names = Object.values(hostile).map(([n]) => n);
+  // --fetch-package
+  const out1 = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out1, "--fetch-sources", sources, ...names.flatMap((n) => ["--fetch-package", n]), "--yes"]), fakeFetch), 0);
+  const r1 = JSON.parse(fs.readFileSync(path.join(out1, "deps.json"), "utf8")).sources;
+  assert.equal(r1.failed.length, names.length);
+  assert.ok(r1.failed.every((f) => /: unsafe name or version$/.test(f)), r1.failed.join("\n"));
+  assert.deepEqual(asked, [], "no request for an unsafe package");
+  // --advisories with --fetch-sources
+  const out2 = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out2, "--advisories", "--fetch-sources", sources, "--yes"]), fakeFetch), 0);
+  const r2 = JSON.parse(fs.readFileSync(path.join(out2, "deps.json"), "utf8")).sources;
+  assert.ok(r2.failed.length === names.length && r2.failed.every((f) => /: unsafe name or version$/.test(f)), r2.failed.join("\n"));
+  assert.ok(asked.every((u) => u.includes("api.osv.dev")), asked.join("\n"));
+  assert.deepEqual(tree(work), ["a", path.join("a", "b"), path.join("a", "b", "sources")], "a file outside --fetch-sources");
+});
+
+test("registry URLs encode each part and keep the real shapes", async () => {
+  const asked = [];
+  const fakeFetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ latest: "1", Version: "v1", urls: [{ packagetype: "sdist", url: "https://files/x.tar.gz" }] }) }; };
+  const where = (ecosystem, name, version) => archiveUrl(fakeFetch, { ecosystem, name, version });
+  assert.equal((await where("npm", "@types/node", "20.0.0")).url, "https://registry.npmjs.org/@types/node/-/node-20.0.0.tgz");
+  assert.equal((await where("npm", "left-pad", "1.3.0")).url, "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz");
+  assert.equal((await where("go", "github.com/Azure/go-sdk", "v1.2.3")).url, "https://proxy.golang.org/github.com/!azure/go-sdk/@v/v1.2.3.zip");
+  assert.equal((await where("maven", "org.a:lib", "1.2.3")).url, "https://repo1.maven.org/maven2/org/a/lib/1.2.3/lib-1.2.3-sources.jar");
+  assert.equal((await where("cargo", "serde", "1.0.0+build.1")).url, "https://static.crates.io/crates/serde/serde-1.0.0%2Bbuild.1.crate");
+  await where("pypi", "foo", "1!2.0");
+  assert.equal(asked.pop(), "https://pypi.org/pypi/foo/1!2.0/json", "a PEP 440 epoch");
+  await latest(fakeFetch, { ecosystem: "npm", name: "@types/node", version: "20.0.0" });
+  assert.equal(asked.pop(), "https://registry.npmjs.org/-/package/@types%2Fnode/dist-tags");
+  await latest(fakeFetch, { ecosystem: "go", name: "golang.org/x/net", version: "v0.1.0" });
+  assert.equal(asked.pop(), "https://proxy.golang.org/golang.org/x/net/@latest");
+  asked.length = 0;
+  const bad = [["npm", "@a/b/c", "1.0.0"], ["npm", "a/b", "1.0.0"], ["npm", "..", "1.0.0"], ["npm", "%2e%2e", "1.0.0"], ["npm", "a\\b", "1.0.0"], ["npm", "a b", "1.0.0"],
+    ["npm", "a?b", "1.0.0"], ["npm", "a#b", "1.0.0"], ["npm", "a\u0000", "1.0.0"], ["go", "/github.com/a", "v1.0.0"], ["go", "github.com//a", "v1.0.0"], ["go", "github.com/a/../b", "v1.0.0"],
+    ["packagist", "a/b/c", "1.0.0"], ["maven", "org..a:lib", "1.0"], ["maven", "lib", "1.0"], ["cargo", "a/b", "1.0.0"], ["pypi", "foo", "1.0.0/../../x"], ["pypi", "foo", ".1"],
+    ["pypi", "foo", "1.0/x"], ["pypi", "foo", "x".repeat(129)], ["pypi", "foo", "1.0..1"]];
+  for (const [ecosystem, name, version] of bad) {
+    await assert.rejects(where(ecosystem, name, version), /unsafe name or version/, `${ecosystem} ${name} ${version}`);
+    if (ecosystem !== "pypi") await assert.rejects(latest(fakeFetch, { ecosystem, name, version }), /unsafe name/, `${ecosystem} ${name} ${version}`);
+  }
+  assert.deepEqual(asked, []);
+  // latest() does not use the version: a strange version still asks for the latest release, with the name only.
+  assert.equal(await latest(fakeFetch, { ecosystem: "pypi", name: "foo", version: "1.0.0/../../x" }), undefined);
+  assert.deepEqual(asked, ["https://pypi.org/pypi/foo/json"]);
+});
+
+test("an unpacked archive keeps no symbolic link, FIFO, or other special file", async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-links-"));
+  const pkg = path.join(work, "pkg", "package");
+  fs.mkdirSync(path.join(pkg, "lib"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "index.js"), "x\n");
+  fs.symlinkSync("/etc/passwd", path.join(pkg, "passwd"));
+  fs.symlinkSync("../../../outside", path.join(pkg, "lib", "up"));
+  fs.symlinkSync("lib", path.join(pkg, "dirlink"));
+  assert.equal(spawnSync("mkfifo", [path.join(pkg, "pipe")]).status, 0);
+  assert.equal(spawnSync("tar", ["-czf", path.join(work, "x.tgz"), "-C", path.join(work, "pkg"), "package"]).status, 0);
+  const tgz = fs.readFileSync(path.join(work, "x.tgz"));
+  const repo = repoWith({ "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/@s/x": { version: "1.0.0" } } }) });
+  const sources = path.join(work, "sources");
+  const asked = [];
+  const fakeFetch = async (url) => { asked.push(url); return url === "https://registry.npmjs.org/@s/x/-/x-1.0.0.tgz" ? tgzReply(tgz) : { ok: false, status: 404 }; };
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--fetch-sources", sources, "--fetch-package", "@s/x", "--yes"]), fakeFetch), 0);
+  const result = JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).sources;
+  assert.deepEqual([result.done, result.failed, result.links_removed], [["npm-_s_x-1.0.0"], [], 4]);
+  const unpacked = path.join(sources, "npm-_s_x-1.0.0");
+  assert.deepEqual(tree(unpacked), ["package", path.join("package", "index.js"), path.join("package", "lib")]);
+  assert.match(fs.readFileSync(path.join(out, "deps.md"), "utf8"), /Links and special files removed: 4\./);
+  assert.equal(fs.existsSync(path.join(work, "outside")), false);
+});
+
+test("--outdated with a strange locked version asks by name and completes (exit 0)", async () => {
+  const repo = repoWith({ "package.json": JSON.stringify({ dependencies: { a: "1" } }), "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/a": { version: "1.0.0/../x" } } }) });
+  const asked = [];
+  const fakeFetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ latest: "2.0.0" }) }; };
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--outdated", "--yes"]), fakeFetch), 0);
+  assert.deepEqual(asked, ["https://registry.npmjs.org/-/package/a/dist-tags"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).outdated.map((o) => o.latest), ["2.0.0"]);
+});
+
+const GNU_TAR = /GNU tar/.test(String(spawnSync("tar", ["--version"]).stdout || ""));
+
+// tar --mode is a GNU tar option; bsdtar (macOS) has none.
+test("a directory at mode 000 in an archive does not keep its links, also in an existing directory", { skip: !GNU_TAR && "needs GNU tar" }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-mode-"));
+  const pkg = path.join(work, "pkg", "package");
+  fs.mkdirSync(path.join(pkg, "aa"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "aa", "f.js"), "x\n");
+  fs.symlinkSync("/etc/passwd", path.join(pkg, "passwd"));
+  fs.symlinkSync("/etc/passwd", path.join(pkg, "aa", "inner"));
+  // The archive lists package/aa a second time, at mode 000: tar sets that mode after it unpacks the files.
+  const tar = path.join(work, "x.tar");
+  assert.equal(spawnSync("tar", ["-cf", tar, "-C", path.join(work, "pkg"), "package"]).status, 0);
+  assert.equal(spawnSync("tar", ["-rf", tar, "-C", path.join(work, "pkg"), "--no-recursion", "--mode=000", "package/aa"]).status, 0);
+  assert.equal(spawnSync("gzip", [tar]).status, 0);
+  const tgz = fs.readFileSync(`${tar}.gz`);
+  const repo = repoWith({ "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/m": { version: "1.0.0" }, "node_modules/old": { version: "2.0.0" } } }) });
+  const sources = path.join(work, "sources");
+  // A directory from an earlier run, with a link and a directory at mode 000.
+  const old = path.join(sources, "npm-old-2.0.0");
+  fs.mkdirSync(path.join(old, "d"), { recursive: true });
+  fs.symlinkSync("/etc/passwd", path.join(old, "d", "passwd"));
+  fs.chmodSync(path.join(old, "d"), 0o000);
+  const fakeFetch = async (url) => (url === "https://registry.npmjs.org/m/-/m-1.0.0.tgz" ? tgzReply(tgz) : { ok: false, status: 404 });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--fetch-sources", sources, "--fetch-package", "m", "--fetch-package", "old", "--yes"]), fakeFetch), 0);
+  const result = JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).sources;
+  assert.deepEqual([result.done.sort(), result.failed, result.links_removed], [["npm-m-1.0.0", "npm-old-2.0.0"], [], 3]);
+  assert.deepEqual(tree(path.join(sources, "npm-m-1.0.0")), ["package", path.join("package", "aa"), path.join("package", "aa", "f.js")]);
+  assert.deepEqual(tree(old), ["d"]);
 });

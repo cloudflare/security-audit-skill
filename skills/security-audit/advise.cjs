@@ -8,6 +8,7 @@
  *
  * Usage:
  *   node advise.cjs --repo <dir> [--request audit|change|deep] [--scope <path> ...] [--exclude <path> ...] [--json]
+ *                   [--accept-symlinks | --skip-symlinks]
  *
  *   --request audit    a full audit (the default)
  *   --request change   the review of one change (diff review mode)
@@ -15,16 +16,24 @@
  *   --scope <path>     audit a part of the repository (more than one time)
  *   --exclude <path>   leave a directory or file out of the audit, for example a large UI tree (more than one time)
  *   --json             print the advice as JSON
+ *   --accept-symlinks  follow the symbolic links of the repository, also links that leave it. Only when the user
+ *                      agreed: without it, advise lists the tracked links and stops (exit 11). The steps it prints
+ *                      then carry the flag
+ *   --skip-symlinks    the other answer: continue and read no link. The steps it prints then carry this flag
  *   --second-pass <findings.json> --plan <plan.json>
  *                      after a unit review: rank the units for a second pass, and print the third of them that the
  *                      first pass left the most open (leads, open conditions, findings with an inferred step) or that
  *                      hold session, token, grant, or factor code
  *
+ * It warns when it finds no sign of a container or VM (containerSigns): a reminder, never a block.
+ *
+ * Exit status: 0 done. 11 the repository has tracked symbolic links and the user has not chosen --accept-symlinks or
+ * --skip-symlinks. 2 usage or file error.
+ *
  * The estimates come from measured runs (effort medium, 4 agents at a time; see COST). Treat them as an order of
  * magnitude. Show them to the user before you start agents (DELEGATION.md).
  */
 
-const childProcess = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -32,6 +41,8 @@ const planner = require("./unit-review/plan-units.cjs");
 const crossUnit = require("./unit-review/cross-unit.cjs");
 const scanDeps = require("./deps/scan-deps.cjs");
 const parsers = require("./deps/parsers.cjs");
+const targetFiles = require("./target-files.cjs");
+const { gitTarget, rethrowRefused } = require("./safe-git.cjs");
 
 // The estimates, calibrated on 11 full audits of 4 to 183 units (2026-11, effort medium, delegate/run-agents.cjs, 4
 // agents at a time and one at 6, on a shared host). The earlier estimate was low by a factor of 1.1 to 2.0 in agents
@@ -71,15 +82,19 @@ const CONFIG_ROUTE_WORDS = /"(?:path|path_regexp|prefix|path_prefix|safe_regex)"
 // The entry-point pass runs from this many routes, or from this many routes in router configuration.
 const ENTRY_ROUTES = 20;
 const ENTRY_CONFIG_ROUTES = 5;
+// The largest file that advise reads for its signals.
+const READ_BYTES = 400000;
 // Dependencies whose behaviour decides a security check, by ecosystem file.
 const SECURITY_DEPS = /(simplewebauthn|webauthn|xmlbuilder|xml-crypto|xmldom|saml|passport|jsonwebtoken|jose|golang-jwt|go-jose|oauth2|openid|linkedom|dompurify|sanitize-html|bcrypt|argon2|cryptography|pyjwt)/i;
 
 function parseArgs(argv) {
-  const opts = { repo: process.cwd(), request: "audit", scope: [], exclude: [], json: false, help: false, secondPass: null, plan: null };
+  const opts = { repo: process.cwd(), request: "audit", scope: [], exclude: [], json: false, help: false, secondPass: null, plan: null, acceptSymlinks: false, skipSymlinks: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (arg === "--json") { opts.json = true; continue; }
+    if (arg === "--accept-symlinks") { opts.acceptSymlinks = true; continue; }
+    if (arg === "--skip-symlinks") { opts.skipSymlinks = true; continue; }
     if (!["--repo", "--request", "--scope", "--exclude", "--second-pass", "--plan"].includes(arg)) throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
     const value = argv[i + 1];
@@ -90,13 +105,33 @@ function parseArgs(argv) {
     else opts[arg.slice(2)] = value;
   }
   if (!["audit", "change", "deep"].includes(opts.request)) throw new Error("--request: audit, change, or deep");
+  targetFiles.checkLinkChoice(opts);
   if (Boolean(opts.secondPass) !== Boolean(opts.plan)) throw new Error("--second-pass and --plan go together");
   opts.repo = path.resolve(opts.repo);
   return opts;
 }
 
 function git(repo, args) {
-  try { return childProcess.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (error) { planner.gitStartWarning(error, "advise"); return ""; }
+  try { return gitTarget(repo, args, { encoding: "utf8" }); } catch (error) { rethrowRefused(error); planner.gitStartWarning(error, "advise"); return ""; }
+}
+
+/**
+ * The signs that this process runs in a container, a VM sandbox, or CI. A heuristic for a reminder only: no sign is
+ * not proof of a host, and a sign is not proof of isolation. An image that this check does not detect sets
+ * SECURITY_AUDIT_CONTAINER=1.
+ */
+// The reminder when no container sign is found. render prints it first, before the steps.
+const CONTAINER_WARNING = "No sign of a container or VM was found (/.dockerenv, /run/.containerenv, a container cgroup, or the variables container, CI, SECURITY_AUDIT_CONTAINER). The audit reads code that may be hostile, with an agent that can run commands as the user. Tell the user that we recommend a disposable container or VM (containers/README.md in the security-audit-skill repository), and continue if they choose to. In an image that this check does not detect, set SECURITY_AUDIT_CONTAINER=1.";
+
+function containerSigns(env = process.env, exists = fs.existsSync, read = (file) => fs.readFileSync(file, "utf8")) {
+  const signs = [];
+  if (env.SECURITY_AUDIT_CONTAINER === "1") signs.push("SECURITY_AUDIT_CONTAINER=1");
+  if (env.CI === "true" || env.CI === "1") signs.push("CI");
+  if (env.container) signs.push(`container=${env.container}`); // podman, systemd-nspawn
+  if (env.KUBERNETES_SERVICE_HOST) signs.push("Kubernetes");
+  for (const file of ["/.dockerenv", "/run/.containerenv"]) { try { if (exists(file)) signs.push(file); } catch { /* not readable */ } }
+  try { if (/docker|containerd|kubepods|libpod|lxc/.test(read("/proc/1/cgroup"))) signs.push("container cgroup"); } catch { /* not Linux */ }
+  return signs;
 }
 
 /** Can the code of the repository run offline? A guess from the files that a build needs. */
@@ -114,28 +149,62 @@ function execution(repo) {
   return { possible, notes, emptySubmodules: empty };
 }
 
-/** The routes that the router and proxy configuration files of the checkout define, and those files. */
-function configRoutes(repo, tracked) {
+/**
+ * The routes that the router and proxy configuration files of the checkout define, and those files. Only the files in
+ * the effective scope are read: a configuration that the audit leaves out must not add an entry-point pass. The files
+ * are the planner's own list (plan-units.cjs listFiles), so a configuration that the planner skips for unit review, and
+ * a directory that is not a git checkout, still count. Each file is read through target-files.cjs: a link only with
+ * --accept-symlinks, regular files only.
+ */
+function configRoutes(repo, listed, scopes, acceptLinks = false) {
+  // A path that the user names, to read a configuration in a directory that the filter below skips. `.` names the
+  // whole repository, not a file: it does not turn the filter off.
+  const include = planner.scopeParts(scopes).include.filter((s) => s && s !== ".");
+  const named = (file) => include.some((s) => file === s || file.startsWith(`${s}/`));
   let routes = 0;
+  let oversized = 0;
+  let unreadable = 0;
   const files = [];
-  for (const file of tracked) {
-    if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file)) continue;
-    const named = ROUTER_CONFIG.test(file);
-    if (!named && !/\.(json|ya?ml)$/i.test(file)) continue;
+  for (const file of listed) {
+    if (!planner.inScope(file, scopes)) continue;
+    // Dependencies, vendored code, and fixtures are not the repository's own configuration, unless the user names one.
+    if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file) && !named(file)) continue;
+    const routerConfig = ROUTER_CONFIG.test(file);
+    // A lockfile is read by deps/scan-deps.cjs; a dependency named routes or match must not make it a route configuration.
+    if (!routerConfig && (!/\.(json|ya?ml)$/i.test(file) || /(^|\/)((package-lock|npm-shrinkwrap)\.json|pnpm-lock\.ya?ml)$/i.test(file))) continue;
+    const opened = targetFiles.openTarget(repo, file, { acceptLinks });
+    if (opened.skip !== undefined) {
+      // A link that is not followed is the user's choice (--skip-symlinks), not a gap. A router configuration that
+      // cannot be read otherwise (a special file, a read error) leaves the count low.
+      if (routerConfig && !opened.skip.includes(targetFiles.SKIP_LINK) && opened.skip !== "not found") unreadable += 1;
+      continue;
+    }
     let text;
-    try { if (fs.statSync(path.join(repo, file)).size > 400000) continue; text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { continue; }
-    if (!named && !ROUTES_KEY.test(text)) continue;
+    try {
+      if (opened.size > READ_BYTES) {
+        // A large file counts as an unread configuration only when its name or its head says that it holds routes: a
+        // large lockfile or data file is not one, and must not report an incomplete route count.
+        const buffer = Buffer.alloc(65536);
+        const head = buffer.subarray(0, fs.readSync(opened.fd, buffer, 0, 65536, 0)).toString("utf8");
+        if (routerConfig || ROUTES_KEY.test(head)) oversized += 1;
+        continue;
+      }
+      const read = targetFiles.readOpen(opened.fd, opened.size, READ_BYTES);
+      if (read.text === undefined) { if (routerConfig) unreadable += 1; continue; }
+      text = read.text;
+    } catch { if (routerConfig) unreadable += 1; continue; } finally { fs.closeSync(opened.fd); }
+    if (!routerConfig && !ROUTES_KEY.test(text)) continue;
     const n = (text.match(CONFIG_ROUTE_WORDS) || []).length;
     if (!n) continue;
     routes += n;
     files.push(file);
   }
-  return { routes, files };
+  return { routes, files, oversized, unreadable };
 }
 
 /** The lockfiles and the locked packages of the checkout (deps/scan-deps.cjs collect). Reads no network. */
-function lockedPackages(repo) {
-  try { return scanDeps.collect(scanDeps.parseArgs(["--repo", repo, "--out", os.tmpdir()])); } catch { return { lockfiles: [], packages: [] }; }
+function lockedPackages(repo, flag = []) {
+  try { return scanDeps.collect(scanDeps.parseArgs(["--repo", repo, "--out", os.tmpdir(), ...flag])); } catch { return { lockfiles: [], packages: [] }; }
 }
 
 /** The direct public dependencies that parse untrusted data (deps/parsers.cjs), of the locked packages. */
@@ -158,15 +227,15 @@ function securityDeps(fetchable) {
   return [...out.values()];
 }
 
-function signals(repo, files) {
+function signals(repo, files, acceptLinks = false) {
   let state = 0;
   let trust = 0;
   let routes = 0;
   const stateFiles = new Set();
   for (const file of files) {
-    let text;
-    try { text = fs.readFileSync(path.join(repo, file), "utf8"); } catch { continue; }
-    if (text.length > 400000) continue;
+    const read = targetFiles.readTarget(repo, file, { maxBytes: READ_BYTES, acceptLinks });
+    if (read.text === undefined) continue;
+    const text = read.text;
     const s = (text.match(STATE_WORDS) || []).length;
     const t = (text.match(TRUST_WORDS) || []).length;
     routes += (text.match(ROUTE_WORDS) || []).length;
@@ -197,27 +266,30 @@ function advise(opts) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
   let plan;
   try {
-    const args = ["--repo", opts.repo, "--out", tmp, ...opts.scope.flatMap((s) => ["--scope", s]), ...opts.exclude.flatMap((s) => ["--exclude", s])];
-    plan = planner.build(planner.parseArgs(args));
+    const args = ["--repo", opts.repo, "--out", tmp, ...opts.scope.flatMap((s) => ["--scope", s]), ...opts.exclude.flatMap((s) => ["--exclude", s]), ...targetFiles.linkFlag(opts.acceptSymlinks, opts.skipSymlinks)];
+    // Diff review never stops for links (target-files.cjs): the planner then skips each link and does not stop.
+    plan = planner.build({ ...planner.parseArgs(args), ...(opts.request === "change" ? { linkStop: false } : {}) });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   const units = plan.units.length;
   const files = plan.units.flatMap((u) => u.files);
   const exec = execution(opts.repo);
-  const sig = signals(opts.repo, files);
+  const sig = signals(opts.repo, files, opts.acceptSymlinks);
   const est = estimate(units, plan);
   // The history lens and the stated invariants (UNIT-REVIEW.md): read from git and the documents, no agent.
   const history = opts.request === "change" ? { commits: 0, seeds: [], reason: "not asked" } : crossUnit.historySeeds(opts.repo);
-  const invariants = opts.request === "change" ? 0 : crossUnit.statedInvariants(opts.repo).length;
+  const invariants = opts.request === "change" ? 0 : crossUnit.statedInvariants(opts.repo, { acceptLinks: opts.acceptSymlinks }).length;
   const stateHeavy = sig.stateFiles >= 10 || sig.state >= 400;
   const trustHeavy = sig.trust >= 150;
   const skipped = plan.skipped || {};
   const skip = (reason) => (Array.isArray(skipped[reason]) ? skipped[reason].length : typeof skipped[reason] === "number" ? skipped[reason] : (skipped[reason] && skipped[reason].count) || 0);
-  const tracked = git(opts.repo, ["ls-files"]).split("\n").filter(Boolean);
-  const config = opts.request === "change" ? { routes: 0, files: [] } : configRoutes(opts.repo, tracked);
+  // The route configuration of the checkout: the file list of the planner (git, or a walk when the directory is not a
+  // checkout), read in the effective scope of the plan, so that a configuration the audit leaves out counts nothing.
+  const listed = opts.request === "change" ? { files: [], source: "none" } : planner.listFiles(opts.repo);
+  const config = opts.request === "change" ? { routes: 0, files: [], oversized: 0, unreadable: 0 } : configRoutes(opts.repo, listed.files, plan.scope, opts.acceptSymlinks);
   sig.configRoutes = config.routes;
   sig.configFiles = config.files.slice(0, 6);
   // One reading of the lockfiles (deps/scan-deps.cjs) for the dependency check, the dependency parsers, and round 2.
-  const locked = opts.request === "change" ? { lockfiles: [], packages: [] } : lockedPackages(opts.repo);
+  const locked = opts.request === "change" ? { lockfiles: [], packages: [] } : lockedPackages(opts.repo, targetFiles.linkFlag(opts.acceptSymlinks, opts.skipSymlinks));
   const fetchable = crossUnit.fetchablePackages(locked.packages);
   const parserList = parserDeps(locked.packages);
   sig.parserDeps = parserList.slice(0, 12);
@@ -270,7 +342,14 @@ function advise(opts) {
       if (exec.possible !== true) warnings.push("The code probably cannot run offline here, so the six-phase audit can confirm no finding by reproduction: its results will be needs_validation. Tell the user before you start it.");
     }
   }
+  const container = containerSigns();
+  if (!container.length) warnings.unshift(CONTAINER_WARNING);
   if (exec.emptySubmodules.length) warnings.push(`Submodules are not checked out (${exec.emptySubmodules.join(", ")}): no unit reads them. Ask the user to check them out when they hold security code.`);
+  if (config.oversized) warnings.push(`Route advice may be incomplete: ${config.oversized} router or proxy configuration ${config.oversized === 1 ? "file is" : "files are"} larger than 400000 bytes and ${config.oversized === 1 ? "was" : "were"} not read, so the route count can be low. Give ${config.oversized === 1 ? "it" : "them"} to a reviewer with --scope when ${config.oversized === 1 ? "it" : "they"} decides a security check.`);
+  if (config.unreadable) warnings.push(`Route advice may be incomplete: ${config.unreadable} in-scope router or proxy configuration ${config.unreadable === 1 ? "file" : "files"} could not be read (a special file or a read error), so the route count can be low.`);
+  // A walk of a directory that is not a checkout is how the planner reads it too, and is complete. A walk of a directory
+  // that has a .git means git could not list the files: then ignored files and the contents of submodules are missing.
+  if (listed.files.length && listed.source === "walk" && fs.existsSync(path.join(opts.repo, ".git"))) warnings.push("Route advice may be incomplete: git could not list the files of this checkout, so the route configuration comes from a walk of the worktree, which misses ignored files and the contents of submodules.");
   if (skip("generated")) warnings.push(`The planner skips ${skip("generated")} files as generated. When a generated file is the code that runs, its template or source is the place of a defect: check that a unit reads it.`);
   if (skip("large data file")) warnings.push(`The planner skips ${skip("large data file")} large data files. A code template or a schema that drives authorization in that list is not reviewed: list them in plan.json and give them to a reviewer with --scope.`);
 
@@ -281,7 +360,7 @@ function advise(opts) {
   const total = steps.reduce((n, s) => n + (typeof s.agents === "number" ? s.agents : 0) + (s.check ? COST.checkAgents : 0), 0);
   const hours = Math.round(((COST.fixedMinutes + (COST.agentMinutes * total) / COST.parallel) / 60) * 10) / 10;
   questions.unshift(`May I start about ${total} agent processes, ${COST.parallel} at a time, for about ${hours} hours at effort medium (high takes longer)? (DELEGATION.md)`);
-  return { repo: opts.repo, request: opts.request, units, files: est.files, threat_model: plan.threat_model ? plan.threat_model.path : null, execution: exec, signals: sig,
+  return { repo: opts.repo, request: opts.request, accept_symlinks: Boolean(opts.acceptSymlinks), skip_symlinks: Boolean(opts.skipSymlinks), symlinks: (plan.symlinks || {}).links || [], units, files: est.files, threat_model: plan.threat_model ? plan.threat_model.path : null, container, execution: exec, signals: sig,
     lenses: { history: { commits: history.commits, seeds: history.seeds.length, reason: history.reason }, invariants }, steps, questions, warnings };
 }
 
@@ -290,6 +369,8 @@ function secondPass(opts) {
   const report = JSON.parse(fs.readFileSync(opts.secondPass, "utf8"));
   const plan = JSON.parse(fs.readFileSync(opts.plan, "utf8"));
   const unitOf = (file) => ((plan.files || {})[file] || {}).unit || null;
+  // The decision of the planner (plan.json), or the flag of this command.
+  const acceptLinks = opts.acceptSymlinks || targetFiles.linksAccepted(plan);
   const score = new Map(plan.units.filter((u) => u.packet).map((u) => [u.id, { id: u.id, files: u.files.length, open: 0, state: 0 }]));
   const add = (id, n) => { if (score.has(id)) score.get(id).open += n; };
   for (const lead of report.leads || []) add(lead.from, 1);
@@ -298,7 +379,7 @@ function secondPass(opts) {
   for (const u of plan.units) {
     if (!score.has(u.id)) continue;
     let words = 0;
-    for (const file of u.files) { try { words += (fs.readFileSync(path.join(opts.repo, file), "utf8").match(STATE_WORDS) || []).length; } catch { /* gone */ } }
+    for (const file of u.files) { const read = targetFiles.readTarget(opts.repo, file, { maxBytes: READ_BYTES, acceptLinks }); if (read.text !== undefined) words += (read.text.match(STATE_WORDS) || []).length; }
     score.get(u.id).state = words;
   }
   const rows = [...score.values()];
@@ -316,9 +397,15 @@ function render(a) {
   lines.push(`  Signals: ${a.signals.stateFiles} files with session/token/grant code; trust words ${a.signals.trust}; security dependencies: ${a.signals.securityDeps.length ? a.signals.securityDeps.slice(0, 6).join("; ") : "none found"}.`);
   if (a.request !== "change") lines.push(`  Routes: ${a.signals.routes} in code, ${a.signals.configRoutes || 0} in router or proxy configuration. Parser dependencies: ${(a.signals.parserDeps || []).length ? a.signals.parserDeps.slice(0, 6).join("; ") : "none found"}.`);
   if (a.request !== "change") lines.push(`  Lenses: history ${a.lenses.history.seeds ? `${a.lenses.history.seeds} security-fix commits` : `none (${a.lenses.history.reason})`}; stated invariants ${a.lenses.invariants} (round 1 of the cross-unit pass checks them, with no extra agent).`);
+  // The container reminder is the first thing the user sees, before the steps.
+  if (a.warnings.includes(CONTAINER_WARNING)) lines.push("", `Warning: ${CONTAINER_WARNING}`);
   lines.push("", "Run, in this order:");
+  // The user answered the link stop once: the commands of the steps carry the decision, so that no step asks again.
+  if (a.accept_symlinks && a.symlinks.length) lines.push(`  The user accepted the ${a.symlinks.length} symbolic links: give --accept-symlinks to unit-review/plan-units.cjs, deps/scan-deps.cjs, and diff-review/build-packet.cjs in these steps. The later scripts read the decision from plan.json.`);
+  if (a.skip_symlinks && a.symlinks.length) lines.push(`  The user chose not to follow the ${a.symlinks.length} symbolic links: give --skip-symlinks to unit-review/plan-units.cjs, deps/scan-deps.cjs, and diff-review/build-packet.cjs in these steps. The later scripts read the decision from plan.json.`);
   a.steps.forEach((s, i) => lines.push(`  ${i + 1}. ${s.step} (${s.doc}): ${typeof s.agents === "number" ? `${s.agents} agent${s.agents === 1 ? "" : "s"}${s.basis ? ` (${s.basis})` : ""}` : s.agents}${s.hours ? `, about ${s.hours} h` : ""}${s.check ? `; ${s.check}` : ""}. Why: ${s.why}.`));
-  if (a.warnings.length) { lines.push("", "Warnings:"); for (const w of a.warnings) lines.push(`  - ${w}`); }
+  const others = a.warnings.filter((w) => w !== CONTAINER_WARNING);
+  if (others.length) { lines.push("", "Warnings:"); for (const w of others) lines.push(`  - ${w}`); }
   lines.push("", "Ask the user:");
   for (const q of a.questions) lines.push(`  - ${q}`);
   return `${lines.join("\n")}\n`;
@@ -336,11 +423,15 @@ function main(argv) {
     return 0;
   }
   let result;
-  try { result = advise(opts); } catch (error) { process.stderr.write(`advise: ${error.message}\n`); return 2; }
+  try { result = advise(opts); } catch (error) {
+    if (error instanceof targetFiles.LinksFound) { process.stderr.write(targetFiles.linkStop("advise", error.links)); return targetFiles.EXIT_SYMLINKS; }
+    process.stderr.write(`advise: ${error.message}\n`);
+    return 2;
+  }
   process.stdout.write(opts.json ? `${JSON.stringify(result, null, 2)}\n` : render(result));
   return 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { COST, advise, parseArgs, render, secondPass };
+module.exports = { COST, CONTAINER_WARNING, advise, containerSigns, parseArgs, render, secondPass };

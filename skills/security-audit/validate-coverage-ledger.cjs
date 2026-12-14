@@ -2,7 +2,7 @@
 
 /**
  * Validates coverage-ledger.json and its canonical coverage IDs.
- * Usage: node validate-coverage-ledger.cjs <path-to-coverage-ledger.json>
+ * Usage: node validate-coverage-ledger.cjs [options] <path-to-coverage-ledger.json>
  *
  * Each local check artifact must be an existing regular file. The validator
  * resolves artifact paths against the directory of the ledger file.
@@ -11,6 +11,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { TextDecoder } = require("node:util");
+const { SafeOpenError: SafeInputError, openWithoutFollowing } = require("./safe-open.cjs");
 
 // Conservative bounds apply before JSON.parse and again to the parsed document.
 const LIMITS = Object.freeze({
@@ -59,6 +60,7 @@ const STATUSES = new Set([
   "deferred",
 ]);
 const ATTEMPT_STATUSES = new Set(["covered", "candidate", "blocked"]);
+const ASSIGNED_STATUSES = new Set(["in_progress", "covered", "candidate", "blocked"]);
 const ATTEMPT_FIELDS = [
   "wave",
   "status",
@@ -93,9 +95,12 @@ const UNSAFE_DIAGNOSTIC_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_I
 const MAX_DIAGNOSTIC_STRING_LENGTH = 256;
 const USAGE = [
   "Usage: node validate-coverage-ledger.cjs <path-to-coverage-ledger.json>",
-  "  Options: [--repo <checkout>] [--findings <findings.json>] [--parent <agent-id>] [--skill <dir>]",
+  "  Options: [--repo <checkout>] [--findings <findings.json>] [--parent <agent-id>] [--skill <dir>] [--unsafe-open]",
   "  --repo: every starting and reviewed path exists. --findings: the candidate fingerprints and the records match.",
   "  --parent: no live unit or check is owned by the parent agent. Block names are always checked against the skill files.",
+  "  --unsafe-open: read a symlink input through its target, and run on a platform other than Windows that cannot",
+  "  open files without following links (no O_NOFOLLOW). Both use a weaker check; use at your own risk.",
+  "  SECURITY_AUDIT_UNSAFE_OPEN=1 has the same effect.",
   "  Each local check artifact must be an existing regular file. The validator",
   "  resolves artifact paths against the directory of the ledger file.",
 ].join("\n");
@@ -103,7 +108,6 @@ const USAGE = [
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
 class JsonStructureError extends Error {}
-class SafeInputError extends Error {}
 
 function escapeUnsafeDiagnosticCharacters(value) {
   return String(value).replace(UNSAFE_DIAGNOSTIC_CHARACTER, (character) => {
@@ -155,6 +159,7 @@ function preflightJsonText(contents) {
   let inString = false;
   let escaped = false;
   let totalValues = 0;
+  let keyStart = -1;
 
   function fail(message) {
     throw new JsonStructureError(`input ${message}`);
@@ -195,7 +200,7 @@ function preflightJsonText(contents) {
     countValue();
   }
 
-  function beginString() {
+  function beginString(quoteIndex) {
     const container = currentContainer();
     if (container && container.type === "object" &&
         (container.state === "firstKeyOrEnd" || container.state === "key")) {
@@ -204,10 +209,23 @@ function preflightJsonText(contents) {
         fail(`exceeds ${LIMITS.objectFields} field object limit`);
       }
       container.state = "colon";
+      keyStart = quoteIndex + 1;
     } else {
       beginValue();
     }
     inString = true;
+  }
+
+  function endKey(end) {
+    let key;
+    try {
+      key = JSON.parse(`"${contents.slice(keyStart, end)}"`);
+    } catch {
+      return;
+    }
+    const container = currentContainer();
+    if (container.keys.has(key)) fail(`has duplicate object key ${safeQuote(key)}`);
+    container.keys.add(key);
   }
 
   function beginContainer(type) {
@@ -217,7 +235,7 @@ function preflightJsonText(contents) {
     }
     containers.push(type === "array"
       ? { type, state: "firstValueOrEnd", items: 0, topLevel: containers.length === 0 }
-      : { type, state: "firstKeyOrEnd", fields: 0 });
+      : { type, state: "firstKeyOrEnd", fields: 0, keys: new Set() });
   }
 
   function closeContainer(type) {
@@ -249,13 +267,17 @@ function preflightJsonText(contents) {
         escaped = true;
       } else if (character === "\"") {
         inString = false;
+        if (keyStart !== -1) {
+          endKey(index);
+          keyStart = -1;
+        }
       }
       continue;
     }
     if (isWhitespace(character)) continue;
 
     if (character === "\"") {
-      beginString();
+      beginString(index);
     } else if (character === "[") {
       beginContainer("array");
     } else if (character === "{") {
@@ -555,6 +577,14 @@ function requireNonemptyArray(unit, field, base, errors) {
 }
 
 function validateStateInvariants(unit, base, errors) {
+  if (ASSIGNED_STATUSES.has(unit.status) && isObject(unit.canonical_refs)) {
+    const attackClass = unit.canonical_refs.attack_class;
+    if (typeof attackClass === "string" && attackClass.startsWith("ATTACK-CLASSES.md#") &&
+        unit.ordinary_attack_class_block !== attackClass) {
+      errors.push(`${base}.ordinary_attack_class_block: must match canonical_refs.attack_class for an assigned ordinary attack class`);
+    }
+  }
+
   const emptyEvidence = () => {
     requireEmptyArray(unit, "reviewed_paths", base, errors);
     requireEmptyArray(unit, "local_checks", base, errors);
@@ -612,6 +642,7 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
   if (value.length > MAX_LIST_ITEMS) errors.push(`${base}.attempts: exceeds ${MAX_LIST_ITEMS} entries`);
 
   const priorOwners = new Set();
+  const priorCheckOwners = new Set();
   const priorArtifacts = new Set();
   let previousWave = 0;
   value.slice(0, MAX_LIST_ITEMS).forEach((attempt, index) => {
@@ -640,6 +671,8 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
       errors.push(`${attemptBase}.agent_id: archived attempt requires a canonical lowercase agent ID`);
     } else if (priorOwners.has(attempt.agent_id)) {
       errors.push(`${attemptBase}.agent_id: assignment owner must be fresh for each attempt`);
+    } else if (priorCheckOwners.has(attempt.agent_id)) {
+      errors.push(`${attemptBase}.agent_id: prior verifier owner evidence must remain in its earlier attempt`);
     } else {
       hasFreshOwner = true;
     }
@@ -652,21 +685,31 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
     validateStateInvariants(attempt, attemptBase, errors);
 
     if (Array.isArray(attempt.local_checks)) {
+      const attemptArtifacts = new Set();
+      const currentCheckOwners = new Set();
       attempt.local_checks.forEach((check, checkIndex) => {
         if (!isObject(check)) return;
         if (priorOwners.has(check.agent_id)) {
           errors.push(`${attemptBase}.local_checks[${checkIndex}].agent_id: prior assignment owner evidence must remain in its earlier attempt`);
+        } else if (priorCheckOwners.has(check.agent_id)) {
+          errors.push(`${attemptBase}.local_checks[${checkIndex}].agent_id: prior verifier owner evidence must remain in its earlier attempt`);
         }
         if (typeof check.artifact === "string" && priorArtifacts.has(check.artifact)) {
           errors.push(`${attemptBase}.local_checks[${checkIndex}].artifact: artifact from an earlier attempt cannot be reused`);
         }
-        if (check.method === "local" && typeof check.artifact === "string") priorArtifacts.add(check.artifact);
+        if (isSafeAgentId(check.agent_id)) currentCheckOwners.add(check.agent_id);
+        if (check.method === "local" && typeof check.artifact === "string") attemptArtifacts.add(check.artifact);
       });
+      // Register artifacts and owners after validation so checks in this attempt can share them.
+      for (const artifact of attemptArtifacts) priorArtifacts.add(artifact);
+      for (const owner of currentCheckOwners) priorCheckOwners.add(owner);
     }
     if (hasFreshOwner) priorOwners.add(attempt.agent_id);
   });
 
   if (isSafeAgentId(unit.agent_id) && priorOwners.has(unit.agent_id)) {
+    errors.push(`${base}.agent_id: current assignment owner must be fresh after reassignment`);
+  } else if (isSafeAgentId(unit.agent_id) && priorCheckOwners.has(unit.agent_id)) {
     errors.push(`${base}.agent_id: current assignment owner must be fresh after reassignment`);
   }
   if (Array.isArray(unit.local_checks)) {
@@ -674,6 +717,8 @@ function validateAttempts(value, unit, base, errors, artifactRoot) {
       if (!isObject(check)) return;
       if (priorOwners.has(check.agent_id)) {
         errors.push(`${base}.local_checks[${index}].agent_id: prior assignment owner evidence must remain in its archived attempt`);
+      } else if (priorCheckOwners.has(check.agent_id)) {
+        errors.push(`${base}.local_checks[${index}].agent_id: prior verifier owner evidence must remain in its archived attempt`);
       }
       if (typeof check.artifact === "string" && priorArtifacts.has(check.artifact)) {
         errors.push(`${base}.local_checks[${index}].artifact: artifact from an archived attempt cannot be reused`);
@@ -739,6 +784,13 @@ function collectUnitErrors(unit, index, artifactRoot) {
       }
     });
   }
+  if (typeof unit.ordinary_attack_class_block === "string" && Array.isArray(unit.excluded_blocks)) {
+    unit.excluded_blocks.forEach((entry, blockIndex) => {
+      if (isObject(entry) && entry.block === unit.ordinary_attack_class_block) {
+        errors.push(`${base}.excluded_blocks[${blockIndex}].block: block is also the ordinary attack-class block`);
+      }
+    });
+  }
 
   if (!PRIOR_STATUSES.has(unit.prior_status)) errors.push(`${base}.prior_status: invalid value ${safeQuote(unit.prior_status)}`);
   if (!STATUSES.has(unit.status)) errors.push(`${base}.status: invalid value ${safeQuote(unit.status)}`);
@@ -757,49 +809,13 @@ function collectUnitErrors(unit, index, artifactRoot) {
   return errors;
 }
 
-// Opens the input without following a symlink at the final path component and
-// without blocking on a FIFO. A platform that lacks O_NOFOLLOW or O_NONBLOCK
-// gets the same refusals from an lstat before the open and an fstat on the open
-// descriptor: both must describe the same regular file.
-function openWithoutFollowing(file) {
-  const noFollow = fs.constants.O_NOFOLLOW;
-  const nonBlock = fs.constants.O_NONBLOCK;
-  const hasNoFollow = Number.isInteger(noFollow) && noFollow !== 0;
-  const hasNonBlock = Number.isInteger(nonBlock) && nonBlock !== 0;
-
-  let before = null;
-  if (!hasNoFollow || !hasNonBlock) {
-    before = fs.lstatSync(file, { bigint: true });
-    if (before.isSymbolicLink()) throw new SafeInputError("input must not be a symlink");
-    if (!before.isFile()) throw new SafeInputError("input must be a regular file");
-  }
-
-  let descriptor;
-  try {
-    descriptor = fs.openSync(file, fs.constants.O_RDONLY | (hasNoFollow ? noFollow : 0) | (hasNonBlock ? nonBlock : 0));
-  } catch (error) {
-    if (error && (error.code === "ELOOP" || error.code === "EMLINK")) throw new SafeInputError("input must not be a symlink");
-    throw error;
-  }
-  if (before === null) return descriptor;
-  try {
-    const after = fs.fstatSync(descriptor, { bigint: true });
-    if (!after.isFile() || after.dev !== before.dev || after.ino !== before.ino) {
-      throw new SafeInputError("input changed while the validator opened it");
-    }
-  } catch (error) {
-    fs.closeSync(descriptor);
-    throw error;
-  }
-  return descriptor;
-}
-
-function readFileWithinLimit(file) {
-  const descriptor = openWithoutFollowing(file);
+// unsafeOpen: see safe-open.cjs. label names the file in refusals.
+function readFileWithinLimit(file, unsafeOpen = false, label = "input") {
+  const descriptor = openWithoutFollowing(file, { label, unsafeOpen });
   try {
     const stat = fs.fstatSync(descriptor);
-    if (!stat.isFile()) throw new SafeInputError("input must be a regular file");
-    if (stat.size > MAX_INPUT_BYTES) throw new SafeInputError(`input exceeds ${MAX_INPUT_BYTES} byte limit`);
+    if (!stat.isFile()) throw new SafeInputError(`${label} must be a regular file`);
+    if (stat.size > MAX_INPUT_BYTES) throw new SafeInputError(`${label} exceeds ${MAX_INPUT_BYTES} byte limit`);
 
     const chunks = [];
     const buffer = Buffer.allocUnsafe(64 * 1024);
@@ -808,13 +824,13 @@ function readFileWithinLimit(file) {
       const count = fs.readSync(descriptor, buffer, 0, buffer.length, null);
       if (count === 0) break;
       bytesRead += count;
-      if (bytesRead > MAX_INPUT_BYTES) throw new SafeInputError(`input exceeds ${MAX_INPUT_BYTES} byte limit`);
+      if (bytesRead > MAX_INPUT_BYTES) throw new SafeInputError(`${label} exceeds ${MAX_INPUT_BYTES} byte limit`);
       chunks.push(Buffer.from(buffer.subarray(0, count)));
     }
     try {
       return UTF8_DECODER.decode(Buffer.concat(chunks, bytesRead));
     } catch {
-      throw new SafeInputError("input is not valid UTF-8");
+      throw new SafeInputError(`${label} is not valid UTF-8`);
     }
   } finally {
     fs.closeSync(descriptor);
@@ -917,7 +933,11 @@ function crossChecks(ledger, opts) {
   });
   if (opts.findings) {
     let records = [];
-    try { records = JSON.parse(fs.readFileSync(opts.findings, "utf8")); } catch { errors.push(`--findings: cannot read ${safeQuote(opts.findings)}`); }
+    try {
+      records = JSON.parse(readFileWithinLimit(opts.findings, opts.unsafeOpen === true, "--findings"));
+    } catch (error) {
+      errors.push(error instanceof SafeInputError ? error.message : `--findings: cannot read ${safeQuote(opts.findings)}`);
+    }
     const inFindings = new Set((Array.isArray(records) ? records : []).map((r) => r && r.fingerprint).filter(Boolean));
     for (const fp of live) if (!inFindings.has(fp)) errors.push(`fingerprint ${safeQuote(fp)} of a candidate unit has no record in findings.json`);
     for (const fp of inFindings) if (!any.has(fp)) errors.push(`fingerprint ${safeQuote(fp)} of findings.json is in no unit or archived attempt of the ledger`);
@@ -926,9 +946,10 @@ function crossChecks(ledger, opts) {
 }
 
 function run(argv) {
-  const opts = { skill: __dirname, repo: null, findings: null, parent: null };
+  const opts = { skill: __dirname, repo: null, findings: null, parent: null, unsafeOpen: false };
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--unsafe-open") { opts.unsafeOpen = true; continue; }
     const key = { "--repo": "repo", "--skill": "skill", "--findings": "findings", "--parent": "parent" }[argv[i]];
     if (key && i + 1 < argv.length) { opts[key] = argv[i + 1]; i += 1; continue; }
     positional.push(argv[i]);
@@ -941,7 +962,7 @@ function run(argv) {
 
   let contents;
   try {
-    contents = readFileWithinLimit(file);
+    contents = readFileWithinLimit(file, opts.unsafeOpen);
   } catch (error) {
     const reason = error instanceof SafeInputError ? error.message : "input could not be opened or read safely";
     console.error(`Failed to read coverage ledger: ${reason}`);

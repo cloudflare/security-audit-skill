@@ -54,6 +54,7 @@ const path = require("path");
 const classes = require("../attack-classes.cjs");
 const gate = require("../diff-review/gate.cjs");
 const { scopeParts, scopeText } = require("./plan-units.cjs");
+const targetFiles = require("../target-files.cjs");
 
 const BASELINE_VERSION = 1;
 const EXIT_UNITS_MISSING = 3;
@@ -213,14 +214,17 @@ function checkGroups(findings, severity) {
   return groups;
 }
 
-/** The threat model part of a check prompt. The file is read from the checkout when it is the file of the plan. */
+/**
+ * The threat model part of a check prompt. The file is read from the checkout when it is the file of the plan. A
+ * symbolic link is followed only when the plan accepted links (plan-units.cjs --accept-symlinks).
+ */
 function checkThreatModel(plan, repo) {
   const tm = plan.threat_model;
   if (!tm || typeof tm.path !== "string") return "The repository has no threat model file.";
   const name = `\`${gate.cleanText(tm.path, 400).replace(/`/g, "'")}\``;
-  const real = repo ? gate.resolveInRepo(repo, tm.path) : null;
-  if (real && fs.statSync(real).size <= LIMITS.threatModelBytes) {
-    const text = fs.readFileSync(real, "utf8");
+  const read = repo ? targetFiles.readTarget(repo, tm.path, { maxBytes: LIMITS.threatModelBytes, acceptLinks: targetFiles.linksAccepted(plan) }) : {};
+  if (read.text !== undefined) {
+    const text = read.text;
     if (crypto.createHash("sha256").update(text).digest("hex") === tm.sha256) {
       const longest = (text.match(/^`{3,}/gm) || []).reduce((n, run) => Math.max(n, run.length), 2);
       const fence = "`".repeat(longest + 1);
@@ -434,7 +438,8 @@ function merge(opts) {
     refusals, thin_units: thin, thin: units.reviewed.length >= 6 && thin * 2 >= units.reviewed.length,
     second_check: Boolean(opts.verdicts),
   };
-  const result = { version: BASELINE_VERSION, health, commit: plan.commit || null, scope: plan.scope || [], threat_model: plan.threat_model || null, summary, units, findings, not_seen_again: notSeenAgain, leads: openLeads, open, notes };
+  const result = { version: BASELINE_VERSION, health, commit: plan.commit || null, scope: plan.scope || [], threat_model: plan.threat_model || null,
+    ...(targetFiles.linkSummary(plan.symlinks) ? { symlinks: targetFiles.linkSummary(plan.symlinks) } : {}), summary, units, findings, not_seen_again: notSeenAgain, leads: openLeads, open, notes };
   const files = {};
   for (const [file, record] of Object.entries(plan.files)) if (!failed.has(record.unit)) files[file] = { blob: record.blob, unit: record.unit };
   const baseline = {
@@ -475,6 +480,7 @@ function renderReport(result, showLow = "high") {
   const steps = [h.second_check ? null : "the second check", "the cross-unit pass"].filter(Boolean);
   lines.push(`- Not in this report: ${steps.join(", ")}, and the other steps of \`Choose a workflow\` in SKILL.md. Each has its own report.`);
   lines.push(`- Commit: ${result.commit ? code(result.commit) : "not known"}. Scope: ${scopeText(result.scope, code)}.`);
+  if (targetFiles.linkReport(result.symlinks)) lines.push(`- ${targetFiles.linkReport(result.symlinks)}.`);
   lines.push(`- Units: ${summary.units.total}. Reviewed in this audit: ${summary.units.reviewed}. Carried over from the baseline: ${summary.units.carried}. Not reviewed: ${summary.units.failed}.`);
   lines.push(`- Severity: ${gate.SEVERITIES.slice().reverse().map((s) => `${s} ${summary.by_severity[s]}`).join(", ")}.`);
   if (!result.threat_model) lines.push("- The repository has no threat model file. Each reviewer inferred the attackers from the code.");

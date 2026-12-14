@@ -6,12 +6,13 @@ const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const { advise, parseArgs, render } = require("./advise.cjs");
 
-function repoWith(files) {
+function repoWith(files, { git = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
   for (const [name, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), content);
   }
+  if (!git) return dir;
   spawnSync("git", ["init", "-q"], { cwd: dir });
   spawnSync("git", ["add", "."], { cwd: dir });
   spawnSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "x"], { cwd: dir });
@@ -194,4 +195,131 @@ test("a full audit asks whether the code is high-stakes and offers the second un
   const asked = advise(parseArgs(["--repo", repo])).questions.filter((q) => /second unit pass|--also/.test(q));
   assert.equal(asked.length, 1);
   assert.match(asked[0], /second full audit into another directory[^?]*final-report\.cjs --also/);
+});
+
+// A proxy configuration with five routes: enough for the entry-point pass (ENTRY_CONFIG_ROUTES).
+const NGINX = Array.from({ length: 5 }, (_, i) => `server {\n  location /r${i}/ {\n    proxy_pass http://upstream;\n  }\n}`).join("\n");
+
+test("route configuration outside the effective scope adds no route and no entry-point pass", () => {
+  const files = { "src/lib.js": "export const a = 1;\n", "deploy/nginx.conf": NGINX };
+  const all = advise(parseArgs(["--repo", repoWith(files)]));
+  assert.equal(all.signals.configRoutes, 5);
+  assert.deepEqual(all.signals.configFiles, ["deploy/nginx.conf"]);
+  assert.ok(all.steps.some((s) => s.step === "entry-point pass"));
+  for (const args of [["--scope", "src"], ["--exclude", "deploy"]]) {
+    const a = advise(parseArgs(["--repo", repoWith(files), ...args]));
+    assert.equal(a.signals.configRoutes, 0, args.join(" "));
+    assert.deepEqual(a.signals.configFiles, [], args.join(" "));
+    assert.ok(!a.steps.some((s) => s.step === "entry-point pass"), args.join(" "));
+  }
+});
+
+test("--scope . keeps the filter that skips dependencies and fixtures", () => {
+  const repo = repoWith({ "src/a.py": "X = 1\n", "node_modules/dep/nginx.conf": NGINX, "fixtures/nginx.conf": NGINX });
+  assert.equal(advise(parseArgs(["--repo", repo, "--scope", "."])).signals.configRoutes, 0, "`.` is the whole repository, not a named path");
+  assert.equal(advise(parseArgs(["--repo", repo, "--scope", "node_modules"])).signals.configRoutes, 5, "a named dependency directory is read");
+});
+
+test("a route configuration that the user names counts in a directory that the default filter skips", () => {
+  const repo = repoWith({ "src/a.py": "X = 1\n", "fixtures/nginx.conf": NGINX });
+  assert.equal(advise(parseArgs(["--repo", repo])).signals.configRoutes, 0, "fixtures are not the repository's own configuration");
+  for (const scope of ["fixtures", "fixtures/nginx.conf"]) {
+    const named = advise(parseArgs(["--repo", repo, "--scope", scope]));
+    assert.equal(named.signals.configRoutes, 5, scope);
+    assert.deepEqual(named.signals.configFiles, ["fixtures/nginx.conf"], scope);
+    assert.ok(named.steps.some((s) => s.step === "entry-point pass"), scope);
+  }
+});
+
+test("route configuration counts in a directory that is not a git checkout, and one too large to read is reported", () => {
+  const noGit = advise(parseArgs(["--repo", repoWith({ "a.py": "X = 1\n", "deploy/nginx.conf": NGINX }, { git: false })]));
+  assert.equal(noGit.signals.configRoutes, 5);
+  assert.deepEqual(noGit.signals.configFiles, ["deploy/nginx.conf"]);
+  assert.ok(!noGit.warnings.some((w) => /Route advice may be incomplete/.test(w)), "a walk of a plain directory is not a gap");
+  const big = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "deploy/ingress.yaml": `routes:\n${"  - path: /x\n".repeat(40000)}` })]));
+  assert.equal(big.signals.configRoutes, 0);
+  assert.ok(big.warnings.some((w) => /Route advice may be incomplete: 1 router or proxy configuration file is larger than 400000 bytes/.test(w)), big.warnings.join(" | "));
+  // A .git that git cannot read is a checkout whose files git could not list: the walk misses ignored files.
+  const broken = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
+  fs.mkdirSync(path.join(broken, ".git"));
+  fs.writeFileSync(path.join(broken, ".git", "junk"), "not a repository\n");
+  fs.mkdirSync(path.join(broken, "deploy"));
+  fs.writeFileSync(path.join(broken, "deploy", "nginx.conf"), NGINX);
+  const brokenGit = advise(parseArgs(["--repo", broken]));
+  assert.equal(brokenGit.signals.configRoutes, 5);
+  assert.ok(brokenGit.warnings.some((w) => /git could not list the files of this checkout/.test(w)), brokenGit.warnings.join(" | "));
+  // An empty checkout has nothing to list, and is not a gap.
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "advise-"));
+  spawnSync("git", ["init", "-q"], { cwd: empty });
+  assert.ok(!advise(parseArgs(["--repo", empty])).warnings.some((w) => /Route advice may be incomplete/.test(w)));
+  // A large file with no configuration name counts when its head holds a routes key.
+  const unnamed = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "deploy/values.yaml": `routes:\n${"  - path: /x\n".repeat(40000)}` })]));
+  assert.equal(unnamed.signals.configRoutes, 0);
+  assert.ok(unnamed.warnings.some((w) => /Route advice may be incomplete: 1 router or proxy configuration file is larger than 400000 bytes/.test(w)), unnamed.warnings.join(" | "));
+  // A large file that is not a configuration, such as a lockfile, is not an unread route configuration.
+  const lockfile = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "package-lock.json": JSON.stringify({ packages: Object.fromEntries(Array.from({ length: 12000 }, (_, i) => [`node_modules/p${i}`, { version: "1.0.0", resolved: `https://registry.npmjs.org/p${i}/-/p${i}-1.0.0.tgz` }])) }) })]));
+  assert.ok(!lockfile.warnings.some((w) => /Route advice may be incomplete/.test(w)), lockfile.warnings.join(" | "));
+  // A pretty-printed lockfile whose head names a dependency called routes is still not a route configuration.
+  const pretty = advise(parseArgs(["--repo", repoWith({ "src/a.py": "X = 1\n", "package-lock.json": JSON.stringify({ packages: { "": { dependencies: { routes: "^2.1.0" } }, ...Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`node_modules/p${i}`, { version: "1.0.0" }])) } }, null, 2) })]));
+  assert.ok(!pretty.warnings.some((w) => /Route advice may be incomplete/.test(w)), pretty.warnings.join(" | "));
+  // A tracked configuration deleted from the worktree is gone, not unreadable.
+  const gone = repoWith({ "src/a.py": "X = 1\n", "deploy/nginx.conf": NGINX });
+  fs.rmSync(path.join(gone, "deploy", "nginx.conf"));
+  assert.ok(!advise(parseArgs(["--repo", gone])).warnings.some((w) => /Route advice may be incomplete/.test(w)));
+});
+
+test("a link to a route configuration follows the user's choice: not read with --skip-symlinks, read with --accept-symlinks", (t) => {
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "advise-outside-"));
+  fs.writeFileSync(path.join(outside, "nginx.conf"), NGINX);
+  const repo = repoWith({ "src/a.py": "X = 1\n" });
+  let linked = true;
+  try { fs.symlinkSync(path.join(outside, "nginx.conf"), path.join(repo, "nginx-link.conf")); } catch { linked = false; }
+  if (!linked) return t.skip("this platform does not create a symbolic link");
+  spawnSync("git", ["add", "."], { cwd: repo });
+  spawnSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "link"], { cwd: repo });
+  const skipped = advise(parseArgs(["--repo", repo, "--skip-symlinks"]));
+  assert.equal(skipped.signals.configRoutes, 0, "a link that the user skips adds no route");
+  assert.ok(!skipped.warnings.some((w) => /Route advice may be incomplete/.test(w)), "a skipped link is the user's choice, not a gap");
+  const accepted = advise(parseArgs(["--repo", repo, "--accept-symlinks"]));
+  assert.equal(accepted.signals.configRoutes, 5, "a link that the user accepts is read");
+});
+
+test("the container reminder: each sign is found, none on a plain host, and a broken probe is no sign", () => {
+  const { containerSigns } = require("./advise.cjs");
+  const none = () => false;
+  const noFile = () => { throw new Error("ENOENT"); };
+  assert.deepEqual(containerSigns({}, none, noFile), []);
+  assert.deepEqual(containerSigns({}, none, () => "0::/\n"), []);
+  assert.deepEqual(containerSigns({ SECURITY_AUDIT_CONTAINER: "1" }, none, noFile), ["SECURITY_AUDIT_CONTAINER=1"]);
+  assert.deepEqual(containerSigns({ SECURITY_AUDIT_CONTAINER: "0" }, none, noFile), []);
+  assert.deepEqual(containerSigns({ CI: "true" }, none, noFile), ["CI"]);
+  assert.deepEqual(containerSigns({ container: "podman" }, none, noFile), ["container=podman"]);
+  assert.deepEqual(containerSigns({ KUBERNETES_SERVICE_HOST: "10.0.0.1" }, none, noFile), ["Kubernetes"]);
+  assert.deepEqual(containerSigns({}, (f) => f === "/.dockerenv", noFile), ["/.dockerenv"]);
+  assert.deepEqual(containerSigns({}, (f) => f === "/run/.containerenv", noFile), ["/run/.containerenv"]);
+  assert.deepEqual(containerSigns({}, none, () => "12:pids:/docker/abc\n"), ["container cgroup"]);
+  assert.deepEqual(containerSigns({}, () => { throw new Error("EACCES"); }, noFile), []);
+});
+
+test("the advice warns first when no container sign is found, and not when one is", () => {
+  const repo = repoWith({ "src/a.py": "def add(a, b):\n    return a + b\n" });
+  const saved = { ...process.env };
+  try {
+    for (const k of ["SECURITY_AUDIT_CONTAINER", "CI", "container", "KUBERNETES_SERVICE_HOST"]) delete process.env[k];
+    const a = advise(parseArgs(["--repo", repo]));
+    if (a.container.length === 0) assert.match(a.warnings[0], /No sign of a container or VM/);
+    // The reminder is the first thing the user sees: after the header lines, before the steps, and not again under Warnings.
+    const { CONTAINER_WARNING } = require("./advise.cjs");
+    const text = render({ ...a, container: [], warnings: [CONTAINER_WARNING, "Another warning."] });
+    assert.ok(text.indexOf(`Warning: ${CONTAINER_WARNING}`) > 0 && text.indexOf(`Warning: ${CONTAINER_WARNING}`) < text.indexOf("Run, in this order:"), text);
+    assert.equal(text.split(CONTAINER_WARNING).length, 2, "printed once");
+    assert.match(text, /Warnings:\n {2}- Another warning\./);
+    process.env.SECURITY_AUDIT_CONTAINER = "1";
+    const b = advise(parseArgs(["--repo", repo]));
+    assert.ok(b.container.includes("SECURITY_AUDIT_CONTAINER=1"));
+    assert.ok(!b.warnings.some((w) => /No sign of a container/.test(w)));
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
 });
