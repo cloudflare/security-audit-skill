@@ -103,6 +103,7 @@ const classes = require("../attack-classes.cjs");
 const planner = require("./plan-units.cjs");
 const orgContext = require("../org-context.cjs");
 const parsers = require("../deps/parsers.cjs");
+const targetFiles = require("../target-files.cjs");
 
 const DATA_MARKER = "=== CROSS-UNIT DATA ===";
 const LIFECYCLE_MARKER = "=== LIFECYCLE DATA ===";
@@ -333,8 +334,10 @@ const README_KIND = 4;
  * CLAUDE.md, docs and design records, and the security sections of README files. A statement is a sentence of a line,
  * a paragraph, or a bullet that has an invariant word and names a security term. At most INVARIANTS.statements, and
  * INVARIANTS.bytes of text. The line of a statement is the first line of its paragraph or bullet.
+ * A document that is a symbolic link is read only with `acceptLinks` (plan.json `symlinks.accepted`); else its path
+ * goes into `skipped`.
  */
-function statedInvariants(repo) {
+function statedInvariants(repo, { acceptLinks = false, skipped = [] } = {}) {
   const docs = [];
   for (const f of planner.listFiles(repo).files) {
     if (/(^|\/)(node_modules|vendor|third_party|\.git)\//.test(f) || /changelog/i.test(f)) continue;
@@ -346,11 +349,9 @@ function statedInvariants(repo) {
   const seen = new Set();
   for (const doc of docs.slice(0, INVARIANTS.files)) {
     if (byKind[doc.kind].length >= INVARIANTS.statements) continue;
-    let text;
-    try {
-      if (fs.statSync(path.join(repo, doc.file)).size > INVARIANTS.fileBytes) continue;
-      text = fs.readFileSync(path.join(repo, doc.file), "utf8");
-    } catch { continue; }
+    const read = targetFiles.readTarget(repo, doc.file, { maxBytes: INVARIANTS.fileBytes, acceptLinks });
+    if (read.text === undefined) { if (read.skip === targetFiles.SKIP_LINK) skipped.push(doc.file); continue; }
+    const text = read.text;
     // A block is a paragraph, a bullet with its continuation lines, or a table row; a statement is one sentence of it.
     const blocks = [];
     let fence = false;
@@ -905,7 +906,8 @@ function depSourceCommands(plan, depsFile, deps, repo) {
   if (!plan.recommended.length) return null;
   const dir = path.dirname(path.resolve(depsFile));
   const src = (deps.sources && deps.sources.dir) || path.join(dir, "src");
-  const base = ["node", path.join(__dirname, "..", "deps", "scan-deps.cjs"), "--repo", path.resolve(repo || deps.repo || ".")];
+  // scan-deps.cjs records the decision of the user on symbolic links in deps.json: the commands carry it.
+  const base = ["node", path.join(__dirname, "..", "deps", "scan-deps.cjs"), "--repo", path.resolve(repo || deps.repo || "."), ...(deps.accept_symlinks === true ? ["--accept-symlinks"] : [])];
   const named = [...new Set(plan.recommended.map((e) => e.package))].flatMap((n) => ["--fetch-package", n]);
   return { sources: src, sizes: [...base, "--out", path.join(dir, "sizes"), "--sizes", ...named, "--yes"].map(shellWord).join(" "),
     fetch: [...base, "--out", path.join(dir, "round2"), "--fetch-sources", src, ...named, "--yes"].map(shellWord).join(" ") };
@@ -959,7 +961,7 @@ function usesPackage(text, ecosystem, name) {
  * with the files that import it among the files of the findings, leads, open conditions, and entry points, and the
  * ids of those items (also an item whose text names the package). Sorted by the number of items, direct first.
  */
-function parserCandidates(repo, report, deps, entries) {
+function parserCandidates(repo, report, deps, entries, acceptLinks = false) {
   const groups = new Map();
   for (const p of deps.packages || []) {
     if (!p || p.private || p.name === "stdlib") continue;
@@ -983,10 +985,8 @@ function parserCandidates(repo, report, deps, entries) {
   const texts = new Map();
   const textOf = (file) => {
     if (!texts.has(file)) {
-      let text = null;
-      const real = file ? gate.resolveInRepo(repo, file) : null;
-      try { if (real && fs.statSync(real).size <= DEP_PARSERS.fileBytes) text = fs.readFileSync(real, "utf8"); } catch { text = null; }
-      texts.set(file, text);
+      const read = file ? targetFiles.readTarget(repo, file, { maxBytes: DEP_PARSERS.fileBytes, acceptLinks }) : {};
+      texts.set(file, read.text === undefined ? null : read.text);
     }
     return texts.get(file);
   };
@@ -1012,7 +1012,7 @@ function writeDepParsers(opts) {
   if (!Array.isArray(deps.packages)) throw new Error(`${opts.depParsers} is not a deps.json of deps/scan-deps.cjs`);
   for (const dir of opts.context) if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`--context ${dir} is not a directory`);
   const entries = opts.entryGroups ? entryReplies(opts.entryGroups) : [];
-  const chosen = parserCandidates(opts.repo, report, deps, entries).slice(0, DEP_PARSERS.prompts);
+  const chosen = parserCandidates(opts.repo, report, deps, entries, targetFiles.linksAccepted(plan)).slice(0, DEP_PARSERS.prompts);
   fs.mkdirSync(opts.out, { recursive: true });
   const instructions = fs.readFileSync(opts.instructions || path.join(__dirname, "dep-parser.md"), "utf8");
   const sections = classes.reviewerSection(path.join(__dirname, ".."));
@@ -1039,7 +1039,7 @@ function writeDepParsers(opts) {
   if (missing.length) {
     const dir = path.dirname(path.resolve(opts.depParsers));
     const named = missing.flatMap((n) => ["--fetch-package", n]);
-    const base = ["node", path.join(__dirname, "..", "deps", "scan-deps.cjs"), "--repo", path.resolve(opts.repo)];
+    const base = ["node", path.join(__dirname, "..", "deps", "scan-deps.cjs"), "--repo", path.resolve(opts.repo), ...(deps.accept_symlinks === true || targetFiles.linksAccepted(plan) ? ["--accept-symlinks"] : [])];
     process.stderr.write(`cross-unit: next: the source of ${missing.join(", ")} is not in a --context directory. The agent then reads only the use. Fetching is optional: ask the user, with the sizes:\n  ${[...base, "--out", path.join(dir, "sizes"), "--sizes", ...named, "--yes"].map(shellWord).join(" ")}\n  ${[...base, "--out", path.join(dir, "parsers"), "--fetch-sources", (deps.sources && deps.sources.dir) || path.join(dir, "src"), ...named, "--yes"].map(shellWord).join(" ")}\nThen write the prompts again with --context <that --fetch-sources directory>.\n`);
   }
   return 0;
@@ -1054,7 +1054,9 @@ function writePackets(opts) {
   const context = orgContext.readContext(opts.repo, opts.orgContext);
   if (context && context.skipped.length) process.stderr.write(`cross-unit: ${context.source}: ${context.skipped.length} topics without a Signals: line with words or without text are not used: ${context.skipped.slice(0, 5).join(", ")}\n`);
   // The stated invariants (lens 3) ride in the prompts of round 1; round 2 takes those that round 1 left unresolved.
-  const stated = opts.advisories || !opts.repo ? [] : statedInvariants(opts.repo);
+  const linkDocs = [];
+  const stated = opts.advisories || !opts.repo ? [] : statedInvariants(opts.repo, { acceptLinks: targetFiles.linksAccepted(plan), skipped: linkDocs });
+  if (linkDocs.length) process.stderr.write(`cross-unit: ${linkDocs.length} documents are symbolic links and were not read for stated invariants (plan.json: links not accepted): ${linkDocs.slice(0, 5).map((f) => gate.cleanText(f, 200)).join(", ")}\n`);
   const all = collectItems(report, plan);
   const advisories = opts.advisories ? chosenAdvisories(readJson(opts.advisories, "deps").advisories, opts.allAdvisories) : null;
   const previous = opts.unresolved ? readJson(opts.unresolved, "first round") : null;

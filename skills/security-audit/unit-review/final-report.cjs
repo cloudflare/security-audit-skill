@@ -264,6 +264,7 @@ function build(opts) {
     version: 1, commit: unit.data.commit || null, model: health.model || null, skill_version: health.skill_version || null,
     steps: { unit: unit.data.summary.units, second_check: checked, passes: [...kinds], dependency_check: Boolean(deps), not_run: notRun, nothing_to_do: nothingToDo },
     lenses: lens,
+    ...(unit.data.symlinks && unit.data.symlinks.accepted === true ? { symlinks: { accepted: true, links: Number(unit.data.symlinks.links) || 0 } } : {}),
     scope: { paths: scope, out_of_scope: outside },
     location_check: location,
     findings,
@@ -339,7 +340,7 @@ function mergeRuns(runs) {
     }
   });
 
-  const info = runs.map(({ dir, report: r }, i) => ({ run: i + 1, dir, commit: r.commit, model: r.model, skill_version: r.skill_version, steps: r.steps, lenses: r.lenses, scope: r.scope, gaps: r.gaps }));
+  const info = runs.map(({ dir, report: r }, i) => ({ run: i + 1, dir, commit: r.commit, model: r.model, skill_version: r.skill_version, steps: r.steps, lenses: r.lenses, scope: r.scope, gaps: r.gaps, ...(r.symlinks ? { symlinks: r.symlinks } : {}) }));
   const commits = [...new Set(info.map((x) => x.commit))];
   const gaps = [];
   if (commits.length > 1) gaps.push(`The runs audited different commits (${info.map((x) => `run ${x.run} ${x.commit || "not known"}`).join(", ")}): a finding of one run can be absent at the commit of another.`);
@@ -368,6 +369,7 @@ function runHeader(r, code) {
   if (r.steps.not_run.length) lines.push(`- Not run: ${r.steps.not_run.join("; ")}.`);
   if ((r.steps.nothing_to_do || []).length) lines.push(`- Ran, nothing to do (the script wrote no prompt): ${r.steps.nothing_to_do.join("; ")}.`);
   if (r.lenses) lines.push(`- Lenses: ${lensText(r.lenses)}.`);
+  if (r.symlinks && r.symlinks.links > 0) lines.push(`- ${r.symlinks.links} symbolic links followed with --accept-symlinks (user decision).`);
   if (r.scope && r.scope.paths.length) lines.push(`- Scope: ${planner.scopeText(r.scope.paths, code)}. ${r.scope.out_of_scope ? `${r.scope.out_of_scope} finding${r.scope.out_of_scope === 1 ? "" : "s"} of the passes at a file outside the scope ${r.scope.out_of_scope === 1 ? "is" : "are"} not in this report.` : "No finding of a pass is outside it."}`);
   return lines;
 }
@@ -379,6 +381,8 @@ function runsHeader(r, code) {
     const s = x.steps;
     lines.push(`- Run ${x.run} (${code(x.dir)}): commit ${x.commit ? code(x.commit) : "not known"}, model ${x.model ? code(x.model) : "not recorded"}, skill ${x.skill_version ? code(x.skill_version) : "not known"}. Steps: unit review (${s.unit.reviewed} of ${s.unit.total} units); ${s.second_check ? "second check" : "no second check"}; ${stepList(s)}.${s.not_run.length ? ` Not run: ${s.not_run.join("; ")}.` : ""}${x.scope && x.scope.paths.length ? ` Scope: ${x.scope.paths.map(code).join(", ")}.` : ""}`);
   }
+  const linked = r.runs.filter((x) => x.symlinks && x.symlinks.links > 0);
+  if (linked.length) lines.push(`- Symbolic links followed with --accept-symlinks (user decision) in run ${linked.map((x) => `${x.run} (${x.symlinks.links})`).join(", ")}.`);
   if (new Set(r.runs.map((x) => x.commit)).size > 1) lines.push("- **Warning:** the runs audited different commits. Read each finding at the commit of its run.");
   return lines;
 }
