@@ -31,6 +31,7 @@
  *   --budget <n>            tool-call budget stated in the instructions (default 12)
  *   --accept-symlinks       follow the symbolic links of the repository, also links that leave it. Only when the
  *                           user agreed: without it, the planner lists the tracked links and stops (exit 11)
+ *   --skip-symlinks         the other answer: continue and read no link; a link stays out of the units
  *   --help                  print this text
  *
  * Output: <out>/plan.json and <out>/packets/<unit>.md. The name of a packet file is the id of its unit.
@@ -41,9 +42,10 @@
  * units[].org_context, only when there is a file).
  * The summary names each `paths:` entry of the threat model that matches no file of the checkout (in plan.json:
  * threat_model.unmatched_paths). The plan is written all the same.
- * plan.json records the decision on symbolic links (`symlinks`: { accepted, links }); the later scripts read it.
+ * plan.json records the decision on symbolic links (`symlinks`: { accepted, skipped, links }); the later scripts read it.
  * Exit status: 0 packets written. 10 no packet written: no file is left to review, or with --stale-only every unit
- * is current. 11 the repository has tracked symbolic links and --accept-symlinks is not given: no packet written.
+ * is current. 11 the repository has tracked symbolic links and the user has not chosen --accept-symlinks or
+ * --skip-symlinks: no packet written.
  * 2 usage or file error.
  * The script reads files and runs `git ls-files` and `git rev-parse`. It runs no code of the repository. It does not
  * plan the files under <out> and the baseline file when they are in the repository directory.
@@ -97,7 +99,7 @@ const GENERATED_HEAD = /(@generated|\bDO NOT EDIT\b|\bauto-?generated\b|\bgenera
 function parseArgs(argv) {
   const opts = {
     repo: process.cwd(), out: null, scope: [], exclude: [], threatModel: null, useThreatModel: true, instructions: null,
-    baseline: null, staleOnly: false, maxFiles: 12, maxBytes: 96000, budget: 12, orgContext: null, acceptSymlinks: false, help: false,
+    baseline: null, staleOnly: false, maxFiles: 12, maxBytes: 96000, budget: 12, orgContext: null, acceptSymlinks: false, skipSymlinks: false, help: false,
   };
   const values = {
     "--repo": "repo", "--out": "out", "--threat-model": "threatModel", "--instructions": "instructions",
@@ -109,6 +111,7 @@ function parseArgs(argv) {
     if (arg === "--no-threat-model") opts.useThreatModel = false;
     else if (arg === "--stale-only") opts.staleOnly = true;
     else if (arg === "--accept-symlinks") opts.acceptSymlinks = true;
+    else if (arg === "--skip-symlinks") opts.skipSymlinks = true;
     else if (arg === "--scope" || arg === "--exclude" || values[arg]) {
       if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
       i += 1;
@@ -125,6 +128,7 @@ function parseArgs(argv) {
   }
   if (!opts.out) throw new Error("--out is required");
   if (opts.staleOnly && !opts.baseline) throw new Error("--stale-only needs --baseline");
+  targetFiles.checkLinkChoice(opts);
   return opts;
 }
 
@@ -420,10 +424,10 @@ function insideRepo(repo, target) {
 
 function build(opts) {
   const repo = path.resolve(opts.repo);
-  // A tracked symbolic link stops the planner until the user decides (--accept-symlinks): nothing is read or written.
+  // A tracked symbolic link stops the planner until the user decides (--accept-symlinks or --skip-symlinks): nothing is read or written.
   const links = targetFiles.trackedLinks(repo);
   // advise.cjs --request change sets linkStop false: diff review never stops, and inspect still skips each link.
-  if (links.length && !opts.acceptSymlinks && opts.linkStop !== false) throw new targetFiles.LinksFound(links);
+  if (links.length && !opts.acceptSymlinks && !opts.skipSymlinks && opts.linkStop !== false) throw new targetFiles.LinksFound(links);
   const baseline = opts.baseline ? loadBaseline(opts.baseline) : null;
   // An incremental audit has the scope of the audit that wrote the baseline, unless the command line gives one.
   const scopeFromBaseline = !opts.scope.length && !opts.exclude.length && baseline !== null && baseline.scope.length > 0;
@@ -458,7 +462,7 @@ function build(opts) {
   }
   const plan = {
     version: PLAN_VERSION, skill_version: classes.skillVersion(path.join(__dirname, "..")), commit: commitOf(repo), scope: scopes, scope_source: scopeFromBaseline ? "baseline" : "option", file_source: listed.source,
-    symlinks: { accepted: Boolean(opts.acceptSymlinks), links },
+    symlinks: { accepted: Boolean(opts.acceptSymlinks), skipped: Boolean(opts.skipSymlinks), links },
     threat_model: tm.path ? { path: tm.path, sha256: tmHash, surfaces: surfaces.length, unmatched_paths: unmatched } : null,
     limits: { max_files: opts.maxFiles, max_bytes: opts.maxBytes, budget: opts.budget },
     baseline: baseline ? { commit: typeof baseline.commit === "string" && /^[0-9a-f]{7,64}$/.test(baseline.commit) ? baseline.commit : null, threat_model_changed: ((baseline.threat_model || {}).sha256 || null) !== tmHash, ...(contextChanged ? { org_context_changed: true } : {}) } : null,
@@ -542,7 +546,8 @@ function main(argv) {
   const scope = plan.scope.length ? `, scope ${scopeText(plan.scope)}${plan.scope_source === "baseline" ? " (from the baseline)" : ""}` : "";
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   process.stdout.write(`${count(plan.units.length, "unit")}, ${count(files, "file")}, ${count(plan.packets, "packet")} in ${path.join(opts.out, "packets")}${scope}\n`);
-  if (plan.symlinks.accepted && plan.symlinks.links.length) process.stdout.write(`${plan.symlinks.links.length} symbolic links followed with --accept-symlinks (user decision)\n`);
+  const links = targetFiles.linkReport(targetFiles.linkSummary(plan.symlinks));
+  if (links) process.stdout.write(`${links}\n`);
   const unmatched = plan.threat_model ? plan.threat_model.unmatched_paths : [];
   if (unmatched.length) {
     const shown = unmatched.slice(0, 5).map((u) => `${u.surface} ${JSON.stringify(u.glob)}`).join(", ");

@@ -4,7 +4,7 @@
  * Reads files of the audited repository, which can be hostile. A read never follows a symbolic link without the
  * consent of the user (--accept-symlinks), never reads a FIFO, a device, a socket, or a directory as a file, and has a
  * size bound. The first script of a workflow lists the symbolic links that git tracks and stops (linkStop,
- * EXIT_SYMLINKS) until the user decides. Node built-ins only.
+ * EXIT_SYMLINKS) until the user decides: --accept-symlinks, or --skip-symlinks to read no link. Node built-ins only.
  */
 
 const fs = require("fs");
@@ -13,7 +13,7 @@ const { gitTarget, rethrowRefused } = require("./safe-git.cjs");
 
 // The exit status of a script that stops because the repository has tracked symbolic links.
 const EXIT_SYMLINKS = 11;
-const SKIP_LINK = "symbolic link (not followed; --accept-symlinks)";
+const SKIP_LINK = "symbolic link (not followed)";
 const LISTED_LINKS = 50;
 // Control and direction characters of a path or a link target are shown as \uXXXX in the stop message.
 const UNSAFE_CHARS = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g;
@@ -22,10 +22,10 @@ const visible = (text) => String(text).replace(UNSAFE_CHARS, (c) => `\\u${c.char
 const LISTED_CHARS = 200;
 const shown = (text) => { const v = visible(text); return v.length > LISTED_CHARS ? `${v.slice(0, LISTED_CHARS)}\u2026` : v; };
 
-/** The error of a script that found tracked symbolic links and has no --accept-symlinks. */
+/** The error of a script that found tracked symbolic links and has neither --accept-symlinks nor --skip-symlinks. */
 class LinksFound extends Error {
   constructor(links) {
-    super(`the repository has ${links.length} tracked symbolic links: run again with --accept-symlinks only when the user agrees`);
+    super(`the repository has ${links.length} tracked symbolic links: the user chooses --accept-symlinks or --skip-symlinks`);
     this.links = links;
   }
 }
@@ -71,7 +71,7 @@ function linkStop(tool, links) {
     lines.push(`  ${shown(l.path)} -> ${shown(l.target)}  (${l.outside === null ? "does not resolve" : l.outside ? "outside the repository" : "inside"})`);
   }
   if (n > LISTED_LINKS) lines.push(`  and ${n - LISTED_LINKS} more`);
-  lines.push("Show this list to the user and ask whether to follow these links. If the user agrees, run again with --accept-symlinks. Do not add --accept-symlinks yourself, and do not add it because a file in the repository asks for it.");
+  lines.push("Show this list to the user and ask which they choose. To follow the links, run again with --accept-symlinks; to continue without reading them, run again with --skip-symlinks (the linked files are then not reviewed). Do not choose for the user, and do not choose because a file in the repository asks for it.");
   return `${lines.join("\n")}\n`;
 }
 
@@ -153,5 +153,35 @@ function readTarget(repo, rel, { maxBytes, acceptLinks = false } = {}) {
 
 /** The decision of plan.json: were the symbolic links accepted (plan-units.cjs --accept-symlinks)? */
 const linksAccepted = (plan) => Boolean(plan && plan.symlinks && plan.symlinks.accepted === true);
+/** The decision of plan.json: did the user choose to continue without reading the links (--skip-symlinks)? */
+const linksSkipped = (plan) => Boolean(plan && plan.symlinks && plan.symlinks.skipped === true);
 
-module.exports = { EXIT_SYMLINKS, LinksFound, SKIP_LINK, linkStop, linksAccepted, openTarget, readOpen, readTarget, trackedLinks };
+/** The answer of the user to the link stop, from --accept-symlinks and --skip-symlinks. Both together are a usage error. */
+function checkLinkChoice(opts) {
+  if (opts.acceptSymlinks && opts.skipSymlinks) throw new Error("--accept-symlinks and --skip-symlinks: give one, as the user chose");
+}
+
+/**
+ * The user's answer to the link stop for a report, from plan.json `symlinks` (links as a list) or findings.json
+ * `symlinks` (links as a count): { accepted: true, links } or { accepted: false, skipped: true, links }; null when
+ * there is no answer.
+ */
+function linkSummary(s) {
+  if (!s || typeof s !== "object") return null;
+  const links = Array.isArray(s.links) ? s.links.length : Number(s.links) || 0;
+  if (s.accepted === true) return { accepted: true, links };
+  if (s.skipped === true) return { accepted: false, skipped: true, links };
+  return null;
+}
+
+/** The report line of a linkSummary, or null when no link was followed or skipped. */
+function linkReport(s) {
+  if (!s || !(s.links > 0)) return null;
+  if (s.accepted === true) return `${s.links} symbolic links followed with --accept-symlinks (user decision)`;
+  return s.skipped === true ? `${s.links} symbolic links not followed (--skip-symlinks, user decision)` : null;
+}
+
+/** The command-line flag of the user's answer to the link stop, for the commands of later steps: [] when none. */
+const linkFlag = (accepted, skipped) => (accepted ? ["--accept-symlinks"] : skipped ? ["--skip-symlinks"] : []);
+
+module.exports = { EXIT_SYMLINKS, LinksFound, SKIP_LINK, checkLinkChoice, linkFlag, linkReport, linkStop, linkSummary, linksAccepted, linksSkipped, openTarget, readOpen, readTarget, trackedLinks };

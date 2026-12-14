@@ -219,10 +219,13 @@ test("the advice warns first when no container sign is found, and not when one i
   try {
     for (const k of ["SECURITY_AUDIT_CONTAINER", "CI", "container", "KUBERNETES_SERVICE_HOST"]) delete process.env[k];
     const a = advise(parseArgs(["--repo", repo]));
-    if (a.container.length === 0) {
-      assert.match(a.warnings[0], /No sign of a container or VM/);
-      assert.match(render(a), /Warnings:\n {2}- No sign of a container or VM/);
-    }
+    if (a.container.length === 0) assert.match(a.warnings[0], /No sign of a container or VM/);
+    // The reminder is the first thing the user sees: after the header lines, before the steps, and not again under Warnings.
+    const { CONTAINER_WARNING } = require("./advise.cjs");
+    const text = render({ ...a, container: [], warnings: [CONTAINER_WARNING, "Another warning."] });
+    assert.ok(text.indexOf(`Warning: ${CONTAINER_WARNING}`) > 0 && text.indexOf(`Warning: ${CONTAINER_WARNING}`) < text.indexOf("Run, in this order:"), text);
+    assert.equal(text.split(CONTAINER_WARNING).length, 2, "printed once");
+    assert.match(text, /Warnings:\n {2}- Another warning\./);
     process.env.SECURITY_AUDIT_CONTAINER = "1";
     const b = advise(parseArgs(["--repo", repo]));
     assert.ok(b.container.includes("SECURITY_AUDIT_CONTAINER=1"));

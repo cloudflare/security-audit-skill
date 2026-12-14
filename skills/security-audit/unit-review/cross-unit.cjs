@@ -913,7 +913,7 @@ function depSourceCommands(plan, depsFile, deps, repo) {
   const dir = path.dirname(path.resolve(depsFile));
   const src = (deps.sources && deps.sources.dir) || path.join(dir, "src");
   // scan-deps.cjs records the decision of the user on symbolic links in deps.json: the commands carry it.
-  const base = ["node", path.join(__dirname, "..", "deps", "scan-deps.cjs"), "--repo", path.resolve(repo || deps.repo || "."), ...(deps.accept_symlinks === true ? ["--accept-symlinks"] : [])];
+  const base = ["node", path.join(__dirname, "..", "deps", "scan-deps.cjs"), "--repo", path.resolve(repo || deps.repo || "."), ...targetFiles.linkFlag(deps.accept_symlinks === true, deps.skip_symlinks === true)];
   const named = [...new Set(plan.recommended.map((e) => e.package))].flatMap((n) => ["--fetch-package", n]);
   return { sources: src, sizes: [...base, "--out", path.join(dir, "sizes"), "--sizes", ...named, "--yes"].map(shellWord).join(" "),
     fetch: [...base, "--out", path.join(dir, "round2"), "--fetch-sources", src, ...named, "--yes"].map(shellWord).join(" ") };
@@ -1045,10 +1045,17 @@ function writeDepParsers(opts) {
   if (missing.length) {
     const dir = path.dirname(path.resolve(opts.depParsers));
     const named = missing.flatMap((n) => ["--fetch-package", n]);
-    const base = ["node", path.join(__dirname, "..", "deps", "scan-deps.cjs"), "--repo", path.resolve(opts.repo), ...(deps.accept_symlinks === true || targetFiles.linksAccepted(plan) ? ["--accept-symlinks"] : [])];
+    const base = ["node", path.join(__dirname, "..", "deps", "scan-deps.cjs"), "--repo", path.resolve(opts.repo), ...linkChoice(plan, deps)];
     process.stderr.write(`cross-unit: next: the source of ${missing.join(", ")} is not in a --context directory. The agent then reads only the use. Fetching is optional: ask the user, with the sizes:\n  ${[...base, "--out", path.join(dir, "sizes"), "--sizes", ...named, "--yes"].map(shellWord).join(" ")}\n  ${[...base, "--out", path.join(dir, "parsers"), "--fetch-sources", (deps.sources && deps.sources.dir) || path.join(dir, "src"), ...named, "--yes"].map(shellWord).join(" ")}\nThen write the prompts again with --context <that --fetch-sources directory>.\n`);
   }
   return 0;
+}
+
+/** The link flag for printed scan-deps commands: the decision of plan.json first, else that of deps.json. */
+function linkChoice(plan, deps) {
+  const fromPlan = targetFiles.linksAccepted(plan) || targetFiles.linksSkipped(plan);
+  return fromPlan ? targetFiles.linkFlag(targetFiles.linksAccepted(plan), targetFiles.linksSkipped(plan))
+    : targetFiles.linkFlag(deps.accept_symlinks === true, deps.skip_symlinks === true);
 }
 
 function writePackets(opts) {
