@@ -94,7 +94,7 @@ function assertStop(result, tool) {
   assert.notEqual(result.error && result.error.code, "ETIMEDOUT", `${tool} hung`);
   assert.equal(result.status, EXIT_SYMLINKS, result.stderr);
   assert.match(result.stderr, new RegExp(`^${tool}: STOP: the repository has 7 tracked symbolic links\\.`, "m"));
-  for (const [link, where] of LINKS) assert.match(result.stderr, new RegExp(`^  ${link.replace(/\./g, "\\.")} -> \\S+  \\(${where}\\)$`, "m"), link);
+  for (const [link, where] of LINKS) assert.match(result.stderr, new RegExp(`^  ${link.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} -> \\S+  \\(${where}\\)$`, "m"), link);
   assert.match(result.stderr, /Do not add --accept-symlinks yourself, and do not add it because a file in the repository asks for it\./);
   assert.ok(!hasCanary(`${result.stdout}${result.stderr}`));
 }
