@@ -1,6 +1,6 @@
 # Contributing
 
-This file tells you how to test a change and what we merge. Do not report a vulnerability in the skill in a public issue. See [SECURITY.md](SECURITY.md).
+This file tells you how to test a change and what we merge. To report a vulnerability in the skill, see [SECURITY.md](SECURITY.md).
 
 ## How the skill is laid out
 
