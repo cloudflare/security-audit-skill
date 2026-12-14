@@ -149,24 +149,57 @@ function execution(repo) {
   return { possible, notes, emptySubmodules: empty };
 }
 
-/** The routes that the router and proxy configuration files of the checkout define, and those files. */
-function configRoutes(repo, tracked, acceptLinks = false) {
+/**
+ * The routes that the router and proxy configuration files of the checkout define, and those files. Only the files in
+ * the effective scope are read: a configuration that the audit leaves out must not add an entry-point pass. The files
+ * are the planner's own list (plan-units.cjs listFiles), so a configuration that the planner skips for unit review, and
+ * a directory that is not a git checkout, still count. Each file is read through target-files.cjs: a link only with
+ * --accept-symlinks, regular files only.
+ */
+function configRoutes(repo, listed, scopes, acceptLinks = false) {
+  // A path that the user names, to read a configuration in a directory that the filter below skips. `.` names the
+  // whole repository, not a file: it does not turn the filter off.
+  const include = planner.scopeParts(scopes).include.filter((s) => s && s !== ".");
+  const named = (file) => include.some((s) => file === s || file.startsWith(`${s}/`));
   let routes = 0;
+  let oversized = 0;
+  let unreadable = 0;
   const files = [];
-  for (const file of tracked) {
-    if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file)) continue;
-    const named = ROUTER_CONFIG.test(file);
-    if (!named && !/\.(json|ya?ml)$/i.test(file)) continue;
-    const read = targetFiles.readTarget(repo, file, { maxBytes: READ_BYTES, acceptLinks });
-    if (read.text === undefined) continue;
-    const text = read.text;
-    if (!named && !ROUTES_KEY.test(text)) continue;
+  for (const file of listed) {
+    if (!planner.inScope(file, scopes)) continue;
+    // Dependencies, vendored code, and fixtures are not the repository's own configuration, unless the user names one.
+    if (/(^|\/)(node_modules|vendor|third_party|testdata|fixtures?)\//.test(file) && !named(file)) continue;
+    const routerConfig = ROUTER_CONFIG.test(file);
+    // A lockfile is read by deps/scan-deps.cjs; a dependency named routes or match must not make it a route configuration.
+    if (!routerConfig && (!/\.(json|ya?ml)$/i.test(file) || /(^|\/)((package-lock|npm-shrinkwrap)\.json|pnpm-lock\.ya?ml)$/i.test(file))) continue;
+    const opened = targetFiles.openTarget(repo, file, { acceptLinks });
+    if (opened.skip !== undefined) {
+      // A link that is not followed is the user's choice (--skip-symlinks), not a gap. A router configuration that
+      // cannot be read otherwise (a special file, a read error) leaves the count low.
+      if (routerConfig && !opened.skip.includes(targetFiles.SKIP_LINK) && opened.skip !== "not found") unreadable += 1;
+      continue;
+    }
+    let text;
+    try {
+      if (opened.size > READ_BYTES) {
+        // A large file counts as an unread configuration only when its name or its head says that it holds routes: a
+        // large lockfile or data file is not one, and must not report an incomplete route count.
+        const buffer = Buffer.alloc(65536);
+        const head = buffer.subarray(0, fs.readSync(opened.fd, buffer, 0, 65536, 0)).toString("utf8");
+        if (routerConfig || ROUTES_KEY.test(head)) oversized += 1;
+        continue;
+      }
+      const read = targetFiles.readOpen(opened.fd, opened.size, READ_BYTES);
+      if (read.text === undefined) { if (routerConfig) unreadable += 1; continue; }
+      text = read.text;
+    } catch { if (routerConfig) unreadable += 1; continue; } finally { fs.closeSync(opened.fd); }
+    if (!routerConfig && !ROUTES_KEY.test(text)) continue;
     const n = (text.match(CONFIG_ROUTE_WORDS) || []).length;
     if (!n) continue;
     routes += n;
     files.push(file);
   }
-  return { routes, files };
+  return { routes, files, oversized, unreadable };
 }
 
 /** The lockfiles and the locked packages of the checkout (deps/scan-deps.cjs collect). Reads no network. */
@@ -249,8 +282,10 @@ function advise(opts) {
   const trustHeavy = sig.trust >= 150;
   const skipped = plan.skipped || {};
   const skip = (reason) => (Array.isArray(skipped[reason]) ? skipped[reason].length : typeof skipped[reason] === "number" ? skipped[reason] : (skipped[reason] && skipped[reason].count) || 0);
-  const tracked = git(opts.repo, ["ls-files"]).split("\n").filter(Boolean);
-  const config = opts.request === "change" ? { routes: 0, files: [] } : configRoutes(opts.repo, tracked, opts.acceptSymlinks);
+  // The route configuration of the checkout: the file list of the planner (git, or a walk when the directory is not a
+  // checkout), read in the effective scope of the plan, so that a configuration the audit leaves out counts nothing.
+  const listed = opts.request === "change" ? { files: [], source: "none" } : planner.listFiles(opts.repo);
+  const config = opts.request === "change" ? { routes: 0, files: [], oversized: 0, unreadable: 0 } : configRoutes(opts.repo, listed.files, plan.scope, opts.acceptSymlinks);
   sig.configRoutes = config.routes;
   sig.configFiles = config.files.slice(0, 6);
   // One reading of the lockfiles (deps/scan-deps.cjs) for the dependency check, the dependency parsers, and round 2.
@@ -310,6 +345,11 @@ function advise(opts) {
   const container = containerSigns();
   if (!container.length) warnings.unshift(CONTAINER_WARNING);
   if (exec.emptySubmodules.length) warnings.push(`Submodules are not checked out (${exec.emptySubmodules.join(", ")}): no unit reads them. Ask the user to check them out when they hold security code.`);
+  if (config.oversized) warnings.push(`Route advice may be incomplete: ${config.oversized} router or proxy configuration ${config.oversized === 1 ? "file is" : "files are"} larger than 400000 bytes and ${config.oversized === 1 ? "was" : "were"} not read, so the route count can be low. Give ${config.oversized === 1 ? "it" : "them"} to a reviewer with --scope when ${config.oversized === 1 ? "it" : "they"} decides a security check.`);
+  if (config.unreadable) warnings.push(`Route advice may be incomplete: ${config.unreadable} in-scope router or proxy configuration ${config.unreadable === 1 ? "file" : "files"} could not be read (a special file or a read error), so the route count can be low.`);
+  // A walk of a directory that is not a checkout is how the planner reads it too, and is complete. A walk of a directory
+  // that has a .git means git could not list the files: then ignored files and the contents of submodules are missing.
+  if (listed.files.length && listed.source === "walk" && fs.existsSync(path.join(opts.repo, ".git"))) warnings.push("Route advice may be incomplete: git could not list the files of this checkout, so the route configuration comes from a walk of the worktree, which misses ignored files and the contents of submodules.");
   if (skip("generated")) warnings.push(`The planner skips ${skip("generated")} files as generated. When a generated file is the code that runs, its template or source is the place of a defect: check that a unit reads it.`);
   if (skip("large data file")) warnings.push(`The planner skips ${skip("large data file")} large data files. A code template or a schema that drives authorization in that list is not reviewed: list them in plan.json and give them to a reviewer with --scope.`);
 
