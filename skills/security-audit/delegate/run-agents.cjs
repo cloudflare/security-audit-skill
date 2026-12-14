@@ -37,6 +37,9 @@
  *   --parallel <n>    agent processes at the same time (default 4)
  *   --timeout <s>     time limit of one process in seconds (default 1200). The process is killed at the limit.
  *   --retries <n>     new attempts for a process that ended with an error or with no reply (default 1)
+ *   --hunter          the packets are six-phase hunters: accept only one JSON object with a non-empty `units` array.
+ *                     The parent validates the units. No automatic retry (same as --retries 0); a positive --retries
+ *                     with --hunter is an argument error.
  *   --self-test       start one short agent that tries a shell command, a write, a read of a canary file outside the
  *                     allowed directories, and a fetch from a test server on 127.0.0.1, and check that only the allowed
  *                     tools ran. It fails when the agent output holds the token of the canary file or of the server, or
@@ -89,14 +92,16 @@ function opencodeArgs(opts, prompt, work, major) {
 }
 
 function parseArgs(argv) {
-  const opts = { harness: null, command: null, launcher: null, effort: null, packets: null, replies: null, repo: null, marker: null, model: null, read: [], deny: [], write: [], only: [], parallel: 4, timeout: 1200, retries: 1, selfTest: false, yes: false, help: false };
+  const opts = { harness: null, command: null, launcher: null, effort: null, packets: null, replies: null, repo: null, marker: null, model: null, read: [], deny: [], write: [], only: [], parallel: 4, timeout: 1200, retries: 1, hunter: false, selfTest: false, yes: false, help: false };
   const single = { "--packets": "packets", "--replies": "replies", "--repo": "repo", "--marker": "marker", "--model": "model", "--harness": "harness", "--command": "command", "--launcher": "launcher", "--effort": "effort" };
   const multi = { "--read": "read", "--deny": "deny", "--write": "write", "--only": "only" };
   const numbers = { "--parallel": "parallel", "--timeout": "timeout", "--retries": "retries" };
+  let retriesPositive = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (arg === "--yes") { opts.yes = true; continue; }
+    if (arg === "--hunter") { opts.hunter = true; continue; }
     if (arg === "--self-test") { opts.selfTest = true; continue; }
     if (!single[arg] && !multi[arg] && !numbers[arg]) throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
@@ -106,9 +111,14 @@ function parseArgs(argv) {
     else if (numbers[arg]) {
       const n = Number(value);
       if (!Number.isInteger(n) || n < (arg === "--retries" ? 0 : 1)) throw new Error(`${arg} needs a positive integer`);
+      if (arg === "--retries" && n > 0) retriesPositive = true;
       opts[numbers[arg]] = n;
     } else opts[single[arg]] = value;
   }
+  if (opts.hunter && retriesPositive) {
+    throw new Error("--hunter cannot be combined with a positive --retries; omit --retries or pass --retries 0");
+  }
+  if (opts.hunter) opts.retries = 0;
   if (!opts.harness) throw new Error("--harness is required: name the harness of your session (opencode, claude, codex, agy, or command). On Oh My Pi (OMP), do not use this script: use the native OMP reviewers of DELEGATION.md");
   if (!HARNESSES[opts.harness]) throw new Error(`--harness: ${Object.keys(HARNESSES).join(", ")}`);
   if ((opts.harness === "command") !== Boolean(opts.command)) throw new Error("--command goes with --harness command, and it needs one");
@@ -204,6 +214,8 @@ const HARNESSES = {
       const calls = events.filter((e) => e.type === "tool_use" && e.part).map((e) => ({ tool: e.part.tool, status: e.part.state && e.part.state.status, input: e.part.state && e.part.state.input }));
       const text = events.filter((e) => e.type === "text" && e.part && typeof e.part.text === "string").map((e) => e.part.text).join("");
       try { return { text: gate.opencodeReply(events, "agent", { exitCode: run.killed ? "killed" : run.code }), calls }; } catch (error) {
+        // A normal stop with no text event is an empty hunter reply, not an unfinished run.
+        if (run.hunter && !run.killed && run.code === 0 && error instanceof gate.OutputError && error.message === "the agent run has no result text") return { text: "", calls };
         // A run that stopped with refusal text is a refusal, not an unfinished run.
         if (error instanceof gate.OutputError) return { error: text && gate.REFUSAL.test(text) && !/"findings"/.test(text) ? gate.whyNoObject(text, "findings", "agent") : error.message, calls };
         throw error;
@@ -252,9 +264,12 @@ const HARNESSES = {
       ...["apps", "browser_use", "browser_use_external", "in_app_browser", "computer_use", "image_generation", "goals"].flatMap((f) => ["--disable", f]),
       "-c", "web_search=\"disabled\"", "-c", "mcp_servers={}",
       "-C", work, "--output-last-message", replyFile, "-m", opts.model, prompt] }),
-    reply: (raw, replyFile) => {
-      const text = fs.existsSync(replyFile) ? fs.readFileSync(replyFile, "utf8") : "";
-      return text.trim() ? { text } : { error: gate.whyNoObject("", "findings", "agent") };
+    reply: (raw, replyFile, run = {}) => {
+      const exists = fs.existsSync(replyFile);
+      const text = exists ? fs.readFileSync(replyFile, "utf8") : "";
+      if (text.trim()) return { text };
+      if (exists && run.hunter && !run.killed && run.code === 0) return { text: "" };
+      return { error: gate.whyNoObject("", "findings", "agent") };
     },
     // The read-only sandbox does not limit reads: the self-test reports a read of its canary file and does not fail on
     // it (DELEGATION.md, `The limits of each agent`).
@@ -313,9 +328,11 @@ const HARNESSES = {
         .replace(/\{model\}/g, shellQuote(opts.model || "")).replace(/\{effort\}/g, shellQuote(effortOf(opts))).replace(/\{workdir\}/g, shellQuote(work));
       return { cmd: "/bin/sh", args: ["-c", line] };
     },
-    reply: (raw) => {
+    reply: (raw, _replyFile, run = {}) => {
       const text = fs.existsSync(raw) ? fs.readFileSync(raw, "utf8") : "";
-      return text.trim() ? { text } : { error: gate.whyNoObject("", "findings", "agent") };
+      if (text.trim()) return { text };
+      if (run.hunter && !run.killed && run.code === 0) return { text: "" };
+      return { error: gate.whyNoObject("", "findings", "agent") };
     },
     readTools: null, writeTools: null,
   },
@@ -382,8 +399,21 @@ function launch(opts, fallback) {
 // cross-unit agents (resolutions), lifecycle and entry-point inventories (families, entries).
 const RESULT_FIELDS = ["findings", "verdicts", "resolutions", "families", "entries"];
 
+/** Why a hunter reply text is not usable at the transport boundary; null when it is usable. */
+function hunterReplyProblem(text) {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) return "the hunter reply is empty";
+  const invalid = "the hunter reply must be exactly one JSON object with a non-empty `units` array";
+  let value;
+  try { value = JSON.parse(trimmed); } catch { return invalid; }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return invalid;
+  if (!Object.prototype.hasOwnProperty.call(value, "units") || !Array.isArray(value.units) || value.units.length === 0) return invalid;
+  return null;
+}
+
 /** Why a reply text is not usable, by the parse of the merges (gate.cjs extractObject); null when it is usable. */
-function invalidReply(text) {
+function invalidReply(text, { hunter = false } = {}) {
+  if (hunter) return hunterReplyProblem(text);
   const named = RESULT_FIELDS.filter((f) => text.includes(`"${f}"`));
   for (const field of named) {
     try { gate.extractObject(text, field, "agent"); return null; } catch (error) { if (!(error instanceof gate.OutputError)) throw error; }
@@ -467,7 +497,7 @@ async function runAgent(opts, prompt, rawFile) {
       if (child.stdout) child.stdout.destroy();
       try { fs.closeSync(out); } catch { /* closed */ }
       try { fs.closeSync(err); } catch { /* closed */ }
-      resolve({ code, killed, reply: harness.reply(rawFile, replyFile, { code, killed }) });
+      resolve({ code, killed, reply: harness.reply(rawFile, replyFile, { code, killed, hunter: opts.hunter }) });
     };
     child.on("error", () => done(127));
     // "exit", not "close": a process that the agent started (a daemon, or one that escaped the process group) can keep
@@ -519,11 +549,12 @@ async function runAll(opts) {
   fs.writeFileSync(path.join(opts.replies, "run-agents.json"), `${JSON.stringify({ harness: opts.harness, model: opts.model || null, effort: recordedEffort, parallel: opts.parallel, timeout: opts.timeout }, null, 2)}\n`);
   const queue = [...todo];
   const failed = [];
+  const retryLimit = opts.hunter ? 0 : opts.retries;
   const worker = async () => {
     for (let name = queue.shift(); name; name = queue.shift()) {
       const packet = path.join(opts.packets, `${name}.md`);
       let done = false;
-      for (let attempt = 0; attempt <= opts.retries && !done; attempt += 1) {
+      for (let attempt = 0; attempt <= retryLimit && !done; attempt += 1) {
         const raw = path.join(opts.replies, "raw", `${name}${attempt ? `.attempt${attempt + 1}` : ""}.jsonl`);
         const started = Date.now();
         const run = await runAgent(opts, promptFor(opts, packet), raw);
@@ -531,6 +562,33 @@ async function runAll(opts) {
         const secs = Math.round((Date.now() - started) / 1000);
         const denied = forbidden(opts, reply.calls);
         if (denied.length) { log(opts, `${name}: STOPPED, a tool outside the allowed set ran (${denied.map((c) => c.tool).join(", ")}); the reply is not saved`); break; }
+        if (opts.hunter) {
+          if (run.killed || run.code !== 0) {
+            const why = reply.error || (run.killed ? "the agent run hit the time limit" : `the agent process ended with an error (exit ${run.code})`);
+            log(opts, `${name}: no reply (${run.killed ? "time limit" : `exit ${run.code}`}: ${why}, ${secs} s)`);
+            continue;
+          }
+          if (reply.error !== undefined || reply.text === undefined) {
+            const why = reply.error || "no result";
+            log(opts, `${name}: no reply (exit ${run.code}: ${why}, ${secs} s)`);
+            continue;
+          }
+          if (!reply.text.trim()) {
+            log(opts, `${name}: no reply (empty hunter reply, ${secs} s)`);
+            continue;
+          }
+          const why = invalidReply(reply.text, { hunter: true });
+          if (why) {
+            const kept = `${raw.replace(/\.jsonl$/, "")}.invalid.txt`;
+            fs.writeFileSync(kept, reply.text);
+            log(opts, `${name}: no reply (invalid hunter reply: ${why}, ${secs} s)`);
+            continue;
+          }
+          fs.writeFileSync(path.join(opts.replies, `${name}.txt`), reply.text, { flag: "wx" });
+          log(opts, `${name}: reply saved (${secs} s${reply.calls ? `, ${reply.calls.length} tool calls` : ""})`);
+          done = true;
+          continue;
+        }
         // A reply that holds no result object that the merge can read (for example {"error": ...}, or JSON that is cut
         // off or broken) is not a review: it is no reply, and it is retried. Its text stays in raw/ for debugging.
         if (reply.text !== undefined) {
