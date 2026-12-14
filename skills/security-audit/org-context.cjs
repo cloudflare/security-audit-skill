@@ -11,6 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { codeWords } = require("./attack-classes.cjs");
+const targetFiles = require("./target-files.cjs");
 
 // The path of the file in a repository, from its root.
 const REPO_FILE = ".security-audit/context.md";
@@ -41,18 +42,20 @@ function parseContext(text) {
 
 /**
  * The context file of a run, or null: the file of `explicit` (an error when it cannot be read), else REPO_FILE in
- * `repo` when it is a file there. Returns { source, text, sha256, topics, skipped }; `source` is the name that a packet shows.
+ * `repo` when it is a regular file there (a symbolic link only with `acceptLinks`, as for every file of the target).
+ * Returns { source, text, sha256, topics, skipped }; `source` is the name that a packet shows.
  */
-function readContext(repo, explicit) {
+function readContext(repo, explicit, { acceptLinks = false } = {}) {
   let text;
   let source;
   if (explicit) {
     try { text = fs.readFileSync(explicit, "utf8"); } catch (error) { throw new Error(`cannot read --org-context ${explicit} (${error.code || error.message})`); }
     source = path.basename(explicit);
   } else {
-    const file = repo ? path.join(repo, REPO_FILE) : null;
-    if (!file || !fs.existsSync(file) || !fs.lstatSync(file).isFile()) return null;
-    text = fs.readFileSync(file, "utf8");
+    if (!repo) return null;
+    const read = targetFiles.readTarget(repo, REPO_FILE, { maxBytes: 1024 * 1024, acceptLinks });
+    if (read.skip !== undefined) return null;
+    text = read.text;
     source = REPO_FILE;
   }
   return fromText(source, text);
