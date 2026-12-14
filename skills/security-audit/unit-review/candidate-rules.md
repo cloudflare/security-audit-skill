@@ -21,3 +21,5 @@ These are not reasons to drop:
 - A step is a default of a framework or a server, not a line of code. When the code holds the configuration of a framework or a server, check the security defaults that the configuration does not override: CSRF protection and its exemptions, debug or development modes, session cookie flags, CORS, admin interfaces, and host checks. A section `Framework security defaults` lists them when the planner knows the framework. Cite the line of the configuration, or the configuration file where the setting is absent, and the default of the framework, and name the default as the inferred step in `path`.
 
 Record each candidate that you drop where your output allows it, with the reason and the line that decides: in `notes` for a unit reviewer, and as a resolution with the verdict `no-defect` and an `evidence` line for the agents of a pass. A reader and the second check can then test the reason.
+
+{{SECRET_RULE}}
