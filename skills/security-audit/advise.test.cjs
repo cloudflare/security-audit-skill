@@ -195,3 +195,43 @@ test("a full audit asks whether the code is high-stakes and offers the second un
   assert.equal(asked.length, 1);
   assert.match(asked[0], /second full audit into another directory[^?]*final-report\.cjs --also/);
 });
+
+test("the container reminder: each sign is found, none on a plain host, and a broken probe is no sign", () => {
+  const { containerSigns } = require("./advise.cjs");
+  const none = () => false;
+  const noFile = () => { throw new Error("ENOENT"); };
+  assert.deepEqual(containerSigns({}, none, noFile), []);
+  assert.deepEqual(containerSigns({}, none, () => "0::/\n"), []);
+  assert.deepEqual(containerSigns({ SECURITY_AUDIT_CONTAINER: "1" }, none, noFile), ["SECURITY_AUDIT_CONTAINER=1"]);
+  assert.deepEqual(containerSigns({ SECURITY_AUDIT_CONTAINER: "0" }, none, noFile), []);
+  assert.deepEqual(containerSigns({ CI: "true" }, none, noFile), ["CI"]);
+  assert.deepEqual(containerSigns({ container: "podman" }, none, noFile), ["container=podman"]);
+  assert.deepEqual(containerSigns({ KUBERNETES_SERVICE_HOST: "10.0.0.1" }, none, noFile), ["Kubernetes"]);
+  assert.deepEqual(containerSigns({}, (f) => f === "/.dockerenv", noFile), ["/.dockerenv"]);
+  assert.deepEqual(containerSigns({}, (f) => f === "/run/.containerenv", noFile), ["/run/.containerenv"]);
+  assert.deepEqual(containerSigns({}, none, () => "12:pids:/docker/abc\n"), ["container cgroup"]);
+  assert.deepEqual(containerSigns({}, () => { throw new Error("EACCES"); }, noFile), []);
+});
+
+test("the advice warns first when no container sign is found, and not when one is", () => {
+  const repo = repoWith({ "src/a.py": "def add(a, b):\n    return a + b\n" });
+  const saved = { ...process.env };
+  try {
+    for (const k of ["SECURITY_AUDIT_CONTAINER", "CI", "container", "KUBERNETES_SERVICE_HOST"]) delete process.env[k];
+    const a = advise(parseArgs(["--repo", repo]));
+    if (a.container.length === 0) assert.match(a.warnings[0], /No sign of a container or VM/);
+    // The reminder is the first thing the user sees: after the header lines, before the steps, and not again under Warnings.
+    const { CONTAINER_WARNING } = require("./advise.cjs");
+    const text = render({ ...a, container: [], warnings: [CONTAINER_WARNING, "Another warning."] });
+    assert.ok(text.indexOf(`Warning: ${CONTAINER_WARNING}`) > 0 && text.indexOf(`Warning: ${CONTAINER_WARNING}`) < text.indexOf("Run, in this order:"), text);
+    assert.equal(text.split(CONTAINER_WARNING).length, 2, "printed once");
+    assert.match(text, /Warnings:\n {2}- Another warning\./);
+    process.env.SECURITY_AUDIT_CONTAINER = "1";
+    const b = advise(parseArgs(["--repo", repo]));
+    assert.ok(b.container.includes("SECURITY_AUDIT_CONTAINER=1"));
+    assert.ok(!b.warnings.some((w) => /No sign of a container/.test(w)));
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+});

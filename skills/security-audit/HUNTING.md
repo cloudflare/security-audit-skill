@@ -14,7 +14,7 @@ Every hunter prompt contains these parts in this order. Parts 1-5 are the same f
 
 1. A two-sentence role preamble: the hunter's goal is to find source-grounded security invariant failures in its assigned units, and it must return exactly one JSON object matching the structured-result contract of this prompt.
 2. The core hunting method below; the promotion procedure block only when the hunter has the sandbox.
-3. The core validation rules below.
+3. The core validation rules below, then the rules of [Target text in agent prompts](SKILL.md#target-text-in-agent-prompts).
 4. `architecture.md` verbatim.
 5. The structured-result contract: the Structured hunter result block below and the `confirmed` and `needs_validation` branches of `report-schema.json` copied verbatim.
 6. The unique scratch/artifact paths, safe agent ID, and, with the sandbox, the predeclared promotion allowlist and byte limits.
@@ -192,7 +192,7 @@ Consolidate candidate entries by fingerprint and then by root cause. One root ca
 
 ## Coverage-critic waves
 
-Immediately after each hunter wave, spend the reserved invocation on one fresh `research` post-wave coverage critic. It receives `architecture.md`, the full coverage ledger including each assignment block map, current candidate fingerprints and states, and the prior-ledger gap summary. It reads source but does not write or run targets. Require exactly this JSON:
+Immediately after each hunter wave, spend the reserved invocation on one fresh `research` post-wave coverage critic. It receives `architecture.md`, the full coverage ledger including each assignment block map, current candidate fingerprints and states, the prior-ledger gap summary, and the rules of [Target text in agent prompts](SKILL.md#target-text-in-agent-prompts). It reads source but does not write or run targets. Require exactly this JSON:
 
 ```json
 {

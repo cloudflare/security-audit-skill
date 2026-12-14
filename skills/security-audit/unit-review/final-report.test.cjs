@@ -32,6 +32,8 @@ test("one ranked list: the second check sets the severity, a refuted finding lea
   assert.equal(r.refuted.length, 1);
   assert.equal(r.open.length, 0, "round 2 resolved the item of round 1");
   assert.equal(r.gaps.length, 0);
+  assert.equal(r.status, "complete");
+  assert.deepEqual(r.coverage, { units_reviewed: 3, units_total: 3 });
   assert.match(render(r), /^# Security audit: 2 findings/);
 });
 
@@ -81,7 +83,7 @@ test("--repo: each finding gets a location check; a bad one stays in the list, h
   assert.deepEqual(r.location_check, { ok: 1, soft: 1, dependency: 0, bad: 1 });
   assert.deepEqual(r.gaps, ["1 finding cites a file or line that does not exist."]);
   const text = render(r);
-  assert.match(text, /^# Security audit \(INCOMPLETE\): 3 findings/);
+  assert.match(text, /^# Security audit \(INCOMPLETE\) — 3 of 3 source units reviewed; 3 findings/);
   assert.match(text, /- Location check against the checkout: 1 ok, 1 soft, 1 bad\./);
   assert.match(text, /## Gaps\n\n- 1 finding cites a file or line that does not exist\./);
   assert.match(text, /- \*\*Location check: bad\.\*\* path reference src\/gone\.py:4: no such file in the checkout\./);
@@ -171,7 +173,7 @@ test("four sections in order: findings ranked by the checker's severity, primiti
   const text = render(r);
   // X-5 has no second check: a gap, by step.
   assert.deepEqual(r.gaps, ["1 finding has no second check (cross-unit pass 1): run the second check of each step, then this report again."]);
-  assert.match(text, /^# Security audit \(INCOMPLETE\): 4 findings$/m);
+  assert.match(text, /^# Security audit \(INCOMPLETE\) — 3 of 3 source units reviewed; 4 findings$/m);
   assert.match(text, /^- Findings 4 \(critical 0, high 2, medium 1, low 1; 1 with the second check unclear; 1 not checked\)\. Primitives 1\. Facts for the owners 1\. Refuted and not security 2\.$/m);
   const at = ["## Findings", "## Primitives", "## Facts for the owners", "## Refuted and not security", "## Sources"].map((h) => text.indexOf(`\n${h}\n`));
   assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), `section order ${at}`);
@@ -363,4 +365,70 @@ test("the step line lists the steps in their order, separated by ;, with the dep
   fs.writeFileSync(path.join(dir, "deps", "deps.json"), JSON.stringify({ packages: [], lockfiles: [] }));
   const line = render(build({ out: dir })).split("\n").find((l) => l.startsWith("- Steps:"));
   assert.match(line, /second check; cross-unit pass; cross-unit pass, round 2; variant search; dependency check; dependency reachability\./);
+});
+
+test("incomplete report with zero reviewed source units leads with coverage, notes completed dependency lookup, and avoids 'No finding.'", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "final-zero-"));
+  fs.mkdirSync(path.join(dir, "report"));
+  fs.writeFileSync(path.join(dir, "report", "findings.json"), JSON.stringify({
+    commit: "abc",
+    health: { model: "m/x", skill_version: "123", second_check: true },
+    summary: { units: { total: 5, reviewed: 0, failed: 5 } },
+    units: { failed: [{ id: "u001" }, { id: "u002" }, { id: "u003" }, { id: "u004" }, { id: "u005" }] },
+    findings: [],
+  }));
+  fs.mkdirSync(path.join(dir, "deps"));
+  fs.writeFileSync(path.join(dir, "deps", "deps.json"), JSON.stringify({ packages: [{ name: "lodash" }], lockfiles: [{ file: "package-lock.json", packages: 1 }] }));
+  fs.mkdirSync(path.join(dir, "report", "round1"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "report", "round1", "cross-unit.json"), JSON.stringify({ kind: "round1", findings: [], resolutions: [], missing: [] }));
+
+  const r = build({ out: dir });
+  assert.equal(r.status, "incomplete");
+  assert.deepEqual(r.coverage, { units_reviewed: 0, units_total: 5 });
+
+  const text = render(r);
+  const firstLine = text.split("\n")[0];
+  assert.equal(firstLine, "# Security audit (INCOMPLETE) — 0 of 5 source units reviewed");
+  assert.doesNotMatch(firstLine, /0 findings/);
+
+  const statusIdx = text.indexOf("- Status: INCOMPLETE — 0 of 5 source units reviewed.");
+  const depIdx = text.indexOf("- Dependency advisory lookup completed.");
+  const findingsSummaryIdx = text.indexOf("- Findings 0 ");
+  assert.ok(statusIdx > 0 && depIdx > statusIdx && findingsSummaryIdx > depIdx, "status and dependency completion appear before findings totals");
+
+  const findingsSection = text.slice(text.indexOf("## Findings\n"));
+  assert.doesNotMatch(findingsSection, /\bNo finding\./);
+  assert.match(findingsSection, /No source unit was reviewed; source findings are unavailable\./);
+});
+
+test("--also: merged report with zero reviewed source units keeps status incomplete and omits '0 findings' headline", () => {
+  const makeZero = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "final-also-zero-"));
+    fs.mkdirSync(path.join(dir, "report"));
+    fs.writeFileSync(path.join(dir, "report", "findings.json"), JSON.stringify({
+      commit: "abc",
+      health: { model: "m/x", skill_version: "123", second_check: true },
+      summary: { units: { total: 5, reviewed: 0, failed: 5 } },
+      units: { failed: [{ id: "u001" }, { id: "u002" }, { id: "u003" }, { id: "u004" }, { id: "u005" }] },
+      findings: [],
+    }));
+    fs.mkdirSync(path.join(dir, "report", "round1"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "report", "round1", "cross-unit.json"), JSON.stringify({ kind: "round1", findings: [], resolutions: [], missing: [] }));
+    return dir;
+  };
+  const one = makeZero();
+  const two = makeZero();
+  const res = run(["--out", one, "--also", two]);
+  assert.equal(res.status, 3, res.stderr);
+  const r = JSON.parse(fs.readFileSync(path.join(one, "final.json"), "utf8"));
+  assert.equal(r.status, "incomplete");
+  assert.deepEqual(r.coverage, {
+    runs: [
+      { run: 1, units_reviewed: 0, units_total: 5 },
+      { run: 2, units_reviewed: 0, units_total: 5 },
+    ],
+  });
+  const text = fs.readFileSync(path.join(one, "FINAL-REPORT.md"), "utf8");
+  assert.equal(text.split("\n")[0], "# Security audit (INCOMPLETE) — 0 of 5 source units reviewed in 2 runs");
+  assert.match(text, /No source unit was reviewed; source findings are unavailable\./);
 });
