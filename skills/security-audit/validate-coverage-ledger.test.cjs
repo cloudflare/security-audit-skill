@@ -439,7 +439,7 @@ test("requires an ordinary assignment block when a planned unit is assigned", ()
   assert(errorsFor([value]).some((error) => error.includes(".ordinary_attack_class_block:")));
 });
 
-test("CLI rejects covered ordinary-class evidence with the wrong assignment block", { skip: !HAS_SAFE_INPUT_OPEN }, () => {
+test("CLI rejects covered ordinary-class evidence with the wrong assignment block", () => {
   const value = assignmentUnit("covered");
   const valid = runCli(JSON.stringify([value]));
   assert.equal(valid.status, 0, cliOutput(valid));
