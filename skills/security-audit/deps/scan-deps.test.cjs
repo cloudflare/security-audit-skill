@@ -366,3 +366,44 @@ test("a blocked network is named as a warning and an error, not read as no advis
   assert.equal(written.length, 1);
   assert.match(written[0], /^advise: WARNING: git could not start \(EPERM spawnSync git\): the harness sandbox can block it\./);
 });
+
+test("CRLF lockfiles parse identically to LF lockfiles (pnpm, yarn, Bundler, pubspec, requirements)", () => {
+  const toCrlf = (s) => s.replace(/\r?\n/g, "\r\n");
+  const pnpm = "lockfileVersion: '9.0'\npackages:\n  lodash@4.17.21:\n    resolution: {}\n";
+  const yarn = '# yarn lockfile v1\n\nlodash@^4.17.21:\n  version "4.17.21"\n';
+  const gem = "GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.8)\n\nDEPENDENCIES\n  rack\n";
+  const pubspec = 'packages:\n  http:\n    dependency: "direct main"\n    source: hosted\n    description:\n      url: "https://pub.dev"\n    version: "1.2.1"\n';
+  const req = "requests==2.32.3#inline-comment\n";
+
+  assert.deepEqual(pnpmLock(toCrlf(pnpm)), pnpmLock(pnpm));
+  assert.equal(pnpmLock(toCrlf(pnpm)).length, 1);
+  assert.deepEqual(yarnLock(toCrlf(yarn)), yarnLock(yarn));
+  assert.equal(yarnLock(toCrlf(yarn)).length, 1);
+  assert.deepEqual(gemfileLock(toCrlf(gem)), gemfileLock(gem));
+  assert.equal(gemfileLock(toCrlf(gem)).length, 1);
+  assert.deepEqual(pubspecLock(toCrlf(pubspec)), pubspecLock(pubspec));
+  assert.equal(pubspecLock(toCrlf(pubspec)).length, 1);
+  assert.deepEqual(requirements(toCrlf(req)), requirements(req));
+  assert.equal(requirements(toCrlf(req))[0].version, "2.32.3");
+
+  const repo = repoWith({
+    "pnpm-lock.yaml": toCrlf(pnpm),
+    "yarn.lock": toCrlf(yarn),
+    "Gemfile.lock": toCrlf(gem),
+    "gems.locked": toCrlf(gem),
+    "pubspec.lock": toCrlf(pubspec),
+    "requirements.txt": toCrlf(req),
+  });
+  const result = collect(parseArgs(["--repo", repo, "--out", os.tmpdir()]));
+  assert.deepEqual(
+    result.lockfiles.map((l) => [l.file, l.packages]).sort((a, b) => a[0].localeCompare(b[0])),
+    [
+      ["Gemfile.lock", 1],
+      ["gems.locked", 1],
+      ["pnpm-lock.yaml", 1],
+      ["pubspec.lock", 1],
+      ["requirements.txt", 1],
+      ["yarn.lock", 1],
+    ],
+  );
+});
