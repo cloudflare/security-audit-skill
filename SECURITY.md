@@ -1,14 +1,11 @@
 # Security
 
-Do not report a vulnerability in the skill in a public issue or PR.
+This repository is not part of a bug bounty program.
 
 ## Report a vulnerability
 
-Cloudflare's disclosure policy applies: https://www.cloudflare.com/disclosure. Use one of these private routes:
-
-- HackerOne: https://hackerone.com/cloudflare
-- Email security@cloudflare.com.
-- GitHub private vulnerability reporting for this repository: [Report a vulnerability](https://github.com/cloudflare/security-audit-skill/security/advisories/new).
+- Open a GitHub issue.
+- Or, if you prefer to report it privately, use GitHub private vulnerability reporting: [Report a vulnerability](https://github.com/cloudflare/security-audit-skill/security/advisories/new).
 
 Include:
 
