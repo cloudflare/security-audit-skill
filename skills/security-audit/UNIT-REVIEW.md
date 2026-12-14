@@ -51,7 +51,7 @@ A report that says that a large share of the reviewers wrote almost nothing (`th
 | `unit-review/verify.md` | Instructions for the second check of the findings. The merge puts them at the start of each prompt for the checker. |
 | `prompt-parts.md` | The rules, scales, and output fields that more than one prompt holds: the role, the read-only and data rules, the severity and confidence scales, the finding fields, and others. The scripts put each part into each prompt in the place of `{{NAME}}` (`attack-classes.cjs` `withParts`): one source for the reviewers, the checkers, and the agents of each pass. A test fails when the text of a part is also in another file. |
 | `unit-review/chain.md` | Instructions of the chain step. |
-| `unit-review/cross-unit.cjs` | Writes the prompts of the cross-unit pass from the merged findings, and merges the replies. No dependencies. |
+| `unit-review/cross-unit.cjs` | Writes the prompts of the cross-unit pass from the merged findings, and merges the replies. The history and document lenses it uses are in `unit-review/cross-unit-lenses.cjs`. No dependencies. |
 | `unit-review/cross-unit.md` | Instructions of the cross-unit pass. The script puts them at the start of each prompt. |
 | [DELEGATION.md](DELEGATION.md), `delegate/run-agents.cjs` | How to start the agents when you cannot start subagents, the limits of each agent, and a reference script for one harness. |
 | `unit-review/examples/` | A job for GitLab CI and a workflow for GitHub Actions. They run this mode on the default branch and keep the baseline. |
