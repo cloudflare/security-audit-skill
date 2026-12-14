@@ -1051,7 +1051,7 @@ function writePackets(opts) {
   if (!Array.isArray(report.findings)) throw new Error(`${opts.report} is not a findings.json of merge-units.cjs`);
   for (const dir of opts.context) if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`--context ${dir} is not a directory`);
   const instructions = fs.readFileSync(opts.instructions || path.join(__dirname, "cross-unit.md"), "utf8");
-  const context = orgContext.readContext(opts.repo, opts.orgContext);
+  const context = orgContext.readContext(opts.repo, opts.orgContext, { acceptLinks: targetFiles.linksAccepted(plan) });
   if (context && context.skipped.length) process.stderr.write(`cross-unit: ${context.source}: ${context.skipped.length} topics without a Signals: line with words or without text are not used: ${context.skipped.slice(0, 5).join(", ")}\n`);
   // The stated invariants (lens 3) ride in the prompts of round 1; round 2 takes those that round 1 left unresolved.
   const linkDocs = [];

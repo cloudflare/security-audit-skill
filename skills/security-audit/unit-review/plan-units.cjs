@@ -448,7 +448,7 @@ function build(opts) {
   const tm = findThreatModel(repo, opts);
   const surfaces = tm.text === null ? [] : parseThreatModel(tm.text);
   const tmHash = tm.text === null ? null : crypto.createHash("sha256").update(tm.text).digest("hex");
-  const context = orgContext.readContext(repo, opts.orgContext);
+  const context = orgContext.readContext(repo, opts.orgContext, { acceptLinks: opts.acceptSymlinks });
   // A new, changed, or removed context file makes every unit stale, as a changed threat model does.
   const contextChanged = Boolean(baseline) && ((baseline.org_context || {}).sha256 || null) !== (context ? context.sha256 : null);
   // A `paths:` entry that matches no file of the checkout names code that moved or a path that is written wrong.

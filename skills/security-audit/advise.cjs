@@ -333,7 +333,7 @@ function render(a) {
   if (a.request !== "change") lines.push(`  Lenses: history ${a.lenses.history.seeds ? `${a.lenses.history.seeds} security-fix commits` : `none (${a.lenses.history.reason})`}; stated invariants ${a.lenses.invariants} (round 1 of the cross-unit pass checks them, with no extra agent).`);
   lines.push("", "Run, in this order:");
   // The user accepted the links once: the commands of the steps carry the decision, so that no step asks again.
-  if (a.accept_symlinks) lines.push(`  The user accepted the ${a.symlinks.length} symbolic links: give --accept-symlinks to unit-review/plan-units.cjs, deps/scan-deps.cjs, and diff-review/build-packet.cjs in these steps. The later scripts read the decision from plan.json.`);
+  if (a.accept_symlinks && a.symlinks.length) lines.push(`  The user accepted the ${a.symlinks.length} symbolic links: give --accept-symlinks to unit-review/plan-units.cjs, deps/scan-deps.cjs, and diff-review/build-packet.cjs in these steps. The later scripts read the decision from plan.json.`);
   a.steps.forEach((s, i) => lines.push(`  ${i + 1}. ${s.step} (${s.doc}): ${typeof s.agents === "number" ? `${s.agents} agent${s.agents === 1 ? "" : "s"}${s.basis ? ` (${s.basis})` : ""}` : s.agents}${s.hours ? `, about ${s.hours} h` : ""}${s.check ? `; ${s.check}` : ""}. Why: ${s.why}.`));
   if (a.warnings.length) { lines.push("", "Warnings:"); for (const w of a.warnings) lines.push(`  - ${w}`); }
   lines.push("", "Ask the user:");
