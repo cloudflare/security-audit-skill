@@ -55,6 +55,7 @@ const classes = require("../attack-classes.cjs");
 const frameworks = require("../framework-defaults.cjs");
 const orgContext = require("../org-context.cjs");
 const targetFiles = require("../target-files.cjs");
+const { gitTarget, rethrowRefused } = require("../safe-git.cjs");
 // The same for every packet, so it is built once.
 const classSection = `${classes.candidateRules(path.join(__dirname, ".."))}\n\n${classes.reviewerSection(path.join(__dirname, ".."))}`;
 const crypto = require("crypto");
@@ -146,11 +147,10 @@ function gitStartWarning(error, who) {
 
 function listFiles(repo) {
   try {
-    const out = execFileSync("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-      { maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    const out = gitTarget(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 256 * 1024 * 1024 });
     const names = out.toString("utf8").split("\0").filter(Boolean);
     if (names.length) return { files: [...new Set(names)], source: "git" };
-  } catch (error) { gitStartWarning(error, "plan-units"); /* not a git repository, or no git: walk */ }
+  } catch (error) { rethrowRefused(error); gitStartWarning(error, "plan-units"); /* not a git repository, or no git: walk */ }
   const files = [];
   const walk = (rel) => {
     for (const entry of fs.readdirSync(path.join(repo, rel), { withFileTypes: true })) {
@@ -166,15 +166,15 @@ function listFiles(repo) {
 /** The files that git tracks, relative to the repository directory. Empty when it is not a git repository. */
 function trackedFiles(repo) {
   try {
-    const out = execFileSync("git", ["-C", repo, "ls-files", "-z", "--cached"], { maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    const out = gitTarget(repo, ["ls-files", "-z", "--cached"], { maxBuffer: 256 * 1024 * 1024 });
     return out.toString("utf8").split("\0").filter(Boolean);
-  } catch (error) { gitStartWarning(error, "plan-units"); return []; }
+  } catch (error) { rethrowRefused(error); gitStartWarning(error, "plan-units"); return []; }
 }
 
 function commitOf(repo) {
   try {
-    return execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() || null;
-  } catch (_) { return null; }
+    return gitTarget(repo, ["rev-parse", "HEAD"]).toString().trim() || null;
+  } catch (error) { rethrowRefused(error); return null; }
 }
 
 /** The paths of a scope list: `!<path>` entries (plan-units.cjs --exclude) are exclusions, the others inclusions. */
