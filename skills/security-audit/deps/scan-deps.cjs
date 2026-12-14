@@ -146,24 +146,36 @@ function yarnLock(text) {
 
 /** JSON with comments and trailing commas (the text lockfile of Bun) as JSON. Strings are kept as they are. */
 function jsonc(text) {
-  let out = "";
+  let noComments = "";
   for (let i = 0; i < text.length; i += 1) {
     const c = text[i];
     if (c === '"') {
       let j = i + 1;
       while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
+      noComments += text.slice(i, j + 1);
       i = j;
     } else if (c === "/" && text[i + 1] === "/") {
       while (i < text.length && text[i] !== "\n") i += 1;
-      out += "\n";
+      if (i < text.length) noComments += "\n";
     } else if (c === "/" && text[i + 1] === "*") {
       const end = text.indexOf("*/", i + 2);
-      i = end < 0 ? text.length : end + 1;
+      if (end < 0) throw new SyntaxError("unterminated block comment");
+      noComments += " ";
+      i = end + 1;
+    } else noComments += c;
+  }
+  let out = "";
+  for (let i = 0; i < noComments.length; i += 1) {
+    const c = noComments[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < noComments.length && noComments[j] !== '"') j += noComments[j] === "\\" ? 2 : 1;
+      out += noComments.slice(i, j + 1);
+      i = j;
     } else if (c === ",") {
       let j = i + 1;
-      while (/\s/.test(text[j] || "")) j += 1;
-      if (text[j] !== "}" && text[j] !== "]") out += c;
+      while (/\s/.test(noComments[j] || "")) j += 1;
+      if (noComments[j] !== "}" && noComments[j] !== "]") out += c;
     } else out += c;
   }
   return JSON.parse(out);

@@ -367,6 +367,19 @@ test("a blocked network is named as a warning and an error, not read as no advis
   assert.match(written[0], /^advise: WARNING: git could not start \(EPERM spawnSync git\): the harness sandbox can block it\./);
 });
 
+test("jsonc handles comments after trailing commas, preserves token separation, and rejects unterminated comments", () => {
+  const { jsonc } = require("./scan-deps.cjs");
+  assert.deepEqual(jsonc('{\n  "a": 1, // line comment\n}\n'), { a: 1 });
+  assert.deepEqual(jsonc('{\r\n  "a": 1, // crlf line comment\r\n}\r\n'), { a: 1 });
+  assert.deepEqual(jsonc('{ "a": 1, /* block */ }'), { a: 1 });
+  assert.deepEqual(jsonc('[1, /* block */ ]'), [1]);
+  assert.deepEqual(jsonc('[\n  1, // comment\n]\n'), [1]);
+  assert.deepEqual(jsonc('{ "u": "https://example.com/*not*/, //still string", /* c */ }'), { u: "https://example.com/*not*/, //still string" });
+  assert.throws(() => jsonc("[1/* note */2]"), SyntaxError);
+  assert.throws(() => jsonc("[1,,]"), SyntaxError);
+  assert.throws(() => jsonc('{"a": 1 /* unterminated'), SyntaxError);
+});
+
 test(".npmrc registry checks match only the public registry.npmjs.org origin", () => {
   const yarn = '# yarn lockfile v1\n\n"@corp/pkg@^1.0.0":\n  version "1.0.0"\n\nlodash@^4.17.21:\n  version "4.17.21"\n';
   for (const reg of [
