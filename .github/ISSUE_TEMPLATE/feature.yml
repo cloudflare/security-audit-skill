@@ -1,0 +1,25 @@
+name: Feature or content proposal
+description: A change to the workflow, a script, or the attack-class and companion content.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What the skill misses or does wrong today. Give an example if you have one.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The change and the files that it touches.
+    validations:
+      required: true
+  - type: checkboxes
+    id: contributing
+    attributes:
+      label: Attack-class or companion content
+      description: Fill this in only if the proposal adds or changes that content.
+      options:
+        - label: I read CONTRIBUTING.md, "New attack-class or companion content".
