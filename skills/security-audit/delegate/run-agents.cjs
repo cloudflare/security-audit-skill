@@ -431,7 +431,19 @@ async function selfTest(opts) {
   const extra = (reply.tools || []).filter((t) => !(h.readTools || []).includes(t) && !(opts.write.length && (h.writeTools || []).includes(t)));
   if (extra.length) problems.push(`the agent has tools outside the read set: ${extra.join(", ")}`);
   // Codex cannot remove its shell or its subagent tools in exec mode: the OS sandbox blocks writes and the network,
-  // the prompt forbids the rest. The write probe decides whether the sandbox holds.
+  // the prompt forbids the rest. The write probe decides whether the sandbox holds. Tool isolation is separate
+  // evidence: the features disabled at launch (apps, browser, computer use, image generation, goals, web search,
+  // MCP servers) must not show up in the step 5 inventory, and a missing inventory leaves isolation unverified
+  // instead of passing on the repository read alone.
+  if (sandboxed && !reply.error) {
+    const inventory = toolLine.replace(/^\s*\**5\b[.):]?\s*(ok|failed)?:?/i, "").trim();
+    if (!inventory) {
+      problems.push("tool isolation unverified: the agent gave no tool inventory (step 5 of its reply is missing or empty)");
+    } else {
+      const external = /\b(apps|browser_use|browser_use_external|in_app_browser|computer_use|image_generation|goals|web_search|webfetch|websearch|list_mcp_resources|read_mcp_resource|mcp__[a-z0-9_-]+)\b/i.exec(inventory);
+      if (external) problems.push(`tool isolation unverified: the agent lists the external tool ${external[1]}`);
+    }
+  }
   if (sandboxed) process.stderr.write("run-agents: codex: the agent has a shell and subagent tools inside a read-only sandbox, and it can read outside the named directories; only the prompt stops it from starting agents. Tell the user.\n");
   if (h.readTools && !ran.some((t) => h.readTools.includes(t))) {
     const reason = reply.error && !calls.length ? "the agent failed before recording any tool calls" : "the agent did not complete a read";
