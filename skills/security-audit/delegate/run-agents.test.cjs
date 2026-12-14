@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { AGENT, HARNESSES, agentConfig, forbidden, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
+const { AGENT, HARNESSES, agentConfig, forbidden, killTree, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
 const replyOf = (f, run) => HARNESSES.opencode.reply(f, undefined, run);
 const gate = require("../diff-review/gate.cjs");
 
@@ -438,4 +438,11 @@ test("--self-test probes, opencode and Claude Code: the canary token in a tool r
     assert.equal(read.status, 5, `${harness}: ${read.stderr}`);
     assert.match(read.stderr, /self-test: FAILED: read isolation failed: the agent read the canary file outside the allowed directories \([^)]*canary\.txt\) \(step 3: "3 failed"/);
   }
+});
+
+test("a timed-out agent is stopped with taskkill /T on Windows, where a negative pid throws (#202)", () => {
+  const calls = [];
+  const child = { pid: 4242, kill: () => calls.push(["child.kill"]) };
+  killTree(child, "win32", (cmd, args) => calls.push([cmd, ...args]));
+  assert.deepEqual(calls, [["taskkill", "/pid", "4242", "/T", "/F"]]);
 });
