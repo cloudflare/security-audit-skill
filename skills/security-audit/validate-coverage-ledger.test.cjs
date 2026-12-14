@@ -326,11 +326,9 @@ test("text preflight rejects duplicate object keys instead of keeping the last o
   assert.doesNotThrow(() => preflightJsonText("[{\"a\":{\"a\":1}},{\"a\":[{\"a\":1},{\"a\":1}]}]"));
   assert.doesNotThrow(() => preflightJsonText("[{\"a\":\"a\",\"b\":\"a\"}]"));
 
-  if (HAS_SAFE_INPUT_OPEN) {
-    const result = runCli(contents.replace("\"status\":", "\"status\":\"covered\",\"status\":"));
-    assert.equal(result.status, 1, cliOutput(result));
-    assert.match(result.stderr, /duplicate object key "status"/);
-  }
+  const result = runCli(contents.replace("\"status\":", "\"status\":\"covered\",\"status\":"));
+  assert.equal(result.status, 1, cliOutput(result));
+  assert.match(result.stderr, /duplicate object key "status"/);
 });
 
 test("derives collision-free canonical IDs from exact UTF-8 references", () => {
