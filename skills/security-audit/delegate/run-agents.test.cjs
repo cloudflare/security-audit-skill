@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -9,6 +10,57 @@ const replyOf = (f, run) => HARNESSES.opencode.reply(f, undefined, run);
 const gate = require("../diff-review/gate.cjs");
 
 const base = ["--harness", "opencode", "--packets", "/p", "--replies", "/r", "--repo", "/repo", "--marker", "=== REVIEW DATA ===", "--model", "m/x"];
+const RUN_AGENTS = path.join(__dirname, "run-agents.cjs");
+const shQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+
+function commandAgent(dir, body) {
+  const file = path.join(dir, "agent.sh");
+  fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return `${shQuote(file)} {prompt_file}`;
+}
+
+function hunterPacket(dir, name) {
+  const packets = path.join(dir, "packets");
+  fs.mkdirSync(packets, { recursive: true });
+  fs.writeFileSync(path.join(packets, `${name}.md`), "instructions\n=== AUDIT DATA ===\ndata\n");
+  return packets;
+}
+
+function hunterReply(owner = "h1", { omitArtifact = false } = {}) {
+  const check = {
+    agent_id: owner,
+    reviewed_paths: ["src/a.ts"],
+    invariant: "Check A",
+    method: "source",
+    result: "Checked A",
+  };
+  if (!omitArtifact) check.artifact = null;
+  return JSON.stringify({
+    units: [{
+      coverage_id: "src%2Fa.ts::A::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Access%20control",
+      disposition: "covered",
+      reviewed_paths: ["src/a.ts"],
+      checks: [check],
+      candidate_fingerprints: [],
+      unresolved: [],
+    }],
+    candidates: [],
+    hardening: [],
+    uncovered: [],
+  }, null, 2);
+}
+
+function hunterCli(dir, packets, replies, command, extra = []) {
+  return spawnSync(process.execPath, [
+    RUN_AGENTS, "--harness", "command", "--command", command,
+    "--packets", packets, "--replies", replies, "--repo", dir,
+    "--marker", "=== AUDIT DATA ===", "--yes", ...extra,
+  ], { encoding: "utf8", timeout: 15000 });
+}
+
+function startsIn(file) {
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length : 0;
+}
 
 test("the agent configuration denies every tool except the read tools, on the named directories only", () => {
   const config = agentConfig(parseArgs([...base, "--read", "/ctx"]));
@@ -149,6 +201,291 @@ test("a reply that is not valid JSON is not saved: it is no reply, the retry run
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /u001: reply saved \([^)]*attempt 2\)/);
   assert.ok(fs.existsSync(path.join(dir, "r", "raw", "u001.invalid.txt")));
+});
+
+test("hunter replies are distinct from review replies", () => {
+  const { invalidReply } = require("./run-agents.cjs");
+  const units = '{"units":[{"coverage_id":"U3"}]}';
+  const review = '{"findings":[]}';
+  assert.equal(invalidReply(units, { hunter: true }), null);
+  assert.ok(invalidReply(review, { hunter: true }));
+  assert.ok(invalidReply(units));
+  assert.equal(invalidReply(review), null);
+});
+
+test("--hunter disables automatic retries and rejects a positive --retries before launch", (t) => {
+  const hunter = parseArgs([...base, "--hunter"]);
+  assert.equal(hunter.hunter, true);
+  assert.equal(hunter.retries, 0);
+  assert.equal(parseArgs([...base, "--hunter", "--retries", "0"]).retries, 0);
+  assert.equal(parseArgs([...base, "--retries", "0", "--hunter"]).hunter, true);
+  for (const extra of [
+    ["--hunter", "--retries", "1"],
+    ["--retries", "3", "--hunter"],
+    ["--hunter", "--retries", "1", "--retries", "0"],
+    ["--retries", "0", "--retries", "2", "--hunter"],
+  ]) {
+    assert.throws(() => parseArgs([...base, ...extra]), (error) => /--hunter/.test(error.message) && /--retries/.test(error.message));
+  }
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-hunter-args-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const packets = hunterPacket(dir, "h1");
+  const replies = path.join(dir, "replies");
+  const count = path.join(dir, "count");
+  const command = commandAgent(dir, `echo start >> ${shQuote(count)}\nprintf '%s' ${shQuote(hunterReply())}`);
+  for (const extra of [
+    ["--hunter", "--retries", "1"],
+    ["--retries", "1", "--hunter"],
+    ["--hunter", "--retries", "1", "--retries", "0"],
+  ]) {
+    const r = hunterCli(dir, packets, replies, command, extra);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /--hunter/);
+    assert.match(r.stderr, /--retries/);
+    assert.equal(startsIn(count), 0);
+  }
+  const preview = spawnSync(process.execPath, [
+    RUN_AGENTS, "--harness", "command", "--command", command,
+    "--packets", packets, "--replies", replies, "--repo", dir,
+    "--marker", "=== AUDIT DATA ===", "--hunter",
+  ], { encoding: "utf8", timeout: 15000 });
+  assert.equal(preview.status, 4, preview.stderr);
+  assert.equal(startsIn(count), 0);
+});
+
+test("--hunter saves a valid reply byte for byte and does not rerun it", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-hunter-valid-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const packets = hunterPacket(dir, "h1");
+  const replies = path.join(dir, "replies");
+  const count = path.join(dir, "count");
+  const fixture = path.join(dir, "fixture.json");
+  const text = `  ${hunterReply()}\n\n`;
+  fs.writeFileSync(fixture, text);
+  const command = commandAgent(dir, `echo start >> ${shQuote(count)}\ncat ${shQuote(fixture)}`);
+
+  const first = hunterCli(dir, packets, replies, command, ["--hunter"]);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(fs.readFileSync(path.join(replies, "h1.txt"), "utf8"), text);
+  assert.equal(startsIn(count), 1);
+  assert.deepEqual(fs.readdirSync(path.join(replies, "raw")).filter((name) => name.endsWith(".invalid.txt")), []);
+
+  const saved = fs.statSync(path.join(replies, "h1.txt")).mtimeMs;
+  const again = hunterCli(dir, packets, replies, command, ["--hunter"]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(fs.readFileSync(path.join(replies, "h1.txt"), "utf8"), text);
+  assert.equal(fs.statSync(path.join(replies, "h1.txt")).mtimeMs, saved);
+  assert.equal(startsIn(count), 1);
+});
+
+test("--hunter rejects every shape except one JSON object with a non-empty units array", (t) => {
+  const invalid = [
+    '{"units":[',
+    'Here is the result: {"units":[{}]}',
+    '```json\n{"units":[{}]}\n```',
+    '{"units":[{}]} {"units":[{}]}',
+    "null",
+    "[]",
+    "{}",
+    '{"units":{}}',
+    '{"units":[]}',
+    '{"findings":[]}',
+    '{"units":[{}',
+  ];
+  for (const text of invalid) {
+    const why = invalidReply(text, { hunter: true });
+    assert.equal(typeof why, "string", text);
+    assert.ok(why.length > 0, text);
+    assert.match(why, /units/, text);
+  }
+  assert.ok(invalidReply(" \n ", { hunter: true }));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-hunter-invalid-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const packets = hunterPacket(dir, "h1");
+  const replies = path.join(dir, "replies");
+  const count = path.join(dir, "count");
+  const fixture = path.join(dir, "broken.json");
+  const broken = '{"units":["SECRET_BODY_MARKER"';
+  fs.writeFileSync(fixture, broken);
+  const command = commandAgent(dir, `echo start >> ${shQuote(count)}\ncat ${shQuote(fixture)}`);
+  const r = hunterCli(dir, packets, replies, command, ["--hunter"]);
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(startsIn(count), 1);
+  assert.ok(!fs.existsSync(path.join(replies, "h1.txt")));
+  const raw = fs.readdirSync(path.join(replies, "raw"));
+  assert.deepEqual(raw.filter((name) => name.endsWith(".invalid.txt")), ["h1.invalid.txt"]);
+  assert.deepEqual(raw.filter((name) => name.includes("attempt2")), []);
+  assert.equal(fs.readFileSync(path.join(replies, "raw", "h1.invalid.txt"), "utf8"), broken);
+  assert.match(r.stderr, /invalid hunter reply/);
+  assert.match(r.stderr, /units/);
+  assert.ok(!r.stderr.includes("SECRET_BODY_MARKER"));
+  assert.ok(!fs.readFileSync(path.join(replies, "run-agents.log"), "utf8").includes("SECRET_BODY_MARKER"));
+});
+
+test("--hunter transport accepts units objects that still need coordinator validation", () => {
+  assert.equal(invalidReply('{"units":[{}]}', { hunter: true }), null);
+  assert.equal(invalidReply(hunterReply("h1", { omitArtifact: true }), { hunter: true }), null);
+});
+
+test("--hunter keeps a valid neighbour in a batch and starts a later retry only for its new packet", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-hunter-batch-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const packets = hunterPacket(dir, "h1");
+  hunterPacket(dir, "h3");
+  const replies = path.join(dir, "replies");
+  const outputs = path.join(dir, "outputs");
+  const counts = path.join(dir, "counts");
+  fs.mkdirSync(outputs);
+  fs.mkdirSync(counts);
+  const startedFile = path.join(counts, "started");
+  fs.writeFileSync(path.join(outputs, "h1.out"), '{"units":["SECRET_BODY_MARKER"');
+  fs.writeFileSync(path.join(outputs, "h3.out"), hunterReply("h3"));
+  const command = commandAgent(dir, [
+    "if grep -q 'h1.md' \"$1\"; then n=h1",
+    "elif grep -q 'h3.md' \"$1\"; then n=h3",
+    "else n=h2; fi",
+    `echo "$n" >> ${shQuote(startedFile)}`,
+    `cat ${shQuote(outputs)}/"$n.out"`,
+  ].join("\n"));
+  const started = () => fs.readFileSync(startedFile, "utf8").split("\n").filter(Boolean);
+  const occurrences = (name) => started().filter((entry) => entry === name).length;
+
+  const first = hunterCli(dir, packets, replies, command, ["--hunter"]);
+  assert.equal(first.status, 3, first.stderr);
+  assert.ok(!fs.existsSync(path.join(replies, "h1.txt")));
+  assert.equal(fs.readFileSync(path.join(replies, "h3.txt"), "utf8"), hunterReply("h3"));
+  assert.equal(fs.readFileSync(path.join(replies, "raw", "h1.invalid.txt"), "utf8"), '{"units":["SECRET_BODY_MARKER"');
+  assert.equal(occurrences("h1"), 1);
+  assert.equal(occurrences("h3"), 1);
+  const savedH3 = fs.statSync(path.join(replies, "h3.txt")).mtimeMs;
+
+  hunterPacket(dir, "h2");
+  fs.writeFileSync(path.join(outputs, "h2.out"), hunterReply("h2"));
+  const second = hunterCli(dir, packets, replies, command, ["--hunter", "--only", "h2"]);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(fs.readFileSync(path.join(replies, "h2.txt"), "utf8"), hunterReply("h2"));
+  assert.equal(occurrences("h1"), 1);
+  assert.equal(occurrences("h3"), 1);
+  assert.equal(occurrences("h2"), 1);
+  assert.equal(fs.readFileSync(path.join(replies, "h3.txt"), "utf8"), hunterReply("h3"));
+  assert.equal(fs.statSync(path.join(replies, "h3.txt")).mtimeMs, savedH3);
+  assert.ok(!fs.existsSync(path.join(replies, "h1.txt")));
+});
+
+test("ordinary result fields keep their accepted shapes and reject the hunter mode", () => {
+  for (const field of ["findings", "verdicts", "resolutions", "families", "entries"]) {
+    const text = `{"${field}":[]}`;
+    assert.equal(invalidReply(text), null, field);
+    assert.match(invalidReply(text, { hunter: true }), /units/, field);
+  }
+  assert.equal(invalidReply('Here: {"verdicts": []}'), null);
+  assert.equal(invalidReply('{"findings": []}'), null);
+});
+
+test("--hunter does not save output from a process that ended with an error", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-hunter-exit-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const packets = hunterPacket(dir, "h1");
+  const replies = path.join(dir, "replies");
+  const count = path.join(dir, "count");
+  const fixture = path.join(dir, "fixture.json");
+  fs.writeFileSync(fixture, hunterReply());
+  const command = commandAgent(dir, `echo start >> ${shQuote(count)}\ncat ${shQuote(fixture)}\nexit 1`);
+  const r = hunterCli(dir, packets, replies, command, ["--hunter"]);
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(startsIn(count), 1);
+  assert.ok(!fs.existsSync(path.join(replies, "h1.txt")));
+  assert.deepEqual(fs.readdirSync(path.join(replies, "raw")).filter((name) => name.endsWith(".invalid.txt")), []);
+  assert.match(r.stderr, /exit 1/);
+  assert.doesNotMatch(r.stderr, /invalid hunter reply|empty hunter reply/);
+});
+
+test("--hunter does not turn a forbidden tool or a refusal into a saved units reply", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-hunter-stop-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const packets = hunterPacket(dir, "h1");
+  const fixture = path.join(dir, "fixture.json");
+  const count = path.join(dir, "count");
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(fixture, hunterReply());
+  const fake = path.join(bin, "opencode");
+  fs.writeFileSync(fake, `#!${process.execPath}
+const fs = require("fs");
+if (process.argv.includes("--version")) { console.log("2.1.3"); process.exit(0); }
+fs.appendFileSync(process.env.HUNTER_COUNT, "start\\n");
+const text = fs.readFileSync(process.env.HUNTER_FIXTURE, "utf8");
+const events = [
+  { type: "tool_use", sessionID: "s", part: { tool: process.env.HUNTER_TOOL || "bash", state: { status: "completed", input: {} } } },
+  { type: "step_finish", sessionID: "s", part: { reason: process.env.HUNTER_REASON || "stop" } },
+  { type: "text", sessionID: "s", part: { messageID: "m1", text } },
+];
+for (const event of events) console.log(JSON.stringify(event));
+`, { mode: 0o755 });
+  const run = (name, extra = {}) => spawnSync(process.execPath, [
+    RUN_AGENTS, "--harness", "opencode", "--model", "m/x", "--hunter",
+    "--packets", packets, "--replies", path.join(dir, name), "--repo", dir,
+    "--marker", "=== AUDIT DATA ===", "--yes",
+  ], { encoding: "utf8", timeout: 15000, env: {
+    ...process.env,
+    PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+    HUNTER_COUNT: count,
+    HUNTER_FIXTURE: fixture,
+    ...extra,
+  } });
+
+  const forbiddenRun = run("forbidden");
+  assert.equal(forbiddenRun.status, 3, forbiddenRun.stderr);
+  assert.equal(startsIn(count), 1);
+  assert.ok(!fs.existsSync(path.join(dir, "forbidden", "h1.txt")));
+  assert.match(forbiddenRun.stderr, /STOPPED, a tool outside the allowed set ran \(bash\)/);
+  assert.doesNotMatch(forbiddenRun.stderr, /invalid hunter reply|empty hunter reply/);
+
+  fs.rmSync(count, { force: true });
+  const refused = run("refusal", { HUNTER_REASON: "content_filter", HUNTER_TOOL: "read" });
+  assert.equal(refused.status, 3, refused.stderr);
+  assert.equal(startsIn(count), 1);
+  assert.ok(!fs.existsSync(path.join(dir, "refusal", "h1.txt")));
+  assert.match(refused.stderr, /declined the task/);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "refusal", "raw")).filter((name) => name.endsWith(".invalid.txt")), []);
+  assert.doesNotMatch(refused.stderr, /invalid hunter reply|empty hunter reply/);
+});
+
+test("--hunter reports an empty or whitespace reply without invalid files or an internal retry", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "run-hunter-empty-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [label, output] of [["empty", "true"], ["whitespace", "printf '   \\n\\n'"]]) {
+    const dir = path.join(root, label);
+    fs.mkdirSync(dir);
+    const packets = hunterPacket(dir, "h1");
+    const replies = path.join(dir, "replies");
+    const count = path.join(dir, "count");
+    const command = commandAgent(dir, `echo start >> ${shQuote(count)}\n${output}`);
+    const r = hunterCli(dir, packets, replies, command, ["--hunter"]);
+    assert.equal(r.status, 3, `${label}: ${r.stderr}`);
+    assert.equal(startsIn(count), 1, label);
+    assert.ok(!fs.existsSync(path.join(replies, "h1.txt")), label);
+    assert.deepEqual(fs.readdirSync(path.join(replies, "raw")).filter((name) => name.endsWith(".invalid.txt")), [], label);
+    assert.match(r.stderr, /empty hunter reply/, label);
+    assert.doesNotMatch(r.stderr, /invalid hunter reply/, label);
+  }
+  assert.match(invalidReply(" \n", { hunter: true }), /empty/);
+});
+
+test("a missing Codex reply file is an adapter failure, not an empty hunter reply", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-codex-empty-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const raw = path.join(dir, "raw.jsonl");
+  const missing = HARNESSES.codex.reply(raw, path.join(dir, "missing.txt"), { code: 0, killed: false, hunter: true });
+  assert.ok(missing.error);
+  assert.equal(missing.text, undefined);
+  const empty = path.join(dir, "empty.txt");
+  fs.writeFileSync(empty, "  \n");
+  assert.deepEqual(HARNESSES.codex.reply(raw, empty, { code: 0, killed: false, hunter: true }), { text: "" });
+  assert.ok(HARNESSES.codex.reply(raw, empty, { code: 1, killed: false, hunter: true }).error);
+  assert.ok(HARNESSES.codex.reply(raw, empty, { code: 0, killed: true, hunter: true }).error);
 });
 
 test("claude replies: the result event is the reply; a refusal and a forbidden tool are named", () => {
