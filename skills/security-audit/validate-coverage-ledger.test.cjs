@@ -1043,6 +1043,7 @@ test("CLI rejects an argument list that is not one input path", () => {
       const result = runValidator(args);
       assert.equal(result.status, 1, `${JSON.stringify(args)}: ${cliOutput(result)}`);
       assert.match(result.stderr, /^Usage: node validate-coverage-ledger\.cjs <path-to-coverage-ledger\.json>\n[^]*\[--unsafe-open\][^]*--unsafe-open: read a symlink input/, JSON.stringify(args));
+      assert.match(result.stderr, /coverage ledger of a six-phase audit\. A unit review writes no coverage ledger\./, JSON.stringify(args));
       assert.equal(result.stdout, "", JSON.stringify(args));
     }
   });
