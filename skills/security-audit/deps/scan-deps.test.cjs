@@ -637,16 +637,17 @@ test("uv.lock and poetry.lock: a package from an index that is not PyPI is priva
   }
 });
 
-test("pyproject.toml: a [[tool.uv.index]] or [[tool.poetry.source]] that is not PyPI makes PyPI private", () => {
-  const lock = '[[package]]\nname = "x"\nversion = "1.0.0"\nsource = { registry = "https://pypi.org/simple" }\n';
-  const with_ = (extra) => ({ "pyproject.toml": `[project]\nname = "me"\ndependencies = ["x"]\n\n${extra}`, "uv.lock": lock });
+test("pyproject.toml: a [[tool.uv.index]] or [[tool.poetry.source]] that is not PyPI makes a package without a lockfile source private", () => {
+  const with_ = (extra) => ({ "pyproject.toml": `[project]\nname = "me"\ndependencies = ["x"]\n\n${extra}`, "requirements.txt": "x==1.0.0\n" });
   assert.deepEqual(publicNames(with_("")), ["x"]);
   assert.deepEqual(publicNames(with_('[[tool.uv.index]]\nname = "pypi"\nurl = "https://pypi.org/simple"\n\n[tool.uv]\ndev-dependencies = []\n')), ["x"]);
   assert.deepEqual(publicNames(with_('[[tool.poetry.source]]\nname = "PyPI"\npriority = "primary"\n')), ["x"], "a poetry source named PyPI without a url");
-  for (const extra of ['[[tool.uv.index]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\nexplicit = true\n',
+  for (const extra of ['[[tool.uv.index]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\ndefault = true\n',
     '[[tool.uv.index]]\nname = "pypi"\nurl = "https://pypi.org/simple"\n\n[[tool.uv.index]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\n',
     '[[tool.uv.index]]\nname = "evil"\nurl = "https://pypi.org.evil.com/simple"\n', '[[tool.poetry.source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\npriority = "supplemental"\n',
-    '[[tool.poetry.source]]\nname = "corp"\npriority = "primary"\n', '[tool.uv]\nindex = [{ name = "corp", url = "https://pypi.corp.internal/simple" }]\n']) {
+    '[[tool.poetry.source]]\nname = "corp"\npriority = "primary"\n', '[tool.uv]\nindex = [{ name = "corp", url = "https://pypi.corp.internal/simple" }]\n',
+    '[tool.uv]\nextra-index-url = [\n  "https://pypi.org/simple",\n  "https://pypi.corp.internal/simple",\n]\n', '[tool.uv.pip]\nfind-links = ["./wheels"]\n',
+    '[[tool.pdm.source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\n']) {
     assert.deepEqual(publicNames(with_(extra)), [], extra);
   }
 });
@@ -656,12 +657,19 @@ test(".yarnrc.yml and .yarnrc registries are read as .npmrc is", () => {
   for (const reg of ["https://registry.yarnpkg.com", "https://registry.npmjs.org/"]) {
     assert.deepEqual(publicNames({ ".yarnrc.yml": `npmRegistryServer: "${reg}"\nnpmScopes:\n  corp:\n    npmRegistryServer: ${reg} # public\n`, "yarn.lock": yarn }), ["@corp/pkg", "lodash"], reg);
     assert.deepEqual(publicNames({ ".yarnrc": `registry "${reg}"\n"@corp:registry" "${reg}"\n`, "yarn.lock": yarn }), ["@corp/pkg", "lodash"], reg);
+    assert.deepEqual(publicNames({ ".yarnrc": `registry: "${reg}"\n"@corp:registry": "${reg}"\n`, "yarn.lock": yarn }), ["@corp/pkg", "lodash"], `colon ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `\ufeff{"npmRegistryServer": "${reg}"}\n`, "yarn.lock": yarn }), ["@corp/pkg", "lodash"], `JSON ${reg}`);
   }
   for (const reg of ["https://npm.corp.internal", "https://registry.yarnpkg.com.evil.com", "http://registry.yarnpkg.com", "${NPM_REGISTRY}"]) {
     assert.deepEqual(publicNames({ ".yarnrc.yml": `nodeLinker: node-modules\nnpmRegistryServer: "${reg}"\n`, "yarn.lock": yarn }), [], `yml default ${reg}`);
     assert.deepEqual(publicNames({ ".yarnrc.yml": `npmScopes:\n  "corp":\n    npmAlwaysAuth: true\n    npmRegistryServer: "${reg}"\n  other:\n    npmRegistryServer: "https://registry.npmjs.org"\nyarnPath: .yarn/releases/yarn.cjs\n`, "yarn.lock": yarn }), ["lodash"], `yml scope ${reg}`);
     assert.deepEqual(publicNames({ ".yarnrc": `registry "${reg}"\n`, "yarn.lock": yarn }), [], `yarnrc default ${reg}`);
     assert.deepEqual(publicNames({ ".yarnrc": `--install.registry "${reg}"\n`, "yarn.lock": yarn }), [], `yarnrc flag ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc": `registry: "${reg}"\n`, "yarn.lock": yarn }), [], `yarnrc colon default ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc": `"@corp:registry": "${reg}"\n`, "yarn.lock": yarn }), ["lodash"], `yarnrc colon scope ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `\ufeffnpmRegistryServer: "${reg}"\n`, "yarn.lock": yarn }), [], `yml with a BOM ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `{"npmRegistryServer": "${reg}"}\n`, "yarn.lock": yarn }), [], `yml in JSON form ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `{\n  "npmScopes": { "corp": { "npmRegistryServer": "${reg}" } }\n}\n`, "yarn.lock": yarn }), [], `yml JSON scope ${reg}`);
     assert.deepEqual(publicNames({ "web/.yarnrc": `"@corp:registry" ${reg}\n`, "yarn.lock": yarn }), ["lodash"], `yarnrc scope ${reg}`);
   }
   assert.deepEqual(publicNames({ ".yarnrc.yml": 'npmScopes: { corp: { npmRegistryServer: "https://npm.corp.internal" } }\n', "yarn.lock": yarn }), [], "a flow mapping is not read");
@@ -676,4 +684,43 @@ test("a .yarnrc.yml or .yarnrc that is skipped as a symbolic link makes npm priv
     const { packages } = collect(parseArgs(["--repo", repo, "--out", os.tmpdir(), "--skip-symlinks"]));
     assert.deepEqual(packages.map((p) => [p.name, Boolean(p.private)]), [["lodash", true]], name);
   }
+});
+
+test("uv.lock: an explicit extra index keeps the PyPI packages public and makes its own packages private", () => {
+  const files = {
+    "pyproject.toml": '[project]\nname = "me"\ndependencies = ["requests", "torch"]\n\n[[tool.uv.index]]\nname = "pytorch-cpu"\nurl = "https://download.pytorch.org/whl/cpu"\nexplicit = true\n\n[tool.uv.sources]\ntorch = [{ index = "pytorch-cpu" }]\n',
+    "uv.lock": '[[package]]\nname = "requests"\nversion = "2.32.0"\nsource = { registry = "https://pypi.org/simple" }\n\n[[package]]\nname = "torch"\nversion = "2.5.0+cpu"\nsource = { registry = "https://download.pytorch.org/whl/cpu" }\n',
+  };
+  assert.deepEqual(publicNames(files), ["requests"]);
+  assert.deepEqual(publicNames({ ...files, "requirements.txt": "numpy==2.2.6\n" }), ["numpy", "requests"], "an explicit index does not serve a package without a source");
+  assert.deepEqual(publicNames({ ...files, "requirements.txt": "numpy==2.2.6\n", "pyproject.toml": files["pyproject.toml"].replace("explicit = true", "explicit = false") }), ["requests"]);
+  assert.deepEqual(publicNames({ "requirements.txt": "numpy==2.2.6\n", "pyproject.toml": '[[tool.poetry.source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\npriority = "explicit"\n' }), ["numpy"]);
+});
+
+test("requirements, pip.conf, uv.toml, pdm.toml, Pipfile, and Pipfile.lock indexes; pdm.lock non-registry sources", () => {
+  const req = "x==1.0.0\n";
+  assert.deepEqual(publicNames({ "requirements.txt": `--index-url https://pypi.org/simple\n-i=https://pypi.python.org/simple\n${req}` }), ["x"]);
+  for (const line of ["-i https://pypi.corp.internal/simple", "--index-url=https://pypi.org.evil.com/simple", "--extra-index-url https://pypi.corp.internal/simple", "-f ./wheels", "--find-links=https://pypi.org/simple"]) {
+    assert.deepEqual(publicNames({ "requirements.txt": `${line}\n${req}` }), [], line);
+  }
+  assert.deepEqual(publicNames({ "requirements.txt": req, "pip.conf": "[global]\nindex-url = https://pypi.org/simple\n" }), ["x"]);
+  assert.deepEqual(publicNames({ "requirements.txt": req, "pip.conf": "[global]\nextra-index-url =\n    https://pypi.org/simple\n    https://pypi.corp.internal/simple\n" }), []);
+  assert.deepEqual(publicNames({ "requirements.txt": req, "uv.toml": 'index-url = "https://pypi.org/simple"\n' }), ["x"]);
+  for (const toml of ['extra-index-url = ["https://pypi.corp.internal/simple"]\n', '[[index]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\n', '[pip]\nindex-url = "https://pypi.corp.internal/simple"\n']) {
+    assert.deepEqual(publicNames({ "requirements.txt": req, "uv.toml": toml }), [], toml);
+  }
+  assert.deepEqual(publicNames({ "requirements.txt": req, "pdm.toml": '[pypi]\nurl = "https://pypi.org/simple"\n' }), ["x"]);
+  assert.deepEqual(publicNames({ "requirements.txt": req, ".pdm.toml": '[pypi.corp]\nurl = "https://pypi.corp.internal/simple"\n' }), []);
+  const pipfile = (url) => `[[source]]\nname = "pypi"\nurl = "${url}"\nverify_ssl = true\n\n[packages]\nx = "*"\n`;
+  assert.deepEqual(publicNames({ "requirements.txt": req, Pipfile: pipfile("https://pypi.org/simple") }), ["x"]);
+  assert.deepEqual(publicNames({ "requirements.txt": req, Pipfile: pipfile("https://pypi.corp.internal/simple") }), []);
+  const lock = (sources, pkgs) => JSON.stringify({ _meta: { sources }, default: pkgs, develop: {} });
+  const pypi = { name: "pypi", url: "https://pypi.org/simple", verify_ssl: true };
+  const corp = { name: "corp", url: "https://pypi.corp.internal/simple", verify_ssl: true };
+  assert.deepEqual(publicNames({ "Pipfile.lock": lock([pypi, corp], { a: { version: "==1.0.0" }, b: { version: "==1.0.0", index: "corp" }, c: { version: "==1.0.0", index: "gone" }, d: { version: "==1.0.0", index: "pypi" } }) }), ["a", "d"]);
+  assert.deepEqual(publicNames({ "Pipfile.lock": lock([corp, pypi], { a: { version: "==1.0.0" } }) }), [], "the first source is the default");
+  assert.deepEqual(publicNames({ "Pipfile.lock": JSON.stringify({ default: { a: { version: "==1.0.0" } } }) }), ["a"], "no sources: PyPI");
+  const pdm = '[metadata]\ngroups = ["default"]\n\n[[package]]\nname = "a"\nversion = "1.0.0"\nfiles = [\n    {file = "a-1.0.0.tar.gz", hash = "sha256:x"},\n]\n\n'
+    + '[[package]]\nname = "b"\nversion = "0.1.0"\ngit = "https://git.corp.internal/b.git"\nrevision = "abc"\n\n[[package]]\nname = "c"\nversion = "0.2.0"\npath = "./c"\n';
+  assert.deepEqual(publicNames({ "pdm.lock": pdm }), ["a"]);
 });

@@ -253,7 +253,10 @@ function tomlPackages(text, ecosystem) {
     const field = (k) => { const m = new RegExp(`^${k}\\s*=\\s*"([^"]*)"`, "m").exec(chunk); return m ? m[1] : ""; };
     // Cargo.lock: source = "<kind>+<url>". uv.lock: source = { registry = "<index>" }. poetry.lock: a [package.source] table.
     const table = /^\[package\.source\][ \t]*\r?\n((?:[ \t]*[^\s[].*\r?\n?)*)/m.exec(chunk);
-    const source = field("source") || (/^source\s*=\s*\{[^}]*\}/m.exec(chunk) || [""])[0] || (table ? `[package.source] ${table[1].trim().replace(/\s*\r?\n\s*/g, " ")}` : "");
+    // pdm.lock: a git, path, url, or editable key of the package's own table.
+    const pdm = /^(git|path|url|editable)\s*=.*$/m.exec(chunk.split(/^\[/m)[0]);
+    const source = field("source") || (/^source\s*=\s*\{[^}]*\}/m.exec(chunk) || [""])[0] || (table ? `[package.source] ${table[1].trim().replace(/\s*\r?\n\s*/g, " ")}` : "")
+      || (pdm ? `pdm ${pdm[0]}` : "");
     if (field("name") && field("version")) out.push({ ecosystem, name: field("name"), version: field("version"), source });
   }
   return out;
@@ -272,8 +275,13 @@ function requirements(text) {
 function pipfileLock(text) {
   const data = JSON.parse(text);
   const out = [];
+  // The index of a package is its `index` source, else the first source of _meta.sources. An unknown name has no url: private.
+  const sources = Array.isArray(data._meta?.sources) ? data._meta.sources : [];
+  const indexUrl = (name) => String((name === undefined ? sources[0] : sources.find((x) => x && x.name === name))?.url ?? "");
   for (const group of ["default", "develop"]) for (const [name, v] of Object.entries(data[group] || {})) {
-    if (v && typeof v.version === "string") out.push({ ecosystem: "pypi", name: name.toLowerCase(), version: v.version.replace(/^==/, ""), dev: group === "develop" });
+    if (!v || typeof v.version !== "string") continue;
+    const source = sources.length || v.index !== undefined ? `{ registry = ${JSON.stringify(indexUrl(v.index))} }` : "";
+    out.push({ ecosystem: "pypi", name: name.toLowerCase(), version: v.version.replace(/^==/, ""), dev: group === "develop", source });
   }
   return out;
 }
@@ -516,18 +524,24 @@ function yarnrcYml(text, out) {
   for (const raw of text.split(/\r?\n/)) {
     if (/^\s*(#|$)/.test(raw)) continue;
     const m = /^(\s*)(["']?)([^"':\s]+)\2\s*:\s*(.*?)\s*(\s#.*)?$/.exec(raw);
-    if (!m) continue;
-    const [indent, key, value] = [m[1].length, m[3], m[4]];
+    const [indent, key, value] = m ? [m[1].length, m[3], m[4]] : [-1, "", ""];
+    let placed = false; // an npmRegistryServer of this line is read as the default or as one scope
     if (indent === 0) {
       inScopes = key === "npmScopes";
       scope = null;
-      if (key === "npmRegistryServer" && !isPublicNpmRegistry(value)) out.allPrivate = true;
+      placed = key === "npmRegistryServer";
+      if (placed && !isPublicNpmRegistry(value)) out.allPrivate = true;
       if (inScopes && value) out.allPrivate = true; // a flow mapping is not read
-    } else if (inScopes && (scope === null || indent <= scopeIndent)) {
+    } else if (indent > 0 && inScopes && (scope === null || indent <= scopeIndent)) {
       scope = `@${key.replace(/^@/, "")}`;
       scopeIndent = indent;
       if (value) out.scopes.add(scope); // a flow mapping is not read
-    } else if (scope && key === "npmRegistryServer" && !isPublicNpmRegistry(value)) out.scopes.add(scope);
+    } else if (indent > 0 && scope && key === "npmRegistryServer") {
+      placed = true;
+      if (!isPublicNpmRegistry(value)) out.scopes.add(scope);
+    }
+    // Any other npmRegistryServer (JSON form, a flow mapping, an odd indent) has no known scope: a value that is not public makes all of npm private.
+    if (!placed) for (const [, v] of raw.matchAll(/npmRegistryServer["']?\s*:\s*("[^"]*"|'[^']*'|[^\s,}#]*)/g)) if (!isPublicNpmRegistry(v)) out.allPrivate = true;
   }
 }
 
@@ -536,11 +550,11 @@ function npmPrivate(src, files) {
   const out = { scopes: new Set(), allPrivate: false };
   for (const file of files.filter((f) => /(^|\/)(\.npmrc|\.yarnrc|\.yarnrc\.yml)$/.test(f))) {
     let text;
-    try { text = read(src, file); } catch { out.allPrivate = true; continue; } // not read: private, never public
+    try { text = read(src, file).replace(/^\uFEFF/, ""); } catch { out.allPrivate = true; continue; } // not read: private, never public
     if (/\.yml$/.test(file)) { yarnrcYml(text, out); continue; }
     // .npmrc: `@scope:registry=<url>`, `registry=<url>`. .yarnrc (Yarn 1): `"@scope:registry" "<url>"`, `registry "<url>"`,
-    // and the flag forms `--registry "<url>"`, `--install.registry "<url>"`.
-    const sep = /\.yarnrc$/.test(file) ? "\\s" : "\\s*=";
+    // either with a colon, and the flag forms `--registry "<url>"`, `--install.registry "<url>"`.
+    const sep = /\.yarnrc$/.test(file) ? "(?:\\s*:|\\s)" : "\\s*=";
     for (const line of text.split(/\r?\n/)) {
       const scope = new RegExp(`^\\s*(["']?)(@[^:\\s"']+):registry\\1${sep}\\s*(\\S+)`).exec(line);
       if (scope && !isPublicNpmRegistry(scope[3])) out.scopes.add(scope[2]);
@@ -551,36 +565,56 @@ function npmPrivate(src, files) {
   return out;
 }
 
+// The TOML tables whose url, index-url, and extra-index-url name a Python package index, for each configuration file.
+const PY_INDEX_TABLES = { "pyproject.toml": /^tool\.(uv|uv\.index|uv\.pip|poetry|poetry\.source|pdm\.source)$/, "uv.toml": /^(|index|pip)$/, "pdm.toml": /^pypi(\..+)?$/, Pipfile: /^source$/ };
+const allPypi = (urls) => urls.length > 0 && urls.every((u) => publicRegistryUrl(u, PYPI_ORIGINS));
+
 /**
- * Does the checkout name a Python package index that is not PyPI? A pip `--index-url` or `index-url` (requirements, pip.conf,
- * pyproject.toml), or a `[[tool.uv.index]]`, `[[tool.poetry.source]]`, or `[[tool.pdm.source]]` of a pyproject.toml whose
- * url is not a public PyPI origin. A configuration that cannot be read counts as one that names another index.
+ * Does the checkout name a Python package index that is not PyPI, or find-links? requirements files (-i, --index-url,
+ * --extra-index-url, -f, --find-links), pip.conf, and the index tables of pyproject.toml, uv.toml, pdm.toml, and Pipfile.
+ * A configuration that cannot be read, or a value that is not read, counts as another index.
  */
 function pypiPrivate(src, files) {
-  return files.filter((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml)$/.test(f)).some((file) => {
+  return files.filter((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml|uv\.toml|\.?pdm\.toml|Pipfile)$/.test(f)).some((file) => {
     let text;
-    try { text = read(src, file); } catch { return true; }
-    if (/(--(extra-)?index-url|index-url\s*=)/.test(text)) return true;
-    if (!/pyproject\.toml$/.test(file)) return false;
+    try { text = read(src, file).replace(/^\uFEFF/, ""); } catch { return true; }
+    const lines = text.split(/\r?\n/);
+    const tables = PY_INDEX_TABLES[path.basename(file).replace(/^\.pdm/, "pdm")];
+    if (!tables) return lines.some((line, i) => {
+      const m = /^\s*(-i|--index-url|--extra-index-url|index-url|extra-index-url|-f|--find-links|find-links)(?:\s*[=:]\s*|\s+)(.*)$/.exec(line);
+      if (!m) return false;
+      if (/^(-f|--find-links|find-links)$/.test(m[1])) return true;
+      const urls = m[2].replace(/(^|\s)[#;].*$/, "").split(/\s+/).filter(Boolean);
+      // A pip.conf value goes on in the indented lines below it.
+      for (let j = i + 1; /pip\.conf$/.test(file) && j < lines.length && /^\s+[^\s#;]/.test(lines[j]); j++) urls.push(...lines[j].trim().split(/\s+/));
+      return !allPypi(urls);
+    });
+    // One for each [[...]] index table. A poetry source named PyPI may have no url. An explicit index (uv `explicit = true`,
+    // poetry `priority = "explicit"`) serves only the packages pinned to it, and the lockfile names that index for each.
     const entries = [];
-    let section = "";
+    let table = "";
     let entry = null;
-    for (const line of text.split(/\r?\n/)) {
-      const header = /^\s*(\[\[?)\s*([^\]]+?)\s*\]\]?/.exec(line);
+    for (let i = 0; i < lines.length; i++) {
+      const header = /^\s*(\[\[?)\s*([^\]]+?)\s*\]\]?/.exec(lines[i]);
       if (header) {
-        section = header[2];
-        entry = header[1] === "[[" && /^tool\.(uv\.index|poetry\.source|pdm\.source)$/.test(section) ? {} : null;
+        table = header[2];
+        entry = header[1] === "[[" && tables.test(table) ? {} : null;
         if (entry) entries.push(entry);
         continue;
       }
-      const kv = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
-      if (!kv) continue;
-      if (entry && (kv[1] === "url" || kv[1] === "name")) entry[kv[1]] = kv[2].replace(/\s+#.*$/, "");
-      // An inline array of indexes ([tool.uv] index = [...], [tool.poetry] source = [...]) is not read: private.
-      if ((section === "tool.uv" && kv[1] === "index") || (section === "tool.poetry" && kv[1] === "source")) return true;
+      const kv = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(lines[i]);
+      if (!kv || !tables.test(table)) continue;
+      let value = kv[2];
+      while (/^\[/.test(value) && !value.includes("]") && i + 1 < lines.length) value += ` ${lines[++i]}`;
+      const strings = [...value.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]);
+      if (entry && kv[1] === "name") entry.name = strings[0];
+      if (entry && ((kv[1] === "explicit" && /^true\b/.test(value)) || (kv[1] === "priority" && strings[0] === "explicit"))) entry.explicit = true;
+      if (entry && kv[1] === "url") entry.url = allPypi(strings) ? "public" : "other";
+      else if (/^(url|index-url|extra-index-url)$/.test(kv[1]) && !allPypi(strings)) return true;
+      // find-links, and an inline list of indexes ([tool.uv] index = [...], [tool.poetry] source = [...]), are not read.
+      if (/^(find-links|index|source)$/.test(kv[1])) return true;
     }
-    // A poetry source named PyPI without a url is PyPI.
-    return entries.some((e) => (e.url === undefined ? !/^["']pypi["']$/i.test(String(e.name).trim()) : !publicRegistryUrl(e.url, PYPI_ORIGINS)));
+    return entries.some((e) => !e.explicit && (e.url ? e.url === "other" : !/^pypi$/i.test(String(e.name))));
   });
 }
 
@@ -640,7 +674,8 @@ function isPrivate(p, ctx) {
     return [...PUBLIC_GO_HOSTS, ...ctx.publicHost].includes(host) ? null : `module host ${host} is not known to be public (--public-host)`;
   }
   if (p.ecosystem === "cargo") return !p.source ? "a path or workspace crate" : (isCratesIo(p.source) ? null : "not from crates.io");
-  if (p.ecosystem === "pypi") return ctx.pypiIndex ? "the checkout configures another package index" : pypiSourcePrivate(p.source);
+  // A lockfile that names the index of a package decides it; the indexes of the checkout decide a package without a source.
+  if (p.ecosystem === "pypi") return p.source ? pypiSourcePrivate(p.source) : (ctx.pypiIndex ? "the checkout configures another package index" : null);
   if (p.ecosystem === "maven") return p.source === "system" ? "a system-scope file" : ctx.maven || null;
   if (p.ecosystem === "rubygems") return /^gem( https?:\/\/rubygems\.org\/?)+$/.test(p.source) ? null : "not from rubygems.org";
   if (p.ecosystem === "packagist") return p.source !== "packagist" ? "not from Packagist" : (/^dev-|-dev$/.test(p.version) ? "a branch, not a release" : null);
