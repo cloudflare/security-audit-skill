@@ -733,6 +733,9 @@ test("a name that one copy shows to be private is private in every copy and vers
   const all = (files) => collect(parseArgs(["--repo", repoWith(files), "--out", os.tmpdir()])).packages.map((p) => `${p.name}@${p.version}:${Boolean(p.private)}`).sort();
   assert.deepEqual(all({ ...uv, "docker/requirements.txt": "corp-lib==1.0\nrequests==2.32.0\n" }), ["corp-lib@1.0:true", "requests@2.32.0:false"], "the same version, first seen without a source");
   assert.deepEqual(all({ ...uv, "docker/requirements.txt": "corp-lib==0.9\nrequests==2.31.0\n" }), ["corp-lib@0.9:true", "corp-lib@1.0:true", "requests@2.31.0:false", "requests@2.32.0:false"], "another version");
+  // PyPI names compare normalized: corp_lib and Corp.Lib are the same package as corp-lib.
+  const spelled = all({ "uv.lock": uv["uv.lock"], "docker/requirements.txt": "corp_lib==0.9\nCorp.Lib==0.8\n" });
+  assert.ok(spelled.filter((x) => /corp/i.test(x)).every((x) => x.endsWith(":true")), spelled.join(" "));
   assert.deepEqual(all({ "pyproject.toml": uv["pyproject.toml"], "requirements.txt": "corp_lib==0.9\nrequests==2.31.0\n" }), ["corp_lib@0.9:true", "requests@2.31.0:false"], "pinned in [tool.uv.sources], only in requirements");
   const multi = uv["pyproject.toml"].replace('corp-lib = { index = "corp" }', 'corp-lib = [\n  { index = "corp", marker = "sys_platform == \'linux\'" },\n]');
   assert.deepEqual(all({ "pyproject.toml": multi, "requirements.txt": "corp-lib==0.9\n" }), ["corp-lib@0.9:true"], "a multi-line source list");

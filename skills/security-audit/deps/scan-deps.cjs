@@ -781,8 +781,8 @@ function collect(opts) {
   // The Go stdlib is decided after the Dockerfile: its reason is the build toolchain, not its name.
   const packages = [...seen.values()].map(({ reason, ...p }) => ({ ...p, private: p.ecosystem === "go" && p.name === "stdlib" ? isPrivate(p, ctx) : reason }));
   // A name that one copy shows to be private is private in every copy and version: the name must not be sent.
-  const privateNames = new Map(packages.filter((p) => p.private && !(p.ecosystem === "go" && p.name === "stdlib")).map((p) => [`${p.ecosystem} ${p.name}`, p.private]));
-  for (const p of packages) if (!p.private && privateNames.has(`${p.ecosystem} ${p.name}`)) p.private = `another copy is private: ${privateNames.get(`${p.ecosystem} ${p.name}`)}`;
+  const privateNames = new Map(packages.filter((p) => p.private && !(p.ecosystem === "go" && p.name === "stdlib")).map((p) => [ownKey(p.ecosystem, p.name), p.private]));
+  for (const p of packages) if (!p.private && privateNames.has(ownKey(p.ecosystem, p.name))) p.private = `another copy is private: ${privateNames.get(ownKey(p.ecosystem, p.name))}`;
   return { lockfiles, packages, own: [...ownFound].sort() };
 }
 
