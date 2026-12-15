@@ -1,0 +1,32 @@
+{
+ "group": "perses-jrhx",
+ "repo": "perses/perses",
+ "language": "go",
+ "id": "perses-jrhx-fix",
+ "kind": "fix",
+ "base": {
+  "commit": "51b7c0bba66fd2a725de9dc885808c68fbd79091"
+ },
+ "head": {
+  "commit": "2368c9ef4eb0a70fbca5df69aa20e595821ab625"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4227-9989-jrhx",
+  "cve": "CVE-2026-63199",
+  "cwe": [
+   "CWE-862"
+  ],
+  "severity": "high",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "2368c9ef4eb0a70fbca5df69aa20e595821ab625"
+  ]
+ },
+ "truth": null,
+ "notes": "The fix adds Secret/GlobalSecret read-permission checks to the unsaved-datasource proxy handlers and to datasource Create/Update; it also changes the proxy helper signatures to take a retrieveSecret callback.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 31c54356 (2023-12-19, unsaved-datasource proxy, 3 files, 234 changed lines), first in v0.43.0-rc0, which matches the lower bound 0.43.0. The intro truth covers only the unsaved-proxy path (Datasource create permission is checked, Secret permission is not). The advisory's second path (datasource Create/Update accept a secret reference without a Secret permission check) is older than this commit and is in the regress truth only. Confidence is medium because the advisory names two paths and the intro commit brings in one of them. Clone deepened to 2023-09-01."
+}

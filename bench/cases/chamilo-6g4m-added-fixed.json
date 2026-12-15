@@ -1,0 +1,54 @@
+{
+ "id": "chamilo-6g4m-added-fixed",
+ "group": "chamilo-6g4m",
+ "repo": "chamilo/chamilo-lms",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-g4c3-4g96-6g4m",
+  "cve": "CVE-2026-45140",
+  "cwe": [
+   "CWE-22",
+   "CWE-94",
+   "CWE-219",
+   "CWE-434"
+  ],
+  "severity": "critical",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0",
+   "4bdba1b9a8820bd70c0809317775d7f6eaa79844"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "60284de94184cc01f2767245d039002dafcb6472",
+  "overlay_from": "e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0",
+  "overlay_paths": [
+   "public/plugin/CStudio/editor/import-project/inc/big-upload.php",
+   "public/plugin/CStudio/editor/import-project/js/big_upload.js"
+  ],
+  "remove_paths": [
+   "public/plugin/CStudio/editor/import-project/inc/big-upload.php"
+  ]
+ },
+ "head": {
+  "commit": "60284de94184cc01f2767245d039002dafcb6472",
+  "overlay_from": "e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0",
+  "overlay_paths": [
+   "public/plugin/CStudio/editor/import-project/inc/big-upload.php",
+   "public/plugin/CStudio/editor/import-project/js/big_upload.js"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from chamilo-6g4m-regress: public/plugin/CStudio/editor/import-project/inc/big-upload.php added whole",
+ "derived_from": "chamilo-6g4m-regress",
+ "derived": {
+  "files": [
+   "public/plugin/CStudio/editor/import-project/inc/big-upload.php"
+  ],
+  "bytes": 8781,
+  "lines": 321
+ }
+}

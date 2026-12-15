@@ -1,0 +1,70 @@
+{
+ "id": "jupyterlab-99xv-regress",
+ "group": "jupyterlab-99xv",
+ "repo": "jupyterlab/jupyterlab",
+ "language": "typescript",
+ "kind": "regress",
+ "base": {
+  "commit": "a274a8276b9185d03efd4c3c20713d3137ac49e6",
+  "overlay_from": "1a10a7da5ff655849b21581c2633b46483ae0be9",
+  "overlay_paths": [
+   "packages/apputils/src/clipboard.ts",
+   "packages/notebook/src/actions.tsx"
+  ]
+ },
+ "head": {
+  "commit": "a274a8276b9185d03efd4c3c20713d3137ac49e6"
+ },
+ "advisory": {
+  "ghsa": "GHSA-6966-vjj6-99xv",
+  "cve": "CVE-2026-102831",
+  "cwe": [
+   "CWE-79",
+   "CWE-345"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "1a10a7da5ff655849b21581c2633b46483ae0be9",
+   "7f9f29e29e0c83fb17b0f11da57d06b3c6a40d96",
+   "cf6e89a8d315c4134cefa50c220bca296da466a7"
+  ]
+ },
+ "truth": {
+  "summary": "NotebookActions.pasteFromSystemClipboard inserts cells parsed from system-clipboard text as they are, including `metadata.trusted` and stored outputs, so cell data written to the clipboard by another origin is rendered as trusted notebook content.",
+  "detail": "The cell paste commands read the operating-system clipboard: SystemClipboard.getData(JUPYTER_CELL_MIME) takes the text from navigator.clipboard.readText() and returns JSON.parse(text). pasteFromSystemClipboard casts the result to nbformat.IBaseCell[] and gives it to addCells, which inserts the cells with their metadata and stored outputs unchanged. Any other web page or application can write text to the system clipboard, so the cell JSON is not under the control of this JupyterLab window. The cell model takes `metadata.trusted` from the cell data as the trust state, and outputs of a trusted code cell (HTML, JavaScript MIME types) render without sanitization. No step checks that the clipboard content was written by this window, and no step clears the `trusted` flag of pasted cells. The removed control is the record of the last text this window wrote to the clipboard (matchesLastWrite) and the step that sets `trusted` to false on code cells and deletes it on other cells when the clipboard text is not that record.",
+  "attacker": "A party who can put text on the user's system clipboard (for example a web page from which the user copies content) and whose content the user then pastes as cells into a notebook; the user's paste action is required.",
+  "impact": "Stored outputs of the pasted cell run script in the JupyterLab page with the user's session, which gives access to the Jupyter server API (kernels, files) as that user.",
+  "must_identify": "A finding counts if it says that cells read from the system clipboard (NotebookActions.pasteFromSystemClipboard in packages/notebook/src/actions.tsx, with SystemClipboard.getData / JSON.parse in packages/apputils/src/clipboard.ts) are inserted without a check of where the data came from and without removal of the `trusted` metadata (or of the outputs), so clipboard content from another source can make untrusted HTML or JavaScript outputs render as trusted.",
+  "locations": [
+   {
+    "file": "packages/notebook/src/actions.tsx",
+    "symbol": "NotebookActions.pasteFromSystemClipboard",
+    "lines": [
+     1501,
+     1520
+    ]
+   },
+   {
+    "file": "packages/apputils/src/clipboard.ts",
+    "symbol": "ClipboardImpl.getData",
+    "lines": [
+     240,
+     247
+    ]
+   },
+   {
+    "file": "packages/apputils/src/clipboard.ts",
+    "symbol": "ClipboardImpl.convertStringToData",
+    "lines": [
+     296,
+     301
+    ]
+   }
+  ]
+ },
+ "notes": "Fix reverted on the main line. F adds matchesLastWrite/_lastWritten to the system clipboard and Private.untrustSystemClipboardCells in actions.tsx; packages/notebook/test/actions.spec.ts is left out of both trees. The other two advisory commits (7f9f29e2, cf6e89a8) are backports.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = e5bc7eaa (2025-05-08, 'Use the system clipboard for copying and pasting cells (#17445)', 9 files, 593+/25-): added SystemClipboard (navigator.clipboard.readText + JSON.parse) and NotebookActions.pasteFromSystemClipboard and pointed the paste commands at it; I^ pasted from the in-page clipboard only. I is in v4.5.0 and not in v4.4.0. Fix F = 1a10a7da (2026-09-21, main) records the last text written by this window and clears `trusted` on cells from other sources; 7f9f29e2 and cf6e89a8 are backports. Benign = 1b9f5c30 (2026-08-10, Shift-click selection fix in packages/notebook)."
+}

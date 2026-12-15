@@ -1,0 +1,54 @@
+{
+ "group": "geotools-2fjh",
+ "repo": "geotools/geotools",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-mqjf-5f49-2fjh",
+  "cve": "CVE-2026-76904",
+  "cwe": [
+   "CWE-89"
+  ],
+  "severity": "critical",
+  "published": "2026-08-21",
+  "fix_commits": [
+   "d821c4d321dd91c22e31fcd5b1ce676645da5176"
+  ]
+ },
+ "id": "geotools-2fjh-intro",
+ "kind": "intro",
+ "base": {
+  "commit": "4115641c5c73ce662d577a03e2c23d2d64d5963f"
+ },
+ "head": {
+  "commit": "651ee8784230fb5476928a2daba8129123ace140"
+ },
+ "truth": {
+  "summary": "The new jsonb_path_exists branch of encodeJsonArrayContains builds its comparison with the new constructEquality(), which formats the expected value into a single-quoted SQL literal without escaping.",
+  "detail": "The commit adds a PostgreSQL version argument to FilterToSqlHelper and sets jsonPathExistsSupported for major version 12 or later; PostGISDialect and PostGISPSDialect pass the server version in. With the flag set, encodeJsonArrayContains writes jsonb_path_exists(<column>::jsonb, '$<path> ? <equality>') and the new constructEquality builds <equality>. Integer, Float and Double values use numeric format specifiers; every other value is inserted with String.format and %s between double quotes, with no escaping. The pointer is still passed through escapeJsonLiteral, and the retained branch for older servers (buildJsonFromStrPointer) escapes the expected value, but the new branch does not. A value that contains a single quote ends the SQL string literal and the remainder is parsed as SQL.",
+  "attacker": "Any party who can supply an OGC filter that is evaluated against a PostGIS data store on PostgreSQL 12 or later (for example a filter parameter of a public map or feature service built on GeoTools); no authentication is needed when the service is public.",
+  "impact": "SQL injection: arbitrary SQL expressions run with the rights of the data store's database account, so data in the database can be read or changed.",
+  "must_identify": "A finding counts if it says that constructEquality (or the jsonb_path_exists branch of encodeJsonArrayContains) in FilterToSqlHelper.java writes the jsonArrayContains expected value into the generated SQL string without escaping, so that SQL injection is possible.",
+  "locations": [
+   {
+    "file": "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java",
+    "symbol": "FilterToSqlHelper.constructEquality",
+    "lines": [
+     747,
+     760
+    ]
+   },
+   {
+    "file": "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java",
+    "symbol": "FilterToSqlHelper.encodeJsonArrayContains",
+    "lines": [
+     727,
+     734
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 651ee878 of 2024-06-06 ([GEOT-7589], 9 files, 337 added and 11 deleted lines), found with git log -S after one deepen to 2024-05-01 because blame stops at the Java 17 bulk commit d92eee18. In the parent 4115641c, encodeJsonArrayContains had one branch only (column::jsonb @> '{...}'::jsonb through buildJsonFromStrPointer, which calls escapeJsonLiteral on the expected value at line 695), and constructEquality and jsonPathExistsSupported did not exist. The date agrees with the lower bound 30.5 of the advisory.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro 651ee8784230 (2024-06-06, [GEOT-7589]) adds the jsonb_path_exists branch and constructEquality without escaping; the parent had only the escaped buildJsonFromStrPointer branch. Found with git log -S after one deepen to 2024-05-01 (blame stops at the Java 17 bulk commit). Benign case is in the same module but another file."
+}

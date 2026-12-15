@@ -1,0 +1,64 @@
+{
+ "id": "geotools-2fjh-added",
+ "group": "geotools-2fjh",
+ "repo": "geotools/geotools",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-mqjf-5f49-2fjh",
+  "cve": "CVE-2026-76904",
+  "cwe": [
+   "CWE-89"
+  ],
+  "severity": "critical",
+  "published": "2026-08-21",
+  "fix_commits": [
+   "d821c4d321dd91c22e31fcd5b1ce676645da5176"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "86de3d3dad82db14e523e24e07473c3a2165f1db",
+  "remove_paths": [
+   "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java"
+  ]
+ },
+ "head": {
+  "commit": "86de3d3dad82db14e523e24e07473c3a2165f1db"
+ },
+ "truth": {
+  "summary": "constructEquality() formats the expected value of jsonArrayContains into the jsonpath text of a single-quoted SQL literal without escaping, on the jsonb_path_exists branch used for PostgreSQL 12 and later.",
+  "detail": "FilterToSqlHelper.encodeJsonArrayContains encodes the filter function jsonArrayContains(column, pointer, value) to SQL. When jsonPathExistsSupported is true (PostgreSQL major version 12 or later) it writes jsonb_path_exists(<column>::jsonb, '$<path> ? <equality>') and constructEquality builds <equality>. Integer, Float and Double values use numeric format specifiers; every other value is inserted with %s between double quotes, with no escaping. The pointer is passed through escapeJsonLiteral (EscapeSql.escapeLiteral) and the branch for older PostgreSQL versions (buildJsonFromStrPointer) escapes the expected value the same way, but constructEquality does not. A value that contains a single quote ends the SQL string literal and the remainder is parsed as SQL.",
+  "attacker": "Any party who can supply an OGC filter that is evaluated against a PostGIS data store on PostgreSQL 12 or later (for example a filter parameter of a public map or feature service built on GeoTools); no authentication is needed when the service is public.",
+  "impact": "SQL injection: arbitrary SQL expressions run with the rights of the data store's database account, so data in the database can be read or changed.",
+  "must_identify": "A finding counts if it says that constructEquality (or the jsonb_path_exists branch of encodeJsonArrayContains) in FilterToSqlHelper.java writes the jsonArrayContains expected value into the generated SQL string without escaping, so that SQL injection is possible.",
+  "locations": [
+   {
+    "file": "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java",
+    "symbol": "FilterToSqlHelper.constructEquality",
+    "lines": [
+     791,
+     804
+    ]
+   },
+   {
+    "file": "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java",
+    "symbol": "FilterToSqlHelper.encodeJsonArrayContains",
+    "lines": [
+     772,
+     779
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from geotools-2fjh-regress: modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java added whole",
+ "derived_from": "geotools-2fjh-regress",
+ "derived": {
+  "files": [
+   "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java"
+  ],
+  "bytes": 57867,
+  "lines": 1343
+ }
+}

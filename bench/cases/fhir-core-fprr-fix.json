@@ -1,0 +1,32 @@
+{
+ "id": "fhir-core-fprr-fix",
+ "group": "fhir-core-fprr",
+ "repo": "hapifhir/org.hl7.fhir.core",
+ "language": "java",
+ "kind": "fix",
+ "base": {
+  "commit": "c1af8ca19122b66157bb5cfda6628010f2ab543a"
+ },
+ "head": {
+  "commit": "fbb94216e0ad21ded75be77e5e20242ba194e83f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-3w98-rrpr-fprr",
+  "cve": "CVE-2026-81875",
+  "cwe": [
+   "CWE-20",
+   "CWE-400",
+   "CWE-409"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "fbb94216e0ad21ded75be77e5e20242ba194e83f"
+  ]
+ },
+ "truth": null,
+ "notes": "PR #2493 has four commits; only the last one (the advisory's fix commit) adds the output cap, so P is its direct parent and the earlier refactor commits are in both trees. The fix commit also renames a local variable in the same file. The fix's test (SHCParserTests.java) is in neither tree of the regress case. No intro case: blame ends at the shallow boundary.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Unbounded Inflater loop in SHCParser.inflate; only the last commit of PR #2493 carries the cap, P is its direct parent."
+}

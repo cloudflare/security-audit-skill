@@ -1,0 +1,30 @@
+{
+ "id": "predis-g786-fix",
+ "group": "predis-g786",
+ "repo": "predis/predis",
+ "language": "php",
+ "kind": "fix",
+ "base": {
+  "commit": "0f4bc7653c2e046850a03c2aa11873c15a97e2a2"
+ },
+ "head": {
+  "commit": "053cb4b6ac7fb1f469ead96a78d059bc0458e408"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w6f5-v2h6-g786",
+  "cve": "CVE-2026-84372",
+  "cwe": [
+   "CWE-93"
+  ],
+  "severity": "critical",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "053cb4b6ac7fb1f469ead96a78d059bc0458e408"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit (PR #1586) including tests and changelog. AbstractAggregateConnection::write() with the CRLF re-parse stays in the tree but is no longer reached from pipelines.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Sink (AbstractAggregateConnection::write) is not changed by the fix; truth lists the pipeline call sites in changed files plus the sink."
+}

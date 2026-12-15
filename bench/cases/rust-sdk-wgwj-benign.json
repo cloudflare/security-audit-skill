@@ -1,0 +1,30 @@
+{
+ "id": "rust-sdk-wgwj-benign",
+ "group": "rust-sdk-wgwj",
+ "repo": "modelcontextprotocol/rust-sdk",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "82b04a31f5d54d316d4b5d0d5f0b317152e3d378"
+ },
+ "head": {
+  "commit": "f1ef2ec86c22a18ce6352f16943769c14e7b1bf0"
+ },
+ "advisory": {
+  "ghsa": "GHSA-33f5-2c5q-wgwj",
+  "cve": "CVE-2026-63127",
+  "cwe": [
+   "CWE-345"
+  ],
+  "severity": "high",
+  "published": "2026-09-16",
+  "fix_commits": [
+   "c1a8b29ff2cc45e7820b900dae42cbb4958089ec"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary feature commit 'feat: specify OIDC application_type during dynamic client registration (SEP-837) (#883)' in the same file as the fix (auth.rs) plus client-metadata.json. Adds an optional registration field; not related to the advisory.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = e98e0d05 (#489), which first adds protected resource metadata discovery with no resource check (intro confidence medium: the same diff also has the unrestricted resource_metadata URL fetch fixed later in #935, and server-supplied discovery data was trusted before). The fix's tests are in auth.rs itself, so the regress diff also removes them."
+}

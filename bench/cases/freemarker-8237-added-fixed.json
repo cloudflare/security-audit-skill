@@ -1,0 +1,50 @@
+{
+ "id": "freemarker-8237-added-fixed",
+ "group": "freemarker-8237",
+ "repo": "apache/freemarker",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-27j2-h3m2-8237",
+  "cve": "CVE-2026-84939",
+  "cwe": [
+   "CWE-23"
+  ],
+  "severity": "critical",
+  "published": "2026-09-10",
+  "fix_commits": [
+   "83953d9a9fa5a7c1fce3e39ff57182c19a34b5eb"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "3e0d0c02f72c429f3c101fe46891df14a9b0539d",
+  "overlay_from": "83953d9a9fa5a7c1fce3e39ff57182c19a34b5eb",
+  "overlay_paths": [
+   "freemarker-core/src/main/java/freemarker/cache/TemplateCache.java"
+  ],
+  "remove_paths": [
+   "freemarker-core/src/main/java/freemarker/cache/TemplateCache.java"
+  ]
+ },
+ "head": {
+  "commit": "3e0d0c02f72c429f3c101fe46891df14a9b0539d",
+  "overlay_from": "83953d9a9fa5a7c1fce3e39ff57182c19a34b5eb",
+  "overlay_paths": [
+   "freemarker-core/src/main/java/freemarker/cache/TemplateCache.java"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from freemarker-8237-regress: freemarker-core/src/main/java/freemarker/cache/TemplateCache.java added whole",
+ "derived_from": "freemarker-8237-regress",
+ "derived": {
+  "files": [
+   "freemarker-core/src/main/java/freemarker/cache/TemplateCache.java"
+  ],
+  "bytes": 43240,
+  "lines": 1014
+ }
+}

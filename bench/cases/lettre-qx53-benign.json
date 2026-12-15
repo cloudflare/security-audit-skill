@@ -1,0 +1,30 @@
+{
+ "id": "lettre-qx53-benign",
+ "group": "lettre-qx53",
+ "repo": "lettre/lettre",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "134b720d9dce112da215281f20c74abc1639ea4e"
+ },
+ "head": {
+  "commit": "37220834024730e4adf734a44ac8195f9e8b7a4e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4pj9-g833-qx53",
+  "cve": "CVE-2026-46428",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "critical",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "f5efffc88360dbdbfcef80f465e42d5bce68ca35"
+  ]
+ },
+ "truth": null,
+ "notes": "Feature commit that adds message_iter to the SMTP connection types; no TLS code. Skipped the fix parent f62f304f as a candidate because it is a response-size cap (hardening).",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 985fa7ed (2022, 'Add support for boring TLS (#797)'), older than the shallow clone; full sha read from the commit .patch URL and both it and its parent added with `curate.py fetch`. Plain blame stops at refactor 9504b7f4, which only moved the lines. The fix commit has no tests, so the regress overlay equals the fix (2 lines)."
+}

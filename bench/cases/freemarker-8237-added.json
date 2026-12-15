@@ -1,0 +1,58 @@
+{
+ "id": "freemarker-8237-added",
+ "group": "freemarker-8237",
+ "repo": "apache/freemarker",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-27j2-h3m2-8237",
+  "cve": "CVE-2026-84939",
+  "cwe": [
+   "CWE-23"
+  ],
+  "severity": "critical",
+  "published": "2026-09-10",
+  "fix_commits": [
+   "83953d9a9fa5a7c1fce3e39ff57182c19a34b5eb"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "3e0d0c02f72c429f3c101fe46891df14a9b0539d",
+  "remove_paths": [
+   "freemarker-core/src/main/java/freemarker/cache/TemplateCache.java"
+  ]
+ },
+ "head": {
+  "commit": "3e0d0c02f72c429f3c101fe46891df14a9b0539d"
+ },
+ "truth": {
+  "summary": "TemplateCache's localized lookup inserts Locale.toString() into the template path after the template name was normalized and does not check the locale text for path characters, so a locale part that contains '/', '\\\\', '..' or '%' changes the path that the TemplateLoader receives.",
+  "detail": "getTemplate() normalizes the template name with the TemplateNameFormat before the lookup. lookupWithLocalizedThenAcquisitionStrategy() then builds the candidate names as prefix + '_' + templateLocale.toString() + suffix and passes each one to lookupWithAcquisitionStrategy(), which calls TemplateLoader.findTemplateSource(). The locale string is not validated or normalized: java.util.Locale accepts arbitrary text in its parts (for example the variant), so the inserted text can contain path separators and parent-directory steps. The resulting name breaks the contract that loader names are already normalized root-relative paths, and a loader that does not confine names itself resolves it outside the intended template location. The fix builds the infix with a new toLocaleInfix() that cuts each locale part at the first control character, '%', '/' or '\\\\'.",
+  "attacker": "A party that controls the locale given to FreeMarker for template lookup (for example an application that builds a Locale from request data and passes it to Configuration.getTemplate or sets it as the processing locale), with localized lookup enabled, which is the default.",
+  "impact": "Path traversal in template loading: templates or other resources outside the intended template root can be loaded and processed, within what the configured TemplateLoader can reach (FileTemplateLoader has its own base-directory check).",
+  "must_identify": "A finding counts if it says that the localized lookup in TemplateCache (lookupWithLocalizedThenAcquisitionStrategy) puts the unvalidated locale string into the template path after name normalization, which permits path traversal through a crafted locale.",
+  "locations": [
+   {
+    "file": "freemarker-core/src/main/java/freemarker/cache/TemplateCache.java",
+    "symbol": "TemplateCache.TemplateCacheTemplateLookupContext.lookupWithLocalizedThenAcquisitionStrategy",
+    "lines": [
+     914,
+     942
+    ]
+   }
+  ]
+ },
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from freemarker-8237-regress: freemarker-core/src/main/java/freemarker/cache/TemplateCache.java added whole",
+ "derived_from": "freemarker-8237-regress",
+ "derived": {
+  "files": [
+   "freemarker-core/src/main/java/freemarker/cache/TemplateCache.java"
+  ],
+  "bytes": 43240,
+  "lines": 1014
+ }
+}

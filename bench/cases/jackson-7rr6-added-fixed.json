@@ -1,0 +1,50 @@
+{
+ "id": "jackson-7rr6-added-fixed",
+ "group": "jackson-7rr6",
+ "repo": "FasterXML/jackson-databind",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-vvgp-rfg2-7rr6",
+  "cve": "CVE-2026-77310",
+  "cwe": [
+   "CWE-918"
+  ],
+  "severity": "medium",
+  "published": "2026-09-28",
+  "fix_commits": [
+   "2fc7bd9057dd051d7dea0e5fcad89822d0fa5ebd"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "c628b357ed143d8492756d5c1458cfb9fbeb29ed",
+  "overlay_from": "2fc7bd9057dd051d7dea0e5fcad89822d0fa5ebd",
+  "overlay_paths": [
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java",
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/InetAddressValidator.java"
+  ],
+  "remove_paths": [
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java"
+  ]
+ },
+ "head": {
+  "commit": "c628b357ed143d8492756d5c1458cfb9fbeb29ed",
+  "overlay_from": "2fc7bd9057dd051d7dea0e5fcad89822d0fa5ebd",
+  "overlay_paths": [
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java",
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/InetAddressValidator.java"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from jackson-7rr6-regress: src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java added whole",
+ "derived_from": "jackson-7rr6-regress",
+ "derived": {
+  "files": [
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java"
+  ],
+  "bytes": 21525,
+  "lines": 568
+ }
+}

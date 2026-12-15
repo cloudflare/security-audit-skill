@@ -1,0 +1,31 @@
+{
+ "id": "oras-go-pjw7-benign",
+ "group": "oras-go-pjw7",
+ "repo": "oras-project/oras-go",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "bba64587de315df89db716aa0984d7d739155374"
+ },
+ "head": {
+  "commit": "d7b6f8eee38c15e9b440ff795c5f2d57a6581a7b"
+ },
+ "advisory": {
+  "ghsa": "GHSA-m37j-52j7-pjw7",
+  "cve": "CVE-2026-85731",
+  "cwe": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "adab2f25ea95ef4e6e41f50db9266a6701399422"
+  ]
+ },
+ "truth": null,
+ "notes": "PR #1095: graph.Memory keyed by digest instead of descriptor. Different package (internal/graph); commits near the fix under content/ are mostly advisory merges or resource-bound hardening and were avoided, as was 1a9e2509 which edits the vulnerable extraction code.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "P=948a1dc4, F=adab2f25 (main). Truth locations are in content/file/utils.go (extractTarDirectory, writeFile, ensureLinkPath). Benign = d7b6f8ee (graph.Memory digest key, PR #1095)."
+}

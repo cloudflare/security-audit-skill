@@ -1,0 +1,66 @@
+{
+ "id": "lettre-qx53-added",
+ "group": "lettre-qx53",
+ "repo": "lettre/lettre",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-4pj9-g833-qx53",
+  "cve": "CVE-2026-46428",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "critical",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "f5efffc88360dbdbfcef80f465e42d5bce68ca35"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "f62f304f22d32e61403c7457a4aa90c2c99f3f2f",
+  "remove_paths": [
+   "src/transport/smtp/client/async_net.rs",
+   "src/transport/smtp/client/net.rs"
+  ]
+ },
+ "head": {
+  "commit": "f62f304f22d32e61403c7457a4aa90c2c99f3f2f"
+ },
+ "truth": {
+  "attacker": "A network attacker in a position to intercept the SMTP connection who holds any certificate that chains to a trusted CA (for a host name other than the mail server's).",
+  "impact": "The TLS peer is not authenticated: the attacker can impersonate the mail server and read or change SMTP credentials and message content.",
+  "must_identify": "A finding counts if it says that the boring-tls branch passes accept_invalid_hostnames straight to boring's verify_hostname / set_verify_hostname (in net.rs and/or async_net.rs), which inverts the flag so that host name verification is off in the default strict configuration.",
+  "summary": "The boring-tls upgrade paths pass lettre's accept_invalid_hostnames flag unchanged to boring's verify_hostname setter, whose meaning is the opposite, so host name verification is disabled by default.",
+  "detail": "TlsParameters carries accept_invalid_hostnames, which is false in the default strict configuration. In the boring-tls branches of NetworkStream::upgrade_tls_impl (net.rs) and AsyncNetworkStream::upgrade_tokio1_tls (async_net.rs) that value is passed directly to ConnectConfiguration::verify_hostname / set_verify_hostname. boring's parameter means 'verify the host name', so false turns the check off and true turns it on. With default settings the certificate chain is still validated, but the certificate's subject is not compared with the server's domain. A caller who asks to accept invalid host names gets verification instead. The other TLS backends are not affected; the fix negates the flag at both call sites.",
+  "locations": [
+   {
+    "file": "src/transport/smtp/client/async_net.rs",
+    "symbol": "AsyncNetworkStream::upgrade_tokio1_tls",
+    "lines": [
+     366,
+     384
+    ]
+   },
+   {
+    "file": "src/transport/smtp/client/net.rs",
+    "symbol": "NetworkStream::upgrade_tls_impl",
+    "lines": [
+     194,
+     206
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from lettre-qx53-regress: src/transport/smtp/client/async_net.rs, src/transport/smtp/client/net.rs added whole",
+ "derived_from": "lettre-qx53-regress",
+ "derived": {
+  "files": [
+   "src/transport/smtp/client/async_net.rs",
+   "src/transport/smtp/client/net.rs"
+  ],
+  "bytes": 45058,
+  "lines": 1121
+ }
+}

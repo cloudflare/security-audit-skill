@@ -1,0 +1,31 @@
+{
+ "id": "busboy-24jw-benign",
+ "group": "busboy-24jw",
+ "repo": "fastify/busboy",
+ "language": "javascript",
+ "kind": "benign",
+ "base": {
+  "commit": "9057c009460a040e26a30ad8cff20d4c027f6cd5"
+ },
+ "head": {
+  "commit": "0207df2d127465eadf57a0fff4dfc6d8b58720fa"
+ },
+ "advisory": {
+  "ghsa": "GHSA-xjh9-v7x6-24jw",
+  "cve": "CVE-2026-19484",
+  "cwe": [
+   "CWE-835",
+   "CWE-1322"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "632a237e7fb6b3b7a30e0de8fab2ee72ca5bf722"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary fix 'add limit event to BusboyFileStream typings (#191)' (2025-11-10): lib/main.d.ts declares the 'limit' event on Readable, README documents it, and a new test covers the event. No parser logic changes. The repository has few source commits in the clone window. Not used: 74c3e23d, eece7f38 and fb4d05ab (changes inside the same search loop and constructor that hold the latent weakness, so a correct reviewer could report it), 77b3cb27 (header parser rewrite that later needed two fixes, 957a24b6 and cc7da17c), 5c838c6c (a fix for filename parsing with security effect), d0ee7d8 (whitespace only) and 8ac87754 (lint and formatting batch).",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "I = 67b2cbb4539a5da9bd4758aab7a488708b44a774 'perf: make _occ Uint8Array (#176)' (2024-11-28), one changed line. Clone deepened once (2024-07-01). The benign case is a typings/README/test commit because every other source commit in the window is in the weak function, is formatting, or is security related (list in the benign notes)."
+}

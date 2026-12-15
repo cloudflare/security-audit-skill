@@ -1,0 +1,88 @@
+{
+ "id": "trigger-dev-89hp-regress",
+ "group": "trigger-dev-89hp",
+ "repo": "triggerdotdev/trigger.dev",
+ "language": "typescript",
+ "kind": "regress",
+ "base": {
+  "commit": "c0f7c803b17bc04c5e5be7a3059782f6422c2cea",
+  "overlay_from": "5ba8557a51533be05f04245b03e1ca975cd57eff",
+  "overlay_paths": [
+   "apps/webapp/app/env.server.ts",
+   "apps/webapp/app/v3/handleSocketIo.server.ts",
+   "packages/core/src/v3/zodNamespace.ts"
+  ]
+ },
+ "head": {
+  "commit": "c0f7c803b17bc04c5e5be7a3059782f6422c2cea"
+ },
+ "advisory": {
+  "ghsa": "GHSA-gg6r-gp4c-89hp",
+  "cve": null,
+  "cwe": [
+   "CWE-200",
+   "CWE-798",
+   "CWE-862"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "5ba8557a51533be05f04245b03e1ca975cd57eff"
+  ]
+ },
+ "truth": {
+  "summary": "The webapp mounts the /coordinator, /provider and /shared-queue Socket.IO namespaces with auth tokens COORDINATOR_SECRET and PROVIDER_SECRET that default to fixed strings in env.server.ts, and the coordinator handlers act on any caller-supplied run id with no ownership check, including READY_FOR_EXECUTION, which returns the run's execution payload with its environment variables.",
+  "detail": "env.server.ts declares PROVIDER_SECRET and COORDINATOR_SECRET with z.string().default(...) constant values, so a deployment that does not set them uses values that are public in the source. handleSocketIo.server.ts creates the namespaces with authToken: env.COORDINATOR_SECRET / env.PROVIDER_SECRET, and ZodNamespace authenticates a socket only by comparing the handshake token with that string. After that single shared-secret check there is no per-tenant or per-run authorization: the READY_FOR_EXECUTION handler passes message.runId to sharedQueueTasks.getLatestExecutionPayloadFromRun() and returns the payload, which carries the decrypted environment of the run, and the completion, failure, checkpoint and worker-creation handlers call webapp services for whatever run or attempt id the message names. The namespaces are mounted on every webapp start. The fix removes the V1 coordinator, provider and shared-queue namespaces and the two variables.",
+  "attacker": "Anyone who can reach the webapp's Socket.IO endpoint of a deployment that kept the default secrets (or anyone who holds the shared secret) and who knows or obtains internal run ids; no account is needed.",
+  "impact": "Disclosure of the decrypted environment variables (production secrets) of runs of any tenant, and unauthorized state changes on runs of any tenant (completion, failure, checkpoints, worker records).",
+  "must_identify": "A finding counts if it says that the coordinator/provider Socket.IO namespaces in apps/webapp/app/v3/handleSocketIo.server.ts are protected only by a shared secret that has a hardcoded default in apps/webapp/app/env.server.ts (COORDINATOR_SECRET / PROVIDER_SECRET), or that their handlers (for example READY_FOR_EXECUTION) return run secrets or change runs for any supplied run id without an ownership check.",
+  "locations": [
+   {
+    "file": "apps/webapp/app/env.server.ts",
+    "symbol": "PROVIDER_SECRET / COORDINATOR_SECRET defaults",
+    "lines": [
+     532,
+     533
+    ]
+   },
+   {
+    "file": "apps/webapp/app/v3/handleSocketIo.server.ts",
+    "symbol": "createCoordinatorNamespace",
+    "lines": [
+     117,
+     383
+    ]
+   },
+   {
+    "file": "apps/webapp/app/v3/handleSocketIo.server.ts",
+    "symbol": "createProviderNamespace",
+    "lines": [
+     385,
+     420
+    ]
+   },
+   {
+    "file": "apps/webapp/app/v3/handleSocketIo.server.ts",
+    "symbol": "createSharedQueueConsumerNamespace",
+    "lines": [
+     422,
+     459
+    ]
+   },
+   {
+    "file": "packages/core/src/v3/zodNamespace.ts",
+    "symbol": "ZodNamespace constructor (auth middleware)",
+    "lines": [
+     138,
+     160
+    ]
+   }
+  ]
+ },
+ "notes": "Narrowed regress. The fix commit removes the whole V1 stack (114 files, about 24k lines), which is over the case size limits, so the overlay is only the three files that hold the vulnerable surface: the env defaults, the Socket.IO namespace setup and handlers, and the ZodNamespace token check (deleted by the fix). The base tree is therefore a hybrid: the other V1 files that the fix removes (for example apps/webapp/app/v3/marqs) are present in both trees, and packages/core/package.json keeps its export entry for zodNamespace in the base although the file is absent there. The env.server.ts diff also restores unrelated MARQS_ and worker variables that the fix removed. The MANAGED_WORKER_SECRET default is in both trees and is not part of this case. READY_FOR_EXECUTION handler is at lines 127-140 of handleSocketIo.server.ts. No fix case: the fix diff exceeds the size limits. No intro case: blame ends at the shallow clone boundary.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "No fix case: the fix commit removes the whole V1 stack (114 files, about 24k lines), over the check limits. Regress is narrowed to three files (env defaults, Socket.IO namespaces, ZodNamespace token check); its base tree is a hybrid and the env.server.ts diff restores unrelated variables too."
+}

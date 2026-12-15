@@ -1,0 +1,56 @@
+{
+ "id": "cakephp-7vpq-intro",
+ "group": "cakephp-7vpq",
+ "repo": "cakephp/cakephp",
+ "language": "php",
+ "kind": "intro",
+ "base": {
+  "commit": "f6cbbb4526c69ec792666bf1db9c8f726607fdde"
+ },
+ "head": {
+  "commit": "b54352e2a53d6869b700848ecd3fc7a1824fa951"
+ },
+ "advisory": {
+  "ghsa": "GHSA-fxf7-vhh8-7vpq",
+  "cve": "CVE-2026-77635",
+  "cwe": [
+   "CWE-89"
+  ],
+  "severity": "critical",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "138f2f61486532c29ee4d106da2a9848c1ff1ab3",
+   "489a40fb7c6e597af33fe0f7264047afccb90d55",
+   "9f1ad970a3b72293d4a37e694276645f804e819f"
+  ]
+ },
+ "truth": {
+  "summary": "The Postgres driver rewrites JSON_VALUE by formatting the JSON path argument into the SQL text as a quoted literal with quoteIdentifier(), which does not escape single quotes, instead of leaving it a bound parameter.",
+  "detail": "FunctionsBuilder::jsonValue($expression, $jsonPath) builds a FunctionExpression('JSON_VALUE') whose second part is the path as a value entry (['value' => $jsonPath, 'type' => ...]) that FunctionExpression::sql() would bind through the ValueBinder. Postgres::_transformFunctionExpression() has a 'JSON_VALUE' case that renames the function to JSONB_PATH_QUERY and, in the iterateParts callback, replaces part 1 with the string sprintf(\"'%s'::jsonpath\", $this->quoteIdentifier($p['value'])). A string part is emitted by FunctionExpression::sql() as raw SQL. quoteIdentifier() is an identifier quoter: it adds double quotes for identifier-shaped input and returns other input unchanged, and it never escapes single quotes. A path value that contains a single quote therefore ends the string literal and the rest of the value becomes part of the statement. The correct control is to keep the path as a bound parameter (or escape it as a string literal).",
+  "attacker": "Anyone who can influence the $jsonPath argument of FunctionsBuilder::jsonValue() in an application that uses the Postgres driver, for example a request parameter that selects a JSON key.",
+  "impact": "SQL injection into the generated PostgreSQL query: read or change data that the database user can reach.",
+  "must_identify": "A finding counts if it says that the JSON_VALUE case in Postgres::_transformFunctionExpression() (src/Database/Driver/Postgres.php) puts the jsonValue() path argument into the SQL string inside single quotes without escaping or parameter binding (quoteIdentifier is not a string-literal escape), so the path can inject SQL.",
+  "locations": [
+   {
+    "file": "src/Database/Driver/Postgres.php",
+    "symbol": "Postgres::_transformFunctionExpression",
+    "lines": [
+     303,
+     314
+    ]
+   },
+   {
+    "file": "src/Database/FunctionsBuilder.php",
+    "symbol": "FunctionsBuilder::jsonValue",
+    "lines": [
+     340,
+     348
+    ]
+   }
+  ]
+ },
+ "notes": "I = b54352e2 'Add FunctionsBuilder::jsonValue()' (2024-01-16, squash of PR 17171 on 5.next, 5 files, 86 added lines, single parent). In I^ FunctionsBuilder has no jsonValue() and Postgres::_transformFunctionExpression() has no JSON_VALUE case (the only JSON text in the file is DriverFeatureEnum::JSON), so the weakness was absent. Advisory lower bound 5.1.0 agrees (first release from 5.next after this commit). At I the key 0 branch reads sprintf(\"$p::jsonb\", $p); later commits changed only the form of that line.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "I = b54352e2a53d6869b700848ecd3fc7a1824fa951 'Add FunctionsBuilder::jsonValue()' (2024-01-16, squash of PR 17171 on 5.next, 5 files, 86 lines). F = 138f2f61 on 5.x; 489a40fb and 9f1ad970 are the same patch on the 5.2 and 5.1 lines. Clone deepened twice (2024-03-01, 2023-07-01)."
+}

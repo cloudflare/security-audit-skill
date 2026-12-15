@@ -1,0 +1,32 @@
+{
+ "id": "oauth-44qh-benign",
+ "group": "oauth-44qh",
+ "repo": "ruby-oauth/oauth",
+ "language": "ruby",
+ "kind": "benign",
+ "base": {
+  "commit": "4b7e5fa1cb51a5526d818997ba4ae8fa0bd96091"
+ },
+ "head": {
+  "commit": "913d41024dad674ebef8f619043e85b3784a0e4e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-prq8-7wvh-44qh",
+  "cve": "CVE-2026-54605",
+  "cwe": [
+   "CWE-200",
+   "CWE-346",
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "d069dc8c4c9631947451215f07460d6cdf0caf3f"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary bug fix: moves the wrap_values helper from OAuth::RequestProxy::ActionDispatchRequest to OAuth::RequestProxy::Base and adds a spec. The commit also reformats CHANGELOG.md (about 450 changed lines) and touches .rubocop_gradual.lock. `nearby --path lib` gave only a release commit, so the candidate came from `git log -- lib`; same library, different file from the fix.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "F d069dc8c on main, P d898ad3e. Overlay is lib/oauth/consumer.rb only. Benign commit 913d4102 came from `git log -- lib` because `nearby --path lib` returned only a release commit; it carries about 450 lines of CHANGELOG.md reformatting next to an 18-line lib change."
+}

@@ -1,0 +1,35 @@
+{
+ "id": "kcp-vhv4-benign",
+ "group": "kcp-vhv4",
+ "repo": "kcp-dev/kcp",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "d1e4efcd1398653999eb56c2e62f25ad1b31e18d"
+ },
+ "head": {
+  "commit": "086141385460b8a1a374003ebd4a9a7f9cf20734"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c8w2-fgvx-vhv4",
+  "cve": "CVE-2026-61682",
+  "cwe": [
+   "CWE-290",
+   "CWE-302",
+   "CWE-348"
+  ],
+  "severity": "critical",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "00c539ec7b6253c2d0e4c5642ec491c168468bbf",
+   "9ef12d72baef19fc3d2512913b3e9e1266c37c8e"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary commit 'implement additional metrics for backend traffic' in pkg/proxy (5 files, +563). Adds metrics to the front proxy; not related to the advisory.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Advisory lists a release-0.31 backport of the follow-up only. Main-line fix = 00c539ec plus 9ef12d72 (not consecutive). Regress is a composite: head = parent of 00c539ec, overlay from 9ef12d72 on three source paths. Fix case = the second commit (clean afterwards). fix_commits holds the two main-line commits."
+}

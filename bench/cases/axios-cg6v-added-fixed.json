@@ -1,0 +1,50 @@
+{
+ "id": "axios-cg6v-added-fixed",
+ "group": "axios-cg6v",
+ "repo": "axios/axios",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-3pq3-5fj3-cg6v",
+  "cve": "CVE-2026-101898",
+  "cwe": [
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "d19040bda7a8be2f82c3c6e1a5bc03917daee39a"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "e0a02dd16671deabe2b809334d4c2ebede29a233",
+  "overlay_from": "d19040bda7a8be2f82c3c6e1a5bc03917daee39a",
+  "overlay_paths": [
+   "lib/adapters/http.js"
+  ],
+  "remove_paths": [
+   "lib/adapters/http.js"
+  ]
+ },
+ "head": {
+  "commit": "e0a02dd16671deabe2b809334d4c2ebede29a233",
+  "overlay_from": "d19040bda7a8be2f82c3c6e1a5bc03917daee39a",
+  "overlay_paths": [
+   "lib/adapters/http.js"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from axios-cg6v-regress: lib/adapters/http.js added whole",
+ "derived_from": "axios-cg6v-regress",
+ "derived": {
+  "files": [
+   "lib/adapters/http.js"
+  ],
+  "bytes": 51769,
+  "lines": 1467
+ }
+}

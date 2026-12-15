@@ -1,0 +1,49 @@
+{
+ "id": "commonmark-hxv8-added-fixed",
+ "group": "commonmark-hxv8",
+ "repo": "thephpleague/commonmark",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-3q6v-r5mr-hxv8",
+  "cve": null,
+  "cwe": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "5f63680a5e29dd57f9c6be9743b0e90493d3c2d0"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "be378ba03cce8cd7f2f0b8c24597376318cf04b1",
+  "overlay_from": "5f63680a5e29dd57f9c6be9743b0e90493d3c2d0",
+  "overlay_paths": [
+   "src/Extension/Table/TableStartParser.php"
+  ],
+  "remove_paths": [
+   "src/Extension/Table/TableStartParser.php"
+  ]
+ },
+ "head": {
+  "commit": "be378ba03cce8cd7f2f0b8c24597376318cf04b1",
+  "overlay_from": "5f63680a5e29dd57f9c6be9743b0e90493d3c2d0",
+  "overlay_paths": [
+   "src/Extension/Table/TableStartParser.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from commonmark-hxv8-regress: src/Extension/Table/TableStartParser.php added whole",
+ "derived_from": "commonmark-hxv8-regress",
+ "derived": {
+  "files": [
+   "src/Extension/Table/TableStartParser.php"
+  ],
+  "bytes": 5161,
+  "lines": 170
+ }
+}

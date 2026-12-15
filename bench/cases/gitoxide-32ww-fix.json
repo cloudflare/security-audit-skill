@@ -1,0 +1,30 @@
+{
+ "id": "gitoxide-32ww-fix",
+ "group": "gitoxide-32ww",
+ "repo": "GitoxideLabs/gitoxide",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "eac50e1207e2549b23302c9faf595a420b9919fc"
+ },
+ "head": {
+  "commit": "4bef04ae8a261634200b3a6faabdd77e25aeb8c1"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2vh6-hw4j-32ww",
+  "cve": null,
+  "cwe": [
+   "CWE-191"
+  ],
+  "severity": "medium",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "4bef04ae8a261634200b3a6faabdd77e25aeb8c1"
+  ]
+ },
+ "truth": null,
+ "notes": "Single fix commit with its tests.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Single fix commit; overlay = lib.rs and the two read.rs files. Truth is the TextRef::from / decode_band indexing in lib.rs; the read.rs length checks are hardening in the same commit. Benign commit is in gix-protocol because gix-packetline has almost no ordinary commits in the clone window."
+}

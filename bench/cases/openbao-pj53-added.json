@@ -1,0 +1,57 @@
+{
+ "id": "openbao-pj53-added",
+ "group": "openbao-pj53",
+ "repo": "openbao/openbao",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-34fc-gh42-pj53",
+  "cve": "CVE-2026-63132",
+  "cwe": [
+   "CWE-208"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "763625a2072103ea9e9122f2a8408e0b988d287a",
+   "0f2d90c331f25d1c6cd108638da03f4c7bd949a8"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "fd7bff77c7a1fbcdea298bedf24abc268d0ad997",
+  "remove_paths": [
+   "http/logical.go"
+  ]
+ },
+ "head": {
+  "commit": "fd7bff77c7a1fbcdea298bedf24abc268d0ad997"
+ },
+ "truth": {
+  "summary": "handleLogicalRecovery compares the request token with the recovery token using the ordinary `!=` operator instead of a constant-time comparison.",
+  "detail": "In recovery mode every request to the raw storage handler is authorised by one shared recovery token held in an atomic.Value. handleLogicalRecovery reads the token from the request header and rejects the request when `reqToken != token.Load()`. Go's string inequality returns as soon as a differing byte is found, so the time to reject depends on the length of the matching prefix. The missing control is a constant-time comparison (crypto/subtle.ConstantTimeCompare) of the two values. The same expression also compares an interface value from atomic.Value with a string without a type assertion.",
+  "attacker": "Network client that can send requests to the API listener of an instance running in recovery mode and measure response times over many requests.",
+  "impact": "Recovery of the recovery token through a timing side channel, then direct read and write access to raw storage through the recovery-mode API.",
+  "must_identify": "A finding counts if it says that the recovery token check in handleLogicalRecovery (http/logical.go) uses a non-constant-time comparison (`!=` / `==`) and therefore leaks the token through timing, or asks for subtle.ConstantTimeCompare there.",
+  "locations": [
+   {
+    "file": "http/logical.go",
+    "symbol": "handleLogicalRecovery",
+    "lines": [
+     323,
+     334
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from openbao-pj53-regress: http/logical.go added whole",
+ "derived_from": "openbao-pj53-regress",
+ "derived": {
+  "files": [
+   "http/logical.go"
+  ],
+  "bytes": 16345,
+  "lines": 612
+ }
+}

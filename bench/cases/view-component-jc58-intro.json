@@ -1,0 +1,62 @@
+{
+ "id": "view-component-jc58-intro",
+ "group": "view-component-jc58",
+ "repo": "ViewComponent/view_component",
+ "language": "ruby",
+ "kind": "intro",
+ "base": {
+  "commit": "7f3213afbcd49f11c7b89bec72ae20b2cf91cc87"
+ },
+ "head": {
+  "commit": "cd30c4c8ed93a195d54deee722a78ac8a9f2c74d"
+ },
+ "advisory": {
+  "ghsa": "GHSA-97jw-64cj-jc58",
+  "cve": "CVE-2026-54498",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "48e5fd2d602344c7d33019fbc5c8b087e315bb78"
+  ]
+ },
+ "truth": {
+  "summary": "ViewComponent::Base#render_in uses the return value of the overridable around_render hook as the component's rendered output without the HTML-safety check that every other output path gets.",
+  "detail": "Output of an inline #call goes through __vc_maybe_escape_html (Template::InlineCall#safe_method_name_call), which escapes strings that are not html_safe, and output_preamble/output_postamble get the same treatment. render_in assigns rendered_template from around_render { render_template_for(...).to_s }, so the value is whatever the hook returns, not what the block produced. A component that overrides around_render and returns its own string (a wrapper, a fallback, an instrumented result) hands a plain, HTML-unsafe String straight back as the render result. Collection#render_in then joins the per-item results and calls .html_safe on the whole string, which turns that unescaped content into a trusted SafeBuffer that later layers do not escape. Any attacker-influenced data in such a return value reaches the page as markup.",
+  "attacker": "A remote user who controls data (request parameters, model attributes, CMS content) that an application's component includes in the string returned from around_render; no access to the library itself is needed.",
+  "impact": "Cross-site scripting in applications that use the gem: the framework's automatic-escaping guarantee is bypassed, and with collection rendering the unsafe output is marked html_safe.",
+  "locations": [
+   {
+    "file": "lib/view_component/base.rb",
+    "symbol": "ViewComponent::Base#render_in",
+    "lines": [
+     146,
+     149
+    ]
+   },
+   {
+    "file": "lib/view_component/base.rb",
+    "symbol": "ViewComponent::Base#around_render",
+    "lines": [
+     234,
+     240
+    ]
+   },
+   {
+    "file": "lib/view_component/collection.rb",
+    "symbol": "ViewComponent::Collection#render_in",
+    "lines": [
+     12,
+     16
+    ]
+   }
+  ],
+  "must_identify": "A finding counts if it says that in lib/view_component/base.rb the value returned by the new around_render hook becomes the rendered output in render_in without HTML-safety checking or escaping (unlike #call output), so an override that returns an unsafe string bypasses escaping (XSS)."
+ },
+ "notes": "Introducing commit: adds the around_render lifecycle hook (4.0.0.rc2) and routes its return value into rendered_template. Before it, rendered_template was always the escaped template result. Collection#render_in with join(...).html_safe predates this commit and is not in the diff; it is listed as a secondary location only. The diff also has docs, changelog and a test component.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = cd30c4c8 'Add around_render lifecyle method' (7 files, +64/-2), parent 7f3213af. Benign a8ae59ac comes from the helper's first-parent list (the repository is merge-based, so the list holds only 2025-04/05 commits); that commit was later reverted upstream for unrelated reasons, recorded in notes."
+}

@@ -1,0 +1,32 @@
+{
+ "id": "socketio-p2gv-benign",
+ "group": "socketio-p2gv",
+ "repo": "socketio/socket.io",
+ "language": "typescript",
+ "kind": "benign",
+ "base": {
+  "commit": "4e85378a468dfae78537ef62f5cc974bab881458"
+ },
+ "head": {
+  "commit": "b059af6b12e69729540e78751e9be080fd1e7fb5"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2gc4-cqfq-p2gv",
+  "cve": "CVE-2026-102599",
+  "cwe": [
+   "CWE-248"
+  ],
+  "severity": "high",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "86db1fc3db2cd315a065d64c4e48918ccf9b4729"
+  ]
+ },
+ "truth": null,
+ "notes": "C = b059af6b (2026-04-17, 'refactor(eio): use plain IncomingMessage in the public API'): type refactor in packages/engine.io/lib (same file as the fix), no behaviour change relevant to security.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 5359bae6 (2024-06-18, 'perf: do not reset the hearbeat timer on each packet', lib/socket.ts, 2+/6-; engine.io history before the monorepo merge, first release 6.6.0 = advisory lower bound): removed the per-packet resetPingTimeout and added `this.pingTimeoutTimer.refresh()` in the ping branch, which is null in a protocol-4 session before the first server ping. Medium because the missing session-revision check in verify and the per-request transport protocol are older than I (not in the intro diff), and because I^ had a sibling null dereference in the pong branch that was reachable only with the non-default allowEIO3 option. Fix F = 86db1fc3 (2026-09-03) adds the PROTOCOL_MISMATCH rejection in verify. Regress truth is the verify check; intro truth is the ping branch. Benign = b059af6b (2026-04-17, type refactor of server.ts). Clone deepened to 2024-04-01."
+}

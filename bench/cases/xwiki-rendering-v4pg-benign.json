@@ -1,0 +1,30 @@
+{
+ "id": "xwiki-rendering-v4pg-benign",
+ "group": "xwiki-rendering-v4pg",
+ "repo": "xwiki/xwiki-rendering",
+ "language": "java",
+ "kind": "benign",
+ "base": {
+  "commit": "1a8d2b0a98f3303bd9cd67327fa60e77822ca5ff"
+ },
+ "head": {
+  "commit": "0ec43b4cec725687573fee7ffb1161c06bef068d"
+ },
+ "advisory": {
+  "ghsa": "GHSA-26vp-8gxg-v4pg",
+  "cve": "CVE-2025-53837",
+  "cwe": [
+   "CWE-95"
+  ],
+  "severity": "critical",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "92bc8095ed3acce15ab200c8525e1623b4898be5"
+  ]
+ },
+ "truth": null,
+ "notes": "XRENDERING-692: box macro tolerates null content via an isContentChecked() hook. Functional change in a macro module; unrelated to output escaping.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay = XHTMLWikiPrinter.java only; pom.xml change (test dependency + jacoco threshold) left out of the overlay."
+}

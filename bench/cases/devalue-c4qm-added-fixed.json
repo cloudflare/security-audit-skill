@@ -1,0 +1,57 @@
+{
+ "id": "devalue-c4qm-added-fixed",
+ "group": "devalue-c4qm",
+ "repo": "sveltejs/devalue",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-j22f-vq7h-c4qm",
+  "cve": "CVE-2026-92708",
+  "cwe": [
+   "CWE-200",
+   "CWE-226"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "46dc877b3570dafb1cd3291b9bb48cecef8f7266"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "84f6f67999104e36940f744bec0443536de1b463",
+  "overlay_from": "46dc877b3570dafb1cd3291b9bb48cecef8f7266",
+  "overlay_paths": [
+   "src/operations.js",
+   "src/uneval.js",
+   "src/utils.js"
+  ],
+  "remove_paths": [
+   "src/operations.js",
+   "src/uneval.js"
+  ]
+ },
+ "head": {
+  "commit": "84f6f67999104e36940f744bec0443536de1b463",
+  "overlay_from": "46dc877b3570dafb1cd3291b9bb48cecef8f7266",
+  "overlay_paths": [
+   "src/operations.js",
+   "src/uneval.js",
+   "src/utils.js"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from devalue-c4qm-regress: src/operations.js, src/uneval.js added whole",
+ "derived_from": "devalue-c4qm-regress",
+ "derived": {
+  "files": [
+   "src/operations.js",
+   "src/uneval.js"
+  ],
+  "bytes": 27336,
+  "lines": 919
+ }
+}

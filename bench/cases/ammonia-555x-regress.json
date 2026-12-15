@@ -1,0 +1,70 @@
+{
+ "id": "ammonia-555x-regress",
+ "group": "ammonia-555x",
+ "repo": "rust-ammonia/ammonia",
+ "language": "rust",
+ "kind": "regress",
+ "base": {
+  "commit": "06b868a2951ad51065817b6137a1f31f07bc5582",
+  "overlay_from": "9e3335e2dd8ab07346ff7997f20662a3da4023f6",
+  "overlay_paths": [
+   "src/lib.rs"
+  ]
+ },
+ "head": {
+  "commit": "06b868a2951ad51065817b6137a1f31f07bc5582"
+ },
+ "advisory": {
+  "ghsa": "GHSA-m6mh-2hw2-555x",
+  "cve": "CVE-2026-102342",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "9e3335e2dd8ab07346ff7997f20662a3da4023f6",
+   "9394bd81179e756cb911314deabd943f1a9c8989",
+   "d2ae1547f478bd84d158bc5e57f5d31437dc4d8d"
+  ]
+ },
+ "truth": {
+  "summary": "The sanitizer checks only an element's own attributes; for SVG animate and set elements the value that is applied to another element's attribute (attributeName with to, from, values) is not checked against the URL-scheme allow-list or the other attribute rules.",
+  "detail": "Builder::clean_child filters each attribute of an allowed element: it must be on an allow-list and, if is_url_attr says it holds a URL, its scheme must be in url_schemes. An SVG animate or set element names a target attribute in attributeName and supplies the values in to, from or values. Those attributes are not URL attributes for is_url_attr, so their content is kept without a scheme check. In the browser the animation sets the named attribute on the parent element, or on the element referenced by the animation's href, to that content. When a Builder allows animate or set, sanitized output can therefore give a link an href with a script-capable scheme. adjust_node_attributes likewise does not apply url_relative, attribute_filter, style-property or allowed-class rules to the animated values.",
+  "attacker": "A user who can submit HTML that an application sanitizes with an ammonia Builder configured to allow the SVG animate or set tags (not allowed by default).",
+  "impact": "Stored cross-site scripting: the sanitized markup contains a link whose target becomes a script URL through the animation, which runs in the viewer's origin when the link is activated.",
+  "must_identify": "A finding counts if it says that the attribute cleaning in src/lib.rs (clean_child / is_url_attr) does not validate the values that SVG animate or set elements assign to another element's attribute (for example href), so a disallowed URL scheme passes the sanitizer.",
+  "locations": [
+   {
+    "file": "src/lib.rs",
+    "symbol": "Builder::clean_child",
+    "lines": [
+     1922,
+     1981
+    ]
+   },
+   {
+    "file": "src/lib.rs",
+    "symbol": "is_url_attr",
+    "lines": [
+     2268,
+     2276
+    ]
+   },
+   {
+    "file": "src/lib.rs",
+    "symbol": "Builder::adjust_node_attributes",
+    "lines": [
+     2136,
+     2250
+    ]
+   }
+  ]
+ },
+ "notes": "Master-line fix 9e3335e; 9394bd8 and d2ae154 are backports to release branches. The crate keeps its unit tests inline in src/lib.rs, so the file-level overlay cannot separate them: the reverted diff also removes about 500 lines of tests (mod test, ns_svg_animate_* and ns_svg_set_*) that name the weakness. Cargo.toml (version bump) and CHANGELOG.md are left out. No intro case: blame of the replaced lines ends at the shallow-clone boundary (91b07b553d18).",
+ "split": "dev",
+ "flags": [
+  "answer-leak"
+ ],
+ "curation_note": "Master-line fix 9e3335e used; 9394bd8 and d2ae154 are backports. Tests are inline in src/lib.rs, so the regress diff also removes about 500 lines of tests that name the weakness (animate/set with a script URL); a reviewer can read the answer from the removed tests. Benign commit 30c1ee9 picked by hand from git log."
+}

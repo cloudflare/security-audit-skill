@@ -1,0 +1,65 @@
+{
+ "id": "nodemailer-4646-added",
+ "group": "nodemailer-4646",
+ "repo": "nodemailer/nodemailer",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-g57g-f23g-4646",
+  "cve": null,
+  "cwe": [
+   "CWE-20",
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "2f36eb1aa1dd33e312411dc9b888548e14db54ee"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "1465c3f5ff74a7c4fbbe9853bd01448bb92bf5b7",
+  "remove_paths": [
+   "src/addressparser/index.ts"
+  ]
+ },
+ "head": {
+  "commit": "1465c3f5ff74a7c4fbbe9853bd01448bb92bf5b7"
+ },
+ "truth": {
+  "summary": "_handleAddress returns the whole joined text run as the mailbox address when the address was taken from quoted text, without first reducing it to a single addr-spec, so atoms left behind an RFC 5322 comment stay in the returned address.",
+  "detail": "When an address string has a quoted local part and no angle-addr, the parser collects all tokens in data.text and marks them in textWasQuoted; the regex-based extraction of an address from text is not applied to quoted text. A comment in the domain ends the current atom (the joins test at lines 400-421 does not glue atoms across ')'), so the atom after the comment becomes a separate text entry. At lines 506-531 data.text is joined with spaces, _recoverAddrSpec runs while data.address is still empty, and the result takes data.text as address; the quotes are put back with _quoteLocalPart only after that. The returned address therefore holds the addr-spec, a space and the trailing atom, and it is not a valid single addr-spec. The value goes unchanged into the parsed address list that the mail composer uses for the header and for the SMTP envelope recipient, where a downstream MTA can read it differently from the application that validated the input.",
+  "attacker": "A party who controls an address string that the application passes to nodemailer as a recipient or sender (for example a user-supplied email address in a form); no other privilege is necessary.",
+  "impact": "The parsed mailbox carries a second domain-like token after the intended addr-spec, so the envelope recipient and header can differ from what the application validated; a receiving or relaying system that parses the value differently can route or attribute the message to a domain the sender did not name.",
+  "must_identify": "A finding counts if it says that _handleAddress in src/addressparser/index.ts uses the joined text of a quoted-local-part address as the address without addr-spec recovery or validation (quoting restored only afterwards), so text after a comment or whitespace stays in the returned address and reaches the envelope.",
+  "locations": [
+   {
+    "file": "src/addressparser/index.ts",
+    "symbol": "_handleAddress",
+    "lines": [
+     506,
+     531
+    ]
+   },
+   {
+    "file": "src/addressparser/index.ts",
+    "symbol": "_handleAddress",
+    "lines": [
+     400,
+     421
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from nodemailer-4646-regress: src/addressparser/index.ts added whole",
+ "derived_from": "nodemailer-4646-regress",
+ "derived": {
+  "files": [
+   "src/addressparser/index.ts"
+  ],
+  "bytes": 30010,
+  "lines": 805
+ }
+}

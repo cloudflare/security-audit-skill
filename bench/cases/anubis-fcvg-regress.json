@@ -1,0 +1,54 @@
+{
+ "id": "anubis-fcvg-regress",
+ "group": "anubis-fcvg",
+ "repo": "TecharoHQ/anubis",
+ "language": "go",
+ "kind": "regress",
+ "base": {
+  "commit": "d3a00da4488747491d10222a20727ee950a3f386",
+  "overlay_from": "0491f1fac2521430951b4e6898df4590cd95033d",
+  "overlay_paths": [
+   "cmd/anubis/main.go",
+   "lib/config.go",
+   "lib/policy/checker.go",
+   "lib/policy/policy.go"
+  ]
+ },
+ "head": {
+  "commit": "d3a00da4488747491d10222a20727ee950a3f386"
+ },
+ "advisory": {
+  "ghsa": "GHSA-6wcg-mqvh-fcvg",
+  "cve": "CVE-2026-62314",
+  "cwe": [
+   "CWE-284"
+  ],
+  "severity": "medium",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "0491f1fac2521430951b4e6898df4590cd95033d",
+   "276b537776b281b1c4e01421435bc03ade3d8fc4"
+  ]
+ },
+ "truth": {
+  "summary": "PathChecker.Check matches the path rule against the client-supplied X-Original-URI request header before the real request path, in every deployment mode, so a client can choose the string that path rules evaluate.",
+  "detail": "Path rules of the bot policy are evaluated by PathChecker.Check in lib/policy/checker.go. The function reads r.Header.Get(\"X-Original-URI\") and returns a match when the rule's regular expression matches that header value; only otherwise does it test r.URL.Path. The header is meant for subrequest authentication, where a trusted front proxy sets it, but the code does not check that Anubis runs in that mode and nothing removes the header from client requests. When Anubis is the reverse proxy in front of a target, the header value comes straight from the client while the request is routed by its real path. A path-based ALLOW rule therefore matches on the header and the request for a different path is passed without a challenge.",
+  "attacker": "Any remote HTTP client of a site behind Anubis in reverse-proxy mode; no authentication. The client only needs to add a request header.",
+  "impact": "Bypass of the bot policy: a request for a path that the policy would challenge, weigh or deny gets the action of a path-based ALLOW rule (the default policy imports such rules for well-known and static paths) and is forwarded to the protected backend.",
+  "must_identify": "A finding counts if it says that PathChecker.Check in lib/policy/checker.go trusts the client-controllable X-Original-URI header for path rule matching (without a restriction to subrequest mode or a trusted proxy), which lets a client match ALLOW path rules for a request to another path.",
+  "locations": [
+   {
+    "file": "lib/policy/checker.go",
+    "symbol": "PathChecker.Check",
+    "lines": [
+     109,
+     122
+    ]
+   }
+  ]
+ },
+ "notes": "Fix reverted on 4 source files, without the fix's tests, changelog and spelling list. The fix passes a subrequestMode flag (empty --target) from cmd/anubis/main.go through LoadPoliciesOrDefault and ParseConfig to NewPathChecker and reads the header only in that mode. The advisory lists 276b537776b2 (#1630, 2026-05-14) as its fix reference; that commit is a follow-up (X-Forwarded-Uri support inside subrequest mode, the same mode flag for CEL rules). The commit that removes the weakness is 0491f1fac252 'fix: patch GHSA-6wcg-mqvh-fcvg (#1616)' (2026-05-08), used here as F; both are in fix_commits.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro d1d631a18a93 (2025-08-24, PR #1015), 3 files, +101. The advisory lists 276b537776b2 (#1630, 2026-05-14) as its fix reference; that commit is a follow-up (X-Forwarded-Uri support inside subrequest mode, the same mode flag for CEL rules). The commit that removes the weakness is 0491f1fac252 'fix: patch GHSA-6wcg-mqvh-fcvg (#1616)' (2026-05-08), used here as F; both are in fix_commits."
+}

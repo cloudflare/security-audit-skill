@@ -1,0 +1,32 @@
+{
+ "id": "mediasoup-fhmq-benign",
+ "group": "mediasoup-fhmq",
+ "repo": "versatica/mediasoup",
+ "language": "cpp",
+ "kind": "benign",
+ "base": {
+  "commit": "f906d9132ed852319bd952b88ed1f830b3ba3766"
+ },
+ "head": {
+  "commit": "3e38018044a7ef9691e466c1872f96497f1faccd"
+ },
+ "advisory": {
+  "ghsa": "GHSA-p7x2-g5cq-fhmq",
+  "cve": "CVE-2026-55663",
+  "cwe": [
+   "CWE-345"
+  ],
+  "severity": "medium",
+  "published": "2026-08-25",
+  "fix_commits": [
+   "9c1a90a8f9206b965e727d134846fb42df4980a7"
+  ]
+ },
+ "truth": null,
+ "notes": "perf(SeqManager): Use std::vector rather than std::set (#1807). Data-structure change in worker/src/RTC/SeqManager.cpp, no relation to SCTP cookie handling. The commit just before the fix (7164c6ba, CRC32c validation) and a341180a (reassembly queue accounting) were passed over because they are hardening changes.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "FIX CASE NOT WRITTEN: the fix 9c1a90a8 verifies the new cookie MAC with std::memcmp (StateCookie.cpp line 173), and upstream replaced it with CRYPTO_memcmp in 927e4492 (#1867, 'Use constant-time memory comparison in MAC/credential verification'). A reviewer that flags the non-constant-time compare on the fix diff is correct, so the diff is not a reliable clean case. Regress overlay = 14 source files (459 changed lines). At the fix parent the CRC32c check already exists (7164c6ba), so the advisory's checksum point is not in the truth. Medium confidence because the regress diff is a feature removal across 14 files and the grader has to map findings to the missing cookie MAC."
+}

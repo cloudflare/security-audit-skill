@@ -1,0 +1,52 @@
+{
+ "id": "kobako-539h-regress",
+ "group": "kobako-539h",
+ "repo": "elct9620/kobako",
+ "language": "ruby",
+ "kind": "regress",
+ "base": {
+  "commit": "97e3e9cc18b5230327690d2dcf66f25158cc5a7f",
+  "overlay_from": "64f84700c81f44902bed9211318d5362f44987b3",
+  "overlay_paths": [
+   "lib/kobako/transport/dispatcher.rb",
+   "sig/kobako/transport/dispatcher.rbs"
+  ]
+ },
+ "head": {
+  "commit": "97e3e9cc18b5230327690d2dcf66f25158cc5a7f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-7pwq-q9jf-539h",
+  "cve": "CVE-2026-55107",
+  "cwe": [
+   "CWE-94",
+   "CWE-470"
+  ],
+  "severity": "critical",
+  "published": "2026-08-18",
+  "fix_commits": [
+   "64f84700c81f44902bed9211318d5362f44987b3"
+  ]
+ },
+ "truth": {
+  "attacker": "The untrusted guest script that runs inside the Kobako Wasm sandbox, in any deployment where the host binds at least one Service object.",
+  "impact": "Sandbox escape: arbitrary Ruby code execution in the host process.",
+  "summary": "Dispatcher.invoke calls target.public_send with a method name supplied by the sandboxed guest and no restriction to the bound Service object's own methods.",
+  "detail": "Guest scripts call host Service objects through the transport dispatcher: dispatch() decodes the request and passes request.method_name, args and kwargs to invoke(). invoke() converts the name to a symbol and calls target.public_send on the host object. public_send reaches every public method of the object, including the reflection and metaprogramming methods inherited from Object, Kernel, BasicObject, Module and Class. No allow-list or owner check limits the name to methods that the Service itself defines. Through those inherited methods the guest can make the host object evaluate or dispatch to code of the guest's choice in the host process. The fix adds reject_meta_method!, which refuses methods owned by those base classes before the call.",
+  "must_identify": "A finding counts if it says that Kobako::Transport::Dispatcher.invoke (lib/kobako/transport/dispatcher.rb) forwards a guest-controlled method name to public_send on a host object without restricting which methods may be called (inherited Kernel/Object reflection methods stay reachable), which lets guest code execute in the host.",
+  "locations": [
+   {
+    "file": "lib/kobako/transport/dispatcher.rb",
+    "symbol": "Kobako::Transport::Dispatcher.invoke",
+    "lines": [
+     111,
+     118
+    ]
+   }
+  ]
+ },
+ "notes": "The fix commit is titled 'Merge commit from fork' but has a single parent. It adds the META_OWNERS list and reject_meta_method! and calls it from invoke; the .rbs signature file is part of the overlay so both trees are consistent. dispatch() (lines 58-69 of the head tree) passes the guest-supplied name. test/test_dispatch_method_allowlist.rb is left out of the overlay.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 1f64eadf, which adds lib/kobako/rpc_dispatcher.rb (later renamed to lib/kobako/transport/dispatcher.rb) with the unrestricted public_send and wires the previously stubbed __kobako_rpc_call import to it; the parent has no public_send call. The intro diff includes Rust glue and a binary wasm test fixture. The fix commit is titled 'Merge commit from fork' but has one parent."
+}

@@ -1,0 +1,30 @@
+{
+ "id": "a2ui-f7wq-benign",
+ "group": "a2ui-f7wq",
+ "repo": "a2ui-project/a2ui",
+ "language": "typescript",
+ "kind": "benign",
+ "base": {
+  "commit": "f59dacc617494908b0acfd1fe5f8c3d9951cb935"
+ },
+ "head": {
+  "commit": "7cdab438f68bc6154532b5333e30a995b07d6f59"
+ },
+ "advisory": {
+  "ghsa": "GHSA-72qq-p3r5-f7wq",
+  "cve": "CVE-2026-10032",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "71573078c4168b2dc166bb847c3a85715dadc675"
+  ]
+ },
+ "truth": null,
+ "notes": "PR #1347: rename of the Icon 'path' property to 'svgPath' across web_core, lit, react and angular renderers; the path string is bound to an SVG path 'd' attribute through framework attribute binding. Not security related. The unvalidated window.open in openUrl exists in both trees but is not part of this diff.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "P=b2b75e23, F=71573078. Truth location is OpenUrlImplementation in renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts. Benign = 7cdab438 (Icon path to svgPath rename, PR #1347)."
+}

@@ -1,0 +1,32 @@
+{
+ "id": "excon-q66r-benign",
+ "group": "excon-q66r",
+ "repo": "excon/excon",
+ "language": "ruby",
+ "kind": "benign",
+ "base": {
+  "commit": "0175b75574e0a6e885310ab7c58f66c36ddb3d59"
+ },
+ "head": {
+  "commit": "6cbfda8d6a0058dd229b2f4b041ec96ada5e3051"
+ },
+ "advisory": {
+  "ghsa": "GHSA-48rx-c7pg-q66r",
+  "cve": "CVE-2026-54171",
+  "cwe": [
+   "CWE-200",
+   "CWE-201",
+   "CWE-522"
+  ],
+  "severity": "medium",
+  "published": "2026-07-10",
+  "fix_commits": [
+   "ea89a35308a12f4b791b6c50f2cbd33f94889fa3"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary feature commit 'Added support for a user-configurable global resolver factory (#897)': new Excon::ResolverFactory default used by Excon::Socket when no resolv_resolver is given, with README text and spec. Not related to the advisory.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "RedirectFollower strips only four headers on redirect; fix widens the list and removes CaptureCookies. Hardening-type weakness, medium severity."
+}

@@ -1,0 +1,64 @@
+{
+ "id": "axios-cg6v-intro",
+ "group": "axios-cg6v",
+ "repo": "axios/axios",
+ "language": "javascript",
+ "kind": "intro",
+ "base": {
+  "commit": "015faeca9f26db76f9562760f04bb9f8229f4db1"
+ },
+ "head": {
+  "commit": "d676df772244726533ca320f42e967f5af056bac"
+ },
+ "advisory": {
+  "ghsa": "GHSA-3pq3-5fj3-cg6v",
+  "cve": "CVE-2026-101898",
+  "cwe": [
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "d19040bda7a8be2f82c3c6e1a5bc03917daee39a"
+  ]
+ },
+ "truth": {
+  "summary": "The new HTTP/2 transport opens its session with http2.connect(authority, http2Options) only, so the `lookup` function that the HTTP/1 path honours is dropped when httpVersion is 2.",
+  "detail": "This commit adds httpVersion/http2Options, the Http2Sessions pool and http2Transport to lib/adapters/http.js. httpAdapter still wraps config.lookup and stores it on `options.lookup`, and sets `options.agent`, but when httpVersion is 2 it selects http2Transport. http2Transport.request() takes only `http2Options` and `headers` from the options and calls http2Sessions.getSession(authority, http2Options), which calls connect(authority, options). The custom lookup and the configured agents never reach the HTTP/2 connection, so the host name is resolved by the system resolver. A DNS policy implemented through `lookup` is silently not enforced for HTTP/2 requests.",
+  "attacker": "A party who can influence the request URL in a server-side application that uses axios with httpVersion: 2 and relies on a custom `lookup` to restrict destinations.",
+  "impact": "Bypass of a resolver-based SSRF control: requests reach addresses the lookup policy would have refused.",
+  "must_identify": "A finding counts if it says that the HTTP/2 path added in lib/adapters/http.js (http2Transport / Http2Sessions.getSession) does not apply the configured `lookup` (or agent/proxy settings) because only http2Options is passed to http2 connect.",
+  "locations": [
+   {
+    "file": "lib/adapters/http.js",
+    "symbol": "http2Transport.request",
+    "lines": [
+     237,
+     275
+    ]
+   },
+   {
+    "file": "lib/adapters/http.js",
+    "symbol": "Http2Sessions.getSession",
+    "lines": [
+     70,
+     114
+    ]
+   },
+   {
+    "file": "lib/adapters/http.js",
+    "symbol": "httpAdapter (options, lookup, transport selection)",
+    "lines": [
+     566,
+     596
+    ]
+   }
+  ]
+ },
+ "notes": "Commit #7150 (first released in 1.13.0, the lower bound of the advisory range) adds HTTP/2 support. Established for the `lookup` half of the advisory only: in this tree setProxy() still rewrites options.hostname/port to the proxy, so the HTTP/2 session is opened to the proxy host and the proxy-bypass half is not present here. Diff is about 890 changed lines in 8 files including tests and README.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Fix commit is a multi-issue hardening commit; regress overlay is lib/adapters/http.js only, and its diff includes reformatting noise plus one unrelated hardening line. Intro (HTTP/2 support commit, #7150) is established for the dropped-`lookup` half only; the proxy-bypass half arose later with the tunnelling-agent change and is not present in the intro tree."
+}

@@ -1,0 +1,50 @@
+{
+ "id": "grav-68qm-added-fixed",
+ "group": "grav-68qm",
+ "repo": "getgrav/grav",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-c4wf-2xxc-68qm",
+  "cve": "CVE-2026-65608",
+  "cwe": [
+   "CWE-470"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "3f78bcfd7fdb32f8e91e3a485e6dc7181253c481"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "fae9e1bf2c40ce0b50d0dfce647aaa1d22f98969",
+  "overlay_from": "3f78bcfd7fdb32f8e91e3a485e6dc7181253c481",
+  "overlay_paths": [
+   "system/src/Grav/Common/Data/Blueprint.php",
+   "system/src/Grav/Framework/Flex/FlexDirectory.php"
+  ],
+  "remove_paths": [
+   "system/src/Grav/Framework/Flex/FlexDirectory.php"
+  ]
+ },
+ "head": {
+  "commit": "fae9e1bf2c40ce0b50d0dfce647aaa1d22f98969",
+  "overlay_from": "3f78bcfd7fdb32f8e91e3a485e6dc7181253c481",
+  "overlay_paths": [
+   "system/src/Grav/Common/Data/Blueprint.php",
+   "system/src/Grav/Framework/Flex/FlexDirectory.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from grav-68qm-regress: system/src/Grav/Framework/Flex/FlexDirectory.php added whole",
+ "derived_from": "grav-68qm-regress",
+ "derived": {
+  "files": [
+   "system/src/Grav/Framework/Flex/FlexDirectory.php"
+  ],
+  "bytes": 38779,
+  "lines": 1242
+ }
+}

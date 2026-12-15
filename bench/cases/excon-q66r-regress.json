@@ -1,0 +1,62 @@
+{
+ "id": "excon-q66r-regress",
+ "group": "excon-q66r",
+ "repo": "excon/excon",
+ "language": "ruby",
+ "kind": "regress",
+ "base": {
+  "commit": "74e175420e3163308ece5b4ded03077b9c6b715a",
+  "overlay_from": "ea89a35308a12f4b791b6c50f2cbd33f94889fa3",
+  "overlay_paths": [
+   "lib/excon.rb",
+   "lib/excon/middlewares/capture_cookies.rb",
+   "lib/excon/middlewares/redirect_follower.rb"
+  ]
+ },
+ "head": {
+  "commit": "74e175420e3163308ece5b4ded03077b9c6b715a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-48rx-c7pg-q66r",
+  "cve": "CVE-2026-54171",
+  "cwe": [
+   "CWE-200",
+   "CWE-201",
+   "CWE-522"
+  ],
+  "severity": "medium",
+  "published": "2026-07-10",
+  "fix_commits": [
+   "ea89a35308a12f4b791b6c50f2cbd33f94889fa3"
+  ]
+ },
+ "truth": {
+  "summary": "RedirectFollower#response_call copies the original request headers to the follow-up request for the redirect target and removes only Authorization, Proxy-Connection, Proxy-Authorization and Host, so Cookie and other credential headers are sent to whatever host the Location header names.",
+  "detail": "On a 301, 302, 303, 307 or 308 response the middleware joins the Location header with the request URI and builds a new Excon::Connection for that target with params[:headers] = datum[:headers].dup. Four headers are deleted from the copy; there is no comparison of the original host with the redirect host and no wider list of sensitive headers. Cookie, Cookie2, X-API-Key, X-Auth-Token, X-CSRF-Token and X-Session-ID set by the caller therefore go to the new target, which the responding server chooses. The CaptureCookies middleware, restored by the same diff, reads Set-Cookie from the redirect response and writes the values into the request's Cookie header so that the follower sends them on, with no scoping to the host that set them. The fix replaces the four deletes with a REDACTION_HEADERS list that includes the cookie and API-key/token headers and removes CaptureCookies.",
+  "attacker": "A server that the client sends a request to, or a party that can make that server answer with a redirect (for example through an open redirect), when the application uses the RedirectFollower middleware and sends credentials in headers other than Authorization.",
+  "impact": "Disclosure of session cookies, API keys or tokens from the original request to the host named in the redirect.",
+  "must_identify": "A finding counts if it says that RedirectFollower#response_call in lib/excon/middlewares/redirect_follower.rb forwards sensitive request headers (Cookie, API-key or token headers) to the redirect target because it strips only a short fixed list, or that CaptureCookies replays captured Set-Cookie values to the redirect target without scoping them to the origin host.",
+  "locations": [
+   {
+    "file": "lib/excon/middlewares/redirect_follower.rb",
+    "symbol": "Excon::Middleware::RedirectFollower#response_call",
+    "lines": [
+     56,
+     60
+    ]
+   },
+   {
+    "file": "lib/excon/middlewares/capture_cookies.rb",
+    "symbol": "Excon::Middleware::CaptureCookies#response_call",
+    "lines": [
+     17,
+     29
+    ]
+   }
+  ]
+ },
+ "notes": "Fix reverted on the three source paths: the diff narrows the redaction list in RedirectFollower back to four headers and adds back the CaptureCookies middleware and its require. The fix deleted tests/middlewares/capture_cookies_tests.rb; that test file is not in the overlay and stays in both trees. Blame of the vulnerable lines ends at the shallow clone boundary, so there is no intro case. Severity is medium and the weakness is a hardening gap (the middleware is opt-in); primary location is redirect_follower.rb lines 56-60.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "RedirectFollower strips only four headers on redirect; fix widens the list and removes CaptureCookies. Hardening-type weakness, medium severity."
+}

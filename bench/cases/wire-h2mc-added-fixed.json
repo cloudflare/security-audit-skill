@@ -1,0 +1,63 @@
+{
+ "id": "wire-h2mc-added-fixed",
+ "group": "wire-h2mc",
+ "repo": "square/wire",
+ "language": "kotlin",
+ "advisory": {
+  "ghsa": "GHSA-9rm7-3qhh-h2mc",
+  "cve": "CVE-2026-63126",
+  "cwe": [
+   "CWE-190"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "25ebcabb9ab7f12d1d77af75ecbc51726fddc015",
+   "082d5d83cec57ef68f1dd7d3e3d1d641c1fb670f"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "85803bb996496b0ecf19806a1e561cafd3a0d0a0",
+  "overlay_from": "25ebcabb9ab7f12d1d77af75ecbc51726fddc015",
+  "overlay_paths": [
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift",
+   "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt",
+   "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ProtoReader.kt"
+  ],
+  "remove_paths": [
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift",
+   "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt"
+  ]
+ },
+ "head": {
+  "commit": "85803bb996496b0ecf19806a1e561cafd3a0d0a0",
+  "overlay_from": "25ebcabb9ab7f12d1d77af75ecbc51726fddc015",
+  "overlay_paths": [
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift",
+   "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt",
+   "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ProtoReader.kt"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from wire-h2mc-regress: wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift, wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift, wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift, wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt added whole",
+ "derived_from": "wire-h2mc-regress",
+ "derived": {
+  "files": [
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift",
+   "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt"
+  ],
+  "bytes": 75850,
+  "lines": 2026
+ }
+}

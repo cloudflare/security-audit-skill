@@ -1,0 +1,32 @@
+{
+ "id": "wasmtime-jc2q-fix",
+ "group": "wasmtime-jc2q",
+ "repo": "bytecodealliance/wasmtime",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "2ca6fb70f3110767db9754c7c515c4b18581a410"
+ },
+ "head": {
+  "commit": "3ebfbe5af4927c157d6fcaca42b8dbb6d17b73fb"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2hw9-mc66-jc2q",
+  "cve": "CVE-2026-104855",
+  "cwe": [
+   "CWE-362"
+  ],
+  "severity": "low",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "3ebfbe5af4927c157d6fcaca42b8dbb6d17b73fb"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit removes preemption points inside bulk operations and adds pre_translate_bulk_op (one fuel charge and one epoch/fuel check before the operation). Diff includes new tests in tests/all (epoch_interruption, fuel, gc) and four tests/disas snapshots; 11 files, 825+/764-.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 57fb7ff1 'Insert fuel/epoch checks in bulk copies/fills (#13393)'; it introduces only the memory.copy/memory.fill and GC array memset/memcpy part of the advisory. The table.grow and per-element-loop parts came from later commits (#13424 at 88 files, #13448, #13931) and have no intro case. Regress diff is large (450+/147-) and the weakness is a design-level one (preemption inside bulk ops), so a reviewer needs wasmtime embedder semantics to see it; severity low."
+}

@@ -1,0 +1,30 @@
+{
+ "id": "ruby-sdk-r2hc-fix",
+ "group": "ruby-sdk-r2hc",
+ "repo": "modelcontextprotocol/ruby-sdk",
+ "language": "ruby",
+ "kind": "fix",
+ "base": {
+  "commit": "0ede5fc14654db59e2f8ed23d2b1285e3c849287"
+ },
+ "head": {
+  "commit": "772e0cb1f9db69312006926eee59a7287ad50166"
+ },
+ "advisory": {
+  "ghsa": "GHSA-h669-8m4g-r2hc",
+  "cve": "CVE-2026-67432",
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "772e0cb1f9db69312006926eee59a7287ad50166"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit as merged: transport change, lib/mcp/client/stdio.rb hardening, README and tests.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "intro = 3e03a2a 'Implement StreamableHTTP transport' (file created by that commit; 14 files, 1,807 added lines). That first implementation also lacks controls added by later advisories; truth covers the unbounded body only. Overlay is the transport file only; lib/mcp/client/stdio.rb hardening left out."
+}

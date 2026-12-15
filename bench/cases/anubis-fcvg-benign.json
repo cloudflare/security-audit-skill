@@ -1,0 +1,31 @@
+{
+ "id": "anubis-fcvg-benign",
+ "group": "anubis-fcvg",
+ "repo": "TecharoHQ/anubis",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "edbfd180b8da969443bad764cb903ab5840a5972"
+ },
+ "head": {
+  "commit": "11c4adc6b48363b169fea8f5818d970eaf60d676"
+ },
+ "advisory": {
+  "ghsa": "GHSA-6wcg-mqvh-fcvg",
+  "cve": "CVE-2026-62314",
+  "cwe": [
+   "CWE-284"
+  ],
+  "severity": "medium",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "0491f1fac2521430951b4e6898df4590cd95033d",
+   "276b537776b281b1c4e01421435bc03ade3d8fc4"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary commit in the policy package (#1465, 2026-03-21): adds an iterator to the CEL map wrappers for HTTP headers and URL values in lib/policy/expressions, with a test. Not related to the advisory.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro d1d631a18a93 (2025-08-24, PR #1015), 3 files, +101. The advisory lists 276b537776b2 (#1630, 2026-05-14) as its fix reference; that commit is a follow-up (X-Forwarded-Uri support inside subrequest mode, the same mode flag for CEL rules). The commit that removes the weakness is 0491f1fac252 'fix: patch GHSA-6wcg-mqvh-fcvg (#1616)' (2026-05-08), used here as F; both are in fix_commits."
+}

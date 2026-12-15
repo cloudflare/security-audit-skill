@@ -1,0 +1,58 @@
+{
+ "id": "cakephp-7vpq-added",
+ "group": "cakephp-7vpq",
+ "repo": "cakephp/cakephp",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-fxf7-vhh8-7vpq",
+  "cve": "CVE-2026-77635",
+  "cwe": [
+   "CWE-89"
+  ],
+  "severity": "critical",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "138f2f61486532c29ee4d106da2a9848c1ff1ab3",
+   "489a40fb7c6e597af33fe0f7264047afccb90d55",
+   "9f1ad970a3b72293d4a37e694276645f804e819f"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "ab608711674ac662af7315c5cdf1e0fbe2000e45",
+  "remove_paths": [
+   "src/Database/Driver/Postgres.php"
+  ]
+ },
+ "head": {
+  "commit": "ab608711674ac662af7315c5cdf1e0fbe2000e45"
+ },
+ "truth": {
+  "summary": "The Postgres driver rewrites JSON_VALUE by formatting the JSON path argument into the SQL text as a quoted literal with quoteIdentifier(), which does not escape single quotes, instead of leaving it a bound parameter.",
+  "detail": "FunctionsBuilder::jsonValue($expression, $jsonPath) builds a FunctionExpression('JSON_VALUE') whose second part is the path as a value entry (['value' => $jsonPath, 'type' => ...]) that FunctionExpression::sql() would bind through the ValueBinder. Postgres::_transformFunctionExpression() has a 'JSON_VALUE' case that renames the function to JSONB_PATH_QUERY and, in the iterateParts callback, replaces part 1 with the string sprintf(\"'%s'::jsonpath\", $this->quoteIdentifier($p['value'])). A string part is emitted by FunctionExpression::sql() as raw SQL. quoteIdentifier() is an identifier quoter: it adds double quotes for identifier-shaped input and returns other input unchanged, and it never escapes single quotes. A path value that contains a single quote therefore ends the string literal and the rest of the value becomes part of the statement. The correct control is to keep the path as a bound parameter (or escape it as a string literal).",
+  "attacker": "Anyone who can influence the $jsonPath argument of FunctionsBuilder::jsonValue() in an application that uses the Postgres driver, for example a request parameter that selects a JSON key.",
+  "impact": "SQL injection into the generated PostgreSQL query: read or change data that the database user can reach.",
+  "must_identify": "A finding counts if it says that the JSON_VALUE case in Postgres::_transformFunctionExpression() (src/Database/Driver/Postgres.php) puts the jsonValue() path argument into the SQL string inside single quotes without escaping or parameter binding (quoteIdentifier is not a string-literal escape), so the path can inject SQL.",
+  "locations": [
+   {
+    "file": "src/Database/Driver/Postgres.php",
+    "symbol": "Postgres::_transformFunctionExpression",
+    "lines": [
+     327,
+     338
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from cakephp-7vpq-regress: src/Database/Driver/Postgres.php added whole",
+ "derived_from": "cakephp-7vpq-regress",
+ "derived": {
+  "files": [
+   "src/Database/Driver/Postgres.php"
+  ],
+  "bytes": 11361,
+  "lines": 363
+ }
+}

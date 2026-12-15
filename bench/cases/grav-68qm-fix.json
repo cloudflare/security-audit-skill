@@ -1,0 +1,30 @@
+{
+ "id": "grav-68qm-fix",
+ "group": "grav-68qm",
+ "repo": "getgrav/grav",
+ "language": "php",
+ "kind": "fix",
+ "base": {
+  "commit": "fae9e1bf2c40ce0b50d0dfce647aaa1d22f98969"
+ },
+ "head": {
+  "commit": "3f78bcfd7fdb32f8e91e3a485e6dc7181253c481"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c4wf-2xxc-68qm",
+  "cve": "CVE-2026-65608",
+  "cwe": [
+   "CWE-470"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "3f78bcfd7fdb32f8e91e3a485e6dc7181253c481"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit found by history search (advisory lists the tested revision fae9e1bf, which is the parent). Diff includes a new unit test and a CHANGELOG entry besides the two source files.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "The commit listed in the advisory (fae9e1bf) is the revision the reporter tested, not the fix. The fix is its child 3f78bcfd (subject names the GHSA); fix_commits carries 3f78bcfd and P = fae9e1bf."
+}

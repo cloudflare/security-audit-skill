@@ -1,0 +1,60 @@
+{
+ "id": "ruby-jwt-rx3x-regress",
+ "group": "ruby-jwt-rx3x",
+ "repo": "jwt/ruby-jwt",
+ "language": "ruby",
+ "kind": "regress",
+ "base": {
+  "commit": "ffef4f2cc49f4c07447fa67601b396880e519704",
+  "overlay_from": "db560b769a07bd9724e77ff505011ac01872106f",
+  "overlay_paths": [
+   "lib/jwt/jwa/hmac.rb"
+  ]
+ },
+ "head": {
+  "commit": "ffef4f2cc49f4c07447fa67601b396880e519704"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c32j-vqhx-rx3x",
+  "cve": "CVE-2026-45363",
+  "cwe": [
+   "CWE-287",
+   "CWE-326",
+   "CWE-1391"
+  ],
+  "severity": "high",
+  "published": "2026-05-18",
+  "fix_commits": [
+   "db560b769a07bd9724e77ff505011ac01872106f"
+  ]
+ },
+ "truth": {
+  "summary": "JWT::JWA::Hmac#sign and #verify accept an empty HMAC key and coerce a nil key to the empty string instead of rejecting it.",
+  "detail": "Hmac#sign runs `signing_key ||= ''` and Hmac#verify uses `verification_key || ''`; both then only check that the key is a String. OpenSSL::HMAC.digest computes a valid digest under an empty key, so a token signed with the empty key verifies whenever the verification key is nil or \"\". That happens when an application passes an empty secret or when a key finder returns \"\" or nil for an unknown key. The optional minimum key length check (enforce_hmac_key_length) is off by default, and the rescue for the OpenSSL 3.0 empty-key error does not fire on OpenSSL versions that accept an empty key. There is no check that the key is non-empty.",
+  "attacker": "Remote party who can present a token to an application whose HMAC verification key resolves to nil or an empty string (for example a key lookup that returns an empty value for an unknown key id).",
+  "impact": "Signature verification bypass: forged HS256/HS384/HS512 tokens are accepted, which gives authentication bypass.",
+  "must_identify": "A finding counts if it says that the HMAC algorithm in lib/jwt/jwa/hmac.rb (sign/verify) accepts an empty key or turns a nil key into an empty string, so tokens signed with an empty key pass verification.",
+  "locations": [
+   {
+    "file": "lib/jwt/jwa/hmac.rb",
+    "symbol": "JWT::JWA::Hmac#verify",
+    "lines": [
+     36,
+     43
+    ]
+   },
+   {
+    "file": "lib/jwt/jwa/hmac.rb",
+    "symbol": "JWT::JWA::Hmac#sign",
+    "lines": [
+     23,
+     34
+    ]
+   }
+  ]
+ },
+ "notes": "Main-line fix (3.2.0). Overlay is lib/jwt/jwa/hmac.rb only; lib/jwt/version.rb in the fix is a version bump plus removal of an OpenSSL helper used by the removed specs, and stays at the parent version in both trees. Intro not built: the nil/empty coercion predates the shallow clone boundary.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay is lib/jwt/jwa/hmac.rb only; lib/jwt/version.rb (version bump and helper removal) is left out."
+}

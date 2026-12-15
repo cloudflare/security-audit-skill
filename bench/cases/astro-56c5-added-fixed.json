@@ -1,0 +1,49 @@
+{
+ "id": "astro-56c5-added-fixed",
+ "group": "astro-56c5",
+ "repo": "withastro/astro",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-4233-jc72-56c5",
+  "cve": "CVE-2026-102983",
+  "cwe": [
+   "CWE-625",
+   "CWE-918"
+  ],
+  "severity": "medium",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "e362d4cf540b27730482455c8fc02efe57d16702"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "660991c820fbeb087b2f27361e6ebaeba8285358",
+  "overlay_from": "e362d4cf540b27730482455c8fc02efe57d16702",
+  "overlay_paths": [
+   "packages/integrations/netlify/src/index.ts"
+  ],
+  "remove_paths": [
+   "packages/integrations/netlify/src/index.ts"
+  ]
+ },
+ "head": {
+  "commit": "660991c820fbeb087b2f27361e6ebaeba8285358",
+  "overlay_from": "e362d4cf540b27730482455c8fc02efe57d16702",
+  "overlay_paths": [
+   "packages/integrations/netlify/src/index.ts"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from astro-56c5-regress: packages/integrations/netlify/src/index.ts added whole",
+ "derived_from": "astro-56c5-regress",
+ "derived": {
+  "files": [
+   "packages/integrations/netlify/src/index.ts"
+  ],
+  "bytes": 25312,
+  "lines": 808
+ }
+}

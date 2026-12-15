@@ -1,0 +1,34 @@
+{
+ "id": "trigger-dev-89hp-benign",
+ "group": "trigger-dev-89hp",
+ "repo": "triggerdotdev/trigger.dev",
+ "language": "typescript",
+ "kind": "benign",
+ "base": {
+  "commit": "9f29eb209042c4682f3fab90b4036dba300ea892"
+ },
+ "head": {
+  "commit": "d720690073009f28de0282cce8002996b938649d"
+ },
+ "advisory": {
+  "ghsa": "GHSA-gg6r-gp4c-89hp",
+  "cve": null,
+  "cwe": [
+   "CWE-200",
+   "CWE-798",
+   "CWE-862"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "5ba8557a51533be05f04245b03e1ca975cd57eff"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary feature commit 'feat(webapp): add region override to the bulk replay action (#4022)' (webapp route plus apps/webapp/app/v3/services/bulk/BulkActionV2.server.ts). The chosen region goes to the existing replay service, where WorkerGroupService checks it against the regions the project may use. Not related to the advisory.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "No fix case: the fix commit removes the whole V1 stack (114 files, about 24k lines), over the check limits. Regress is narrowed to three files (env defaults, Socket.IO namespaces, ZodNamespace token check); its base tree is a hybrid and the env.server.ts diff restores unrelated variables too."
+}

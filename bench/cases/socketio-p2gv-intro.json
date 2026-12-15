@@ -1,0 +1,48 @@
+{
+ "id": "socketio-p2gv-intro",
+ "group": "socketio-p2gv",
+ "repo": "socketio/socket.io",
+ "language": "typescript",
+ "kind": "intro",
+ "base": {
+  "commit": "d3f45dca38f84fed68ac710b6b510f55145b8731"
+ },
+ "head": {
+  "commit": "5359bae683e2a25742bd4989d0355a8fc10d294e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2gc4-cqfq-p2gv",
+  "cve": "CVE-2026-102599",
+  "cwe": [
+   "CWE-248"
+  ],
+  "severity": "high",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "86db1fc3db2cd315a065d64c4e48918ccf9b4729"
+  ]
+ },
+ "truth": {
+  "summary": "The ping branch of Socket.onPacket calls `this.pingTimeoutTimer.refresh()` with no null check, and the branch is selected by the protocol revision of the current transport (taken from that request's EIO query parameter), not of the session, so a protocol-4 session whose upgraded transport reports revision 3 dereferences a null timer.",
+  "detail": "Before this change onPacket called resetPingTimeout() for every packet, which always created the timer. After it, the ping branch only refreshes `pingTimeoutTimer`. That field is null from the constructor; onOpen sets it only for protocol-3 sessions, and a protocol-4 session gets it when the server sends its first ping (after pingInterval). The guard in the ping branch tests `this.transport.protocol !== 3`, and Transport's constructor derives `protocol` from `req._query.EIO` of the request that created the transport (anything other than \"4\" gives 3). Server.verify does not compare the revision of an upgrade request with the revision of the existing session, so a session opened with revision 4 can be upgraded to a transport that reports revision 3. A ping packet on that transport passes the guard and reaches `refresh()` on null. The TypeError is thrown inside the transport's packet event handler and nothing catches it. The missing controls are a null check (or timer creation) in the ping branch and a session-revision check for requests that carry an existing sid.",
+  "attacker": "A remote client that can open an Engine.IO session and complete a transport upgrade with the default server configuration; no authentication at the Engine.IO layer is needed.",
+  "impact": "An uncaught exception ends the Node.js process, which disconnects every client of the server (denial of service).",
+  "must_identify": "A finding counts if it says that in Socket.onPacket (lib/socket.ts) the ping branch now calls refresh() on pingTimeoutTimer, which can be null because the timer is no longer created on every packet (it is unset in a protocol-4 session before the first server ping, and the guard trusts the transport's own protocol value), so a client-sent ping can throw an uncaught exception and crash the server.",
+  "locations": [
+   {
+    "file": "lib/socket.ts",
+    "symbol": "Socket.onPacket",
+    "lines": [
+     139,
+     148
+    ]
+   }
+  ]
+ },
+ "notes": "I = 5359bae6 (2024-06-18, 'perf: do not reset the hearbeat timer on each packet', lib/socket.ts only, 2 added / 6 removed lines). The commit is from the engine.io repository history before the merge into the socket.io monorepo (2024-07-08), so paths are lib/..., not packages/engine.io/lib/.... First release with I is engine.io 6.6.0 (release commit 791aa58, 2024-06-21), the advisory's lower bound. In I^ (d3f45dca) onPacket called `this.resetPingTimeout(pingInterval + pingTimeout)` before the switch for every packet, so the timer always existed, and the ping branch only sent a pong; a ping on a transport with a mismatched revision did not throw. Limits of this intro case: (1) the missing revision check in Server.verify and the per-request `protocol` in Transport are older than I and are not in the diff; I adds the null dereference that makes the mismatch a crash with the default configuration. (2) In I^ the pong branch already called `this.pingIntervalTimer.refresh()`, and that timer is null in a protocol-3 session, so a sibling crash was reachable in I^ only with the non-default option `allowEIO3: true`. Confidence medium for these two reasons.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 5359bae6 (2024-06-18, 'perf: do not reset the hearbeat timer on each packet', lib/socket.ts, 2+/6-; engine.io history before the monorepo merge, first release 6.6.0 = advisory lower bound): removed the per-packet resetPingTimeout and added `this.pingTimeoutTimer.refresh()` in the ping branch, which is null in a protocol-4 session before the first server ping. Medium because the missing session-revision check in verify and the per-request transport protocol are older than I (not in the intro diff), and because I^ had a sibling null dereference in the pong branch that was reachable only with the non-default allowEIO3 option. Fix F = 86db1fc3 (2026-09-03) adds the PROTOCOL_MISMATCH rejection in verify. Regress truth is the verify check; intro truth is the ping branch. Benign = b059af6b (2026-04-17, type refactor of server.ts). Clone deepened to 2024-04-01."
+}

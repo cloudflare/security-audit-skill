@@ -1,0 +1,49 @@
+{
+ "id": "nodemailer-4646-added-fixed",
+ "group": "nodemailer-4646",
+ "repo": "nodemailer/nodemailer",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-g57g-f23g-4646",
+  "cve": null,
+  "cwe": [
+   "CWE-20",
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "2f36eb1aa1dd33e312411dc9b888548e14db54ee"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "1465c3f5ff74a7c4fbbe9853bd01448bb92bf5b7",
+  "overlay_from": "2f36eb1aa1dd33e312411dc9b888548e14db54ee",
+  "overlay_paths": [
+   "src/addressparser/index.ts"
+  ],
+  "remove_paths": [
+   "src/addressparser/index.ts"
+  ]
+ },
+ "head": {
+  "commit": "1465c3f5ff74a7c4fbbe9853bd01448bb92bf5b7",
+  "overlay_from": "2f36eb1aa1dd33e312411dc9b888548e14db54ee",
+  "overlay_paths": [
+   "src/addressparser/index.ts"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from nodemailer-4646-regress: src/addressparser/index.ts added whole",
+ "derived_from": "nodemailer-4646-regress",
+ "derived": {
+  "files": [
+   "src/addressparser/index.ts"
+  ],
+  "bytes": 30010,
+  "lines": 805
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "id": "commonmark-hxv8-benign",
+ "group": "commonmark-hxv8",
+ "repo": "thephpleague/commonmark",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "84870f31dc41a36039f6bc86ca0ed7eac2c9d63f"
+ },
+ "head": {
+  "commit": "da969f8ce54bc8f839d6a4022ddf4d82569038b3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-3q6v-r5mr-hxv8",
+  "cve": null,
+  "cwe": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "5f63680a5e29dd57f9c6be9743b0e90493d3c2d0"
+  ]
+ },
+ "truth": null,
+ "notes": "Benign: 'Repair skipped heading levels in NormalizeHeadingsExtension (#1127)', an ordinary feature/bug commit. No ordinary commit touching src/Extension/Table exists in the clone window, so the benign case is from another extension.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Quadratic pipe scan in TableStartParser::tryStart; one-file fix. Benign is from another extension (no ordinary Table commits in the window)."
+}

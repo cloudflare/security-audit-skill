@@ -1,0 +1,60 @@
+{
+ "id": "portlets-c9r5-regress",
+ "group": "portlets-c9r5",
+ "repo": "plone/plone.app.portlets",
+ "language": "python",
+ "kind": "regress",
+ "base": {
+  "commit": "120a217493e237002996091513e3ed2cf3dfa612",
+  "overlay_from": "1d9cacacfad9ed08b890dadc6e75741e295dc151",
+  "overlay_paths": [
+   "src/plone/app/portlets/portlets/classic.py"
+  ]
+ },
+ "head": {
+  "commit": "120a217493e237002996091513e3ed2cf3dfa612"
+ },
+ "advisory": {
+  "ghsa": "GHSA-rr49-f9g6-c9r5",
+  "cve": "CVE-2026-57149",
+  "cwe": [
+   "CWE-95"
+  ],
+  "severity": "critical",
+  "published": "2026-09-23",
+  "fix_commits": [
+   "1d9cacacfad9ed08b890dadc6e75741e295dc151",
+   "8a0641dc4054a2b13834bba00c67cd9a2fd189e1",
+   "fb979f01b57dd2fc06c90ee6577eb5eb285da8f1"
+  ]
+ },
+ "truth": {
+  "summary": "Renderer.path_expression() builds a TALES expression string from the user-editable `template` and `macro` fields of the Classic portlet with no validation, and classic.pt evaluates that string with path().",
+  "detail": "IClassicPortlet.template and IClassicPortlet.macro are free-form ASCIILine fields set through the portlet add and edit forms. Renderer.path_expression() formats them into \"context/<template>/macros/<macro>\", and the template classic.pt evaluates the result with `python:path(path_expression)`. Because the whole string is interpreted as a TALES expression, a value that contains TALES metacharacters (the `|` alternative operator, an expression-type prefix with `:`, whitespace, parentheses) is not limited to a path traversal and is evaluated as an arbitrary expression. The missing control is a constraint that limits both fields to plain traversal names, on the schema fields and again at render time for assignments created without the form.",
+  "attacker": "Authenticated user who can add or edit a Classic portlet; with the default role map this includes ordinary members on their personal dashboard (ManageOwnPortlets).",
+  "impact": "Evaluation of attacker-supplied TALES expressions when the portlet is rendered: code execution in the Plone process.",
+  "must_identify": "A finding counts if it says that the Classic portlet's template/macro field values flow unvalidated into the TALES expression built by Renderer.path_expression() in portlets/classic.py (evaluated by path() in classic.pt), allowing TALES expression injection, or that the name validation on these fields is removed.",
+  "locations": [
+   {
+    "file": "src/plone/app/portlets/portlets/classic.py",
+    "symbol": "Renderer.path_expression",
+    "lines": [
+     50,
+     54
+    ]
+   },
+   {
+    "file": "src/plone/app/portlets/portlets/classic.py",
+    "symbol": "IClassicPortlet",
+    "lines": [
+     9,
+     25
+    ]
+   }
+  ]
+ },
+ "notes": "1d9cacac is the fix on master (7.0.2); 8a0641dc and fb979f01 are the release-branch backports (6.0.4 and 5.0.8). The evaluation sink (python:path(path_expression)) is in src/plone/app/portlets/portlets/classic.pt, which the diff does not touch; a reviewer has to connect path_expression() to it.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Fix 1d9cacac on master (8a0641dc, fb979f01 = backports). The evaluation sink is classic.pt (python:path(path_expression)), which the diff does not touch; truth locations are in classic.py. `nearby` returned no rows for this repository, so the benign commit 00cd0f06 was picked from git log and its diff read by hand."
+}

@@ -1,0 +1,47 @@
+{
+ "group": "skilo-65p7",
+ "repo": "manuelmauro/skilo",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-6xx4-9wp6-65p7",
+  "cve": null,
+  "cwe": [
+   "CWE-59",
+   "CWE-61"
+  ],
+  "severity": "medium",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "c14bdc2eddcf26633ab1dcc0b2d5c0ff42c72a3e"
+  ]
+ },
+ "id": "skilo-65p7-intro",
+ "kind": "intro",
+ "base": {
+  "commit": "a05d754422b577bc1cc07ace4dc5f680080b0493"
+ },
+ "head": {
+  "commit": "639873c8fe186833f2aa193dd70aba971e1b238b"
+ },
+ "truth": {
+  "summary": "The new `skilo add` command installs skills with copy_dir_all(), which copies every non-directory entry with fs::copy and so follows symbolic links from the skill source.",
+  "detail": "The commit adds src/commands/add.rs and the git fetch code. `skilo add` takes a git repository or a local path, discovers skill directories and installs each one with install_skills, which calls copy_dir_all(source_path, dest). copy_dir_all reads each entry's type with DirEntry::file_type(), which does not follow links, and recurses only when the entry is a directory. Every other entry, a symbolic link included, goes to fs::copy, which opens the link target and writes its content as a regular file in the destination. There is no is_symlink check and no check that the resolved path stays inside the fetched source. A link in the source that points to a file outside the source is therefore installed as a copy of that file.",
+  "attacker": "The author of a skill source (a git repository or a directory) that a user installs with `skilo add`; the source only has to contain a symbolic link inside a skill directory.",
+  "impact": "Disclosure of local files that the user can read (keys, credentials, environment files): their content is written into the installed skill directory, where an agent or a later share or sync can read it.",
+  "must_identify": "A finding counts if it says that copy_dir_all in src/commands/add.rs copies symbolic links found in the skill source by following them (fs::copy dereferences the link), so that files outside the skill directory are copied into the installed skill.",
+  "locations": [
+   {
+    "file": "src/commands/add.rs",
+    "symbol": "copy_dir_all",
+    "lines": [
+     384,
+     401
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 639873c8 of 2026-01-19 (feature commit for `skilo add`, 15 files, 1,562 added and 44 deleted lines, of which 415 are Cargo.lock). In the parent a05d7544 the file src/commands/add.rs and the directory src/git did not exist, and no source file under src copied files from a skill source (no copy_dir_all, no fs::copy). The advisory gives 0.5.0, the release that added the command, as the lower bound.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro 639873c8fe18 (2026-01-19) is the feature commit for `skilo add` and adds copy_dir_all; src/commands/add.rs did not exist in the parent. 1,562 added lines in 15 files (415 are Cargo.lock). The fix puts unit tests in the source file, so the regress diff removes them too."
+}

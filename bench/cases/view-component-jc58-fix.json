@@ -1,0 +1,30 @@
+{
+ "id": "view-component-jc58-fix",
+ "group": "view-component-jc58",
+ "repo": "ViewComponent/view_component",
+ "language": "ruby",
+ "kind": "fix",
+ "base": {
+  "commit": "c35ec3f2b38344ed193cbc113546843a0fb613f4"
+ },
+ "head": {
+  "commit": "48e5fd2d602344c7d33019fbc5c8b087e315bb78"
+ },
+ "advisory": {
+  "ghsa": "GHSA-97jw-64cj-jc58",
+  "cve": "CVE-2026-54498",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-07-15",
+  "fix_commits": [
+   "48e5fd2d602344c7d33019fbc5c8b087e315bb78"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix escapes an HTML-unsafe around_render result unless it is the identical object the inner render produced, and uses safe_join in Collection#render_in. Includes tests and changelog.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = cd30c4c8 'Add around_render lifecyle method' (7 files, +64/-2), parent 7f3213af. Benign a8ae59ac comes from the helper's first-parent list (the repository is merge-based, so the list holds only 2025-04/05 commits); that commit was later reverted upstream for unrelated reasons, recorded in notes."
+}

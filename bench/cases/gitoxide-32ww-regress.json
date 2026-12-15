@@ -1,0 +1,60 @@
+{
+ "id": "gitoxide-32ww-regress",
+ "group": "gitoxide-32ww",
+ "repo": "GitoxideLabs/gitoxide",
+ "language": "rust",
+ "kind": "regress",
+ "base": {
+  "commit": "eac50e1207e2549b23302c9faf595a420b9919fc",
+  "overlay_from": "4bef04ae8a261634200b3a6faabdd77e25aeb8c1",
+  "overlay_paths": [
+   "gix-packetline/src/lib.rs",
+   "gix-packetline/src/async_io/read.rs",
+   "gix-packetline/src/blocking_io/read.rs"
+  ]
+ },
+ "head": {
+  "commit": "eac50e1207e2549b23302c9faf595a420b9919fc"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2vh6-hw4j-32ww",
+  "cve": null,
+  "cwe": [
+   "CWE-191"
+  ],
+  "severity": "medium",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "4bef04ae8a261634200b3a6faabdd77e25aeb8c1"
+  ]
+ },
+ "truth": {
+  "summary": "`impl From<&[u8]> for TextRef` indexes `d[d.len() - 1]` without an emptiness check, so an empty side-band payload underflows the index and panics; decode_band has the same unchecked `d[0]`.",
+  "detail": "During a fetch, WithSidebands::fill_buf reads each packet line from the remote, calls PacketLineRef::decode_band to split off the band id byte, and for the progress and error bands converts the rest with TextRef::from to strip a trailing newline. TextRef::from evaluates d[d.len() - 1]; for an empty slice the subtraction wraps (or overflows in debug builds) and the index is out of bounds, which panics. A packet line that holds only the band id byte gives exactly that empty slice. decode_band itself reads d[0] before any length check, so a data line with no bytes panics there. The fix uses strip_suffix and split_first, and also checks the buffer length before split_at_mut(4) in the two read_line_inner functions.",
+  "attacker": "A Git server, or anyone able to answer in its place, that a gix client fetches or clones from; no authentication.",
+  "impact": "Denial of service: the client process panics while it reads the fetch response.",
+  "must_identify": "A finding counts if it says that TextRef::from (or PacketLineRef::decode_band) in gix-packetline/src/lib.rs indexes a slice that can be empty for remote-supplied side-band data, causing an underflow / out-of-bounds panic.",
+  "locations": [
+   {
+    "file": "gix-packetline/src/lib.rs",
+    "symbol": "impl From<&[u8]> for TextRef",
+    "lines": [
+     197,
+     202
+    ]
+   },
+   {
+    "file": "gix-packetline/src/lib.rs",
+    "symbol": "PacketLineRef::decode_band",
+    "lines": [
+     165,
+     173
+    ]
+   }
+  ]
+ },
+ "notes": "The advisory's panic is TextRef::from in lib.rs. The split_at_mut length checks in async_io/read.rs and blocking_io/read.rs are hardening in the same commit and are part of the overlay, not of the truth locations.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Single fix commit; overlay = lib.rs and the two read.rs files. Truth is the TextRef::from / decode_band indexing in lib.rs; the read.rs length checks are hardening in the same commit. Benign commit is in gix-protocol because gix-packetline has almost no ordinary commits in the clone window."
+}

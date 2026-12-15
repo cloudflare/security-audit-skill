@@ -1,0 +1,55 @@
+{
+ "id": "grpc-node-232j-intro",
+ "group": "grpc-node-232j",
+ "repo": "grpc/grpc-node",
+ "language": "typescript",
+ "kind": "intro",
+ "base": {
+  "commit": "6c7abfe4a8c41bbf66ed6f8420d7ae4d228afa03"
+ },
+ "head": {
+  "commit": "78f194be6e59e1561aaefca7e6d0a137b47db82e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-m9gg-hp2v-232j",
+  "cve": "CVE-2026-101916",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "b4e0079c6d22a2adedfcac748e0bc083f783bc7c",
+   "2a84ec8b01b9db68ed9d2b117a53a81449edb8ee"
+  ]
+ },
+ "truth": {
+  "summary": "The new getAuthContext() returns the TLS peer certificate from the socket without checking socket.authorized, so a certificate that failed chain validation is reported the same way as a verified one.",
+  "detail": "The commit adds getAuthContext() to server calls. BaseServerInterceptingCall.getAuthContext() returns {transportSecurityType: 'ssl', sslPeerCertificate: socket.getPeerCertificate()} for every TLSSocket. Server credentials can be built with requestCert true and rejectUnauthorized false (CertificateProviderServerCredentials passes rejectUnauthorized: requireClientCertificate in server-credentials.ts), and in that mode Node completes the handshake for a client certificate that does not chain to the configured CA and only records the result in socket.authorized. getAuthContext() never reads socket.authorized, so the unverified certificate is returned as the peer identity. The same commit fills the client transport's auth context in Http2Transport the same way, also without an authorized check. Code that makes an authentication or authorization decision from the returned certificate then trusts an identity that was never verified.",
+  "attacker": "Remote client that can open a TLS connection to a gRPC server configured to request but not require a client certificate; it presents a self-made certificate with a chosen subject.",
+  "impact": "Authentication or authorization bypass in handlers and interceptors that trust the certificate returned by getAuthContext() (for example principal matching on the certificate subject).",
+  "must_identify": "A finding counts if it says that getAuthContext() in packages/grpc-js/src/server-interceptors.ts (or the auth context built in transport.ts) returns the peer certificate without checking that the TLS peer was authorized (socket.authorized), so an unverified certificate is presented as an authenticated identity when rejectUnauthorized is false.",
+  "locations": [
+   {
+    "file": "packages/grpc-js/src/server-interceptors.ts",
+    "symbol": "BaseServerInterceptingCall.getAuthContext",
+    "lines": [
+     983,
+     992
+    ]
+   },
+   {
+    "file": "packages/grpc-js/src/transport.ts",
+    "symbol": "Http2Transport.constructor",
+    "lines": [
+     262,
+     269
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 78f194be (2025-03-07, 'grpc-js: Add getAuthContext call method', 12 files, 147 insertions). In the parent 6c7abfe4 getAuthContext did not exist in server-interceptors.ts, server-call.ts or transport.ts, so no API exposed the peer certificate. The weak server configuration (requestCert with rejectUnauthorized false) already existed in server-credentials.ts lines 235-236 of this tree. The advisory lists two fix commits; b4e0079c is the one on master, 2a84ec8b is the same patch on the 1.14.x branch.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro 78f194be6e59e1561aaefca7e6d0a137b47db82e (2025-03-07, 'grpc-js: Add getAuthContext call method', 12 files, 147 insertions). getAuthContext did not exist in the parent 6c7abfe4. Fix on master is b4e0079c; 2a84ec8b is the same patch on the 1.14.x branch. Benign commit picked by hand because `nearby` lists nothing on this merge-based repository."
+}

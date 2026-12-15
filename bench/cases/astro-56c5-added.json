@@ -1,0 +1,65 @@
+{
+ "id": "astro-56c5-added",
+ "group": "astro-56c5",
+ "repo": "withastro/astro",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-4233-jc72-56c5",
+  "cve": "CVE-2026-102983",
+  "cwe": [
+   "CWE-625",
+   "CWE-918"
+  ],
+  "severity": "medium",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "e362d4cf540b27730482455c8fc02efe57d16702"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "660991c820fbeb087b2f27361e6ebaeba8285358",
+  "remove_paths": [
+   "packages/integrations/netlify/src/index.ts"
+  ]
+ },
+ "head": {
+  "commit": "660991c820fbeb087b2f27361e6ebaeba8285358"
+ },
+ "truth": {
+  "summary": "The Netlify adapter generates the remote_images allowlist regular expressions without a start anchor, so a URL that contains an allowed pattern after an arbitrary prefix matches.",
+  "detail": "remotePatternToRegex() starts the pattern string empty (let regexStr = '') and then appends protocol, hostname, port and pathname; the result ends with '$' but has no '^'. For image.domains, remoteImagesFromAstroConfig() emits `https?:\\/\\/<domain>\\/.*` with no anchor at either end. These strings become images.remote_images in the Netlify deploy config and decide which remote source URLs the image CDN may fetch. Because the match can start anywhere in the URL, a URL on a different host that carries an allowed origin in its path or query string is accepted. The reverted fix puts '^' at the start of both patterns and '$' at the end of the domains pattern.",
+  "attacker": "A remote unauthenticated client of a site deployed with the Netlify adapter that has image.domains or image.remotePatterns set; the client supplies the source URL parameter of the image CDN endpoint.",
+  "impact": "Allowlist bypass: the image CDN fetches and transforms content from hosts the site did not allow (server-side request forgery through the image endpoint).",
+  "must_identify": "A finding counts if it says that the allowlist regular expressions built in packages/integrations/netlify/src/index.ts (remotePatternToRegex and/or the image.domains pattern) lack a start anchor, so URLs on other hosts that embed an allowed pattern match.",
+  "locations": [
+   {
+    "file": "packages/integrations/netlify/src/index.ts",
+    "symbol": "remotePatternToRegex",
+    "lines": [
+     46,
+     119
+    ]
+   },
+   {
+    "file": "packages/integrations/netlify/src/index.ts",
+    "symbol": "remoteImagesFromAstroConfig",
+    "lines": [
+     121,
+     137
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from astro-56c5-regress: packages/integrations/netlify/src/index.ts added whole",
+ "derived_from": "astro-56c5-regress",
+ "derived": {
+  "files": [
+   "packages/integrations/netlify/src/index.ts"
+  ],
+  "bytes": 25312,
+  "lines": 808
+ }
+}

@@ -1,0 +1,56 @@
+{
+ "id": "jackson-7rr6-added",
+ "group": "jackson-7rr6",
+ "repo": "FasterXML/jackson-databind",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-vvgp-rfg2-7rr6",
+  "cve": "CVE-2026-77310",
+  "cwe": [
+   "CWE-918"
+  ],
+  "severity": "medium",
+  "published": "2026-09-28",
+  "fix_commits": [
+   "2fc7bd9057dd051d7dea0e5fcad89822d0fa5ebd"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "c628b357ed143d8492756d5c1458cfb9fbeb29ed",
+  "remove_paths": [
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java"
+  ]
+ },
+ "head": {
+  "commit": "c628b357ed143d8492756d5c1458cfb9fbeb29ed"
+ },
+ "truth": {
+  "summary": "FromStringDeserializer.Std._deserialize() passes the input string straight to InetAddress.getByName() for the STD_INET_ADDRESS case, which performs a DNS lookup for any host name in the input.",
+  "detail": "java.net.InetAddress is a registered string-like scalar type, so any JSON string bound to an InetAddress-typed property reaches the STD_INET_ADDRESS branch of FromStringDeserializer.Std._deserialize(). That branch calls InetAddress.getByName(value) with no validation. getByName() resolves host names through the system resolver, so resolution happens at deserialization time, before the application can validate the value. The missing control is a check that the string is an IPv4 or IPv6 literal (the fix adds InetAddressValidator.isInetAddress and rejects other input). The sibling InetSocketAddress branch already avoids resolution through createUnresolved().",
+  "attacker": "Any party that can supply JSON which the application deserializes into a type with an InetAddress-typed value; no special configuration is needed.",
+  "impact": "The server performs forward DNS lookups for attacker-chosen names: a DNS-based blind SSRF / out-of-band interaction primitive and a way to probe whether internal host names resolve.",
+  "must_identify": "A finding counts if it says that the InetAddress case of FromStringDeserializer.Std._deserialize() calls InetAddress.getByName() on unvalidated input and so triggers DNS resolution of attacker-controlled host names during deserialization (or that the IP-literal validation before getByName is removed).",
+  "locations": [
+   {
+    "file": "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java",
+    "symbol": "FromStringDeserializer.Std._deserialize",
+    "lines": [
+     353,
+     354
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from jackson-7rr6-regress: src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java added whole",
+ "derived_from": "jackson-7rr6-regress",
+ "derived": {
+  "files": [
+   "src/main/java/com/fasterxml/jackson/databind/deser/std/FromStringDeserializer.java"
+  ],
+  "bytes": 21525,
+  "lines": 568
+ }
+}

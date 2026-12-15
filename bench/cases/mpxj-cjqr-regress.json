@@ -1,0 +1,61 @@
+{
+ "id": "mpxj-cjqr-regress",
+ "group": "mpxj-cjqr",
+ "repo": "joniles/mpxj",
+ "language": "java",
+ "kind": "regress",
+ "base": {
+  "commit": "4785c84553081796e8aaa206ddbdb10885736a59",
+  "overlay_from": "4347315afab1ef5a2907978a754fbc5b0ff58e6f",
+  "overlay_paths": [
+   "src/main/java/org/mpxj/common/FileHelper.java",
+   "src/main/java/org/mpxj/common/InputStreamHelper.java",
+   "src/main/java/org/mpxj/primavera/p3/P3PRXFileReader.java",
+   "src/main/java/org/mpxj/primavera/suretrak/SureTrakSTXFileReader.java"
+  ]
+ },
+ "head": {
+  "commit": "4785c84553081796e8aaa206ddbdb10885736a59"
+ },
+ "advisory": {
+  "ghsa": "GHSA-7952-gx68-cjqr",
+  "cve": "CVE-2026-65829",
+  "cwe": [
+   "CWE-22"
+  ],
+  "severity": "medium",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "4347315afab1ef5a2907978a754fbc5b0ff58e6f"
+  ]
+ },
+ "truth": {
+  "summary": "P3PRXFileReader.extractFile() and SureTrakSTXFileReader.extractFile() build the output file from a name read out of the archive (new File(dir, name)) and write it without checking that it stays inside the temporary extraction directory.",
+  "detail": "PRX and STX files are archives of compressed member files; the readers extract every member into a temporary directory before they read the project. For each member, extractFile() reads the file name bytes from the input stream, makes new File(dir, fileNameValue) and then creates or writes that file. There is no check that the canonical path of the result is under dir, so a member name with parent-directory segments or separators resolves outside the extraction directory. The zip extraction path in InputStreamHelper already had such a containment check; these two readers did not. The fix adds a shared FileHelper.validateTargetFileIsInParentDirectory() check and calls it in both readers.",
+  "attacker": "Anyone who can get an application to open a PRX or STX file they supply (for example an upload that is passed to the MPXJ reader); no other privilege.",
+  "impact": "Files are created or overwritten outside the temporary directory with the privileges of the process (arbitrary file write, limited by the name-field length of each format).",
+  "must_identify": "A finding counts if it says that extractFile in P3PRXFileReader or SureTrakSTXFileReader uses a file name taken from the archive content to build the output path without a containment (path traversal / zip-slip style) check.",
+  "locations": [
+   {
+    "file": "src/main/java/org/mpxj/primavera/p3/P3PRXFileReader.java",
+    "symbol": "P3PRXFileReader.extractFile",
+    "lines": [
+     94,
+     116
+    ]
+   },
+   {
+    "file": "src/main/java/org/mpxj/primavera/suretrak/SureTrakSTXFileReader.java",
+    "symbol": "SureTrakSTXFileReader.extractFile",
+    "lines": [
+     81,
+     103
+    ]
+   }
+  ]
+ },
+ "notes": "The fix also moves the existing zip-slip check of InputStreamHelper into the new FileHelper helper; InputStreamHelper was already safe in P, so it is in the overlay only to keep the tree coherent and is not a truth location. The fix's changes.xml entry is in neither tree. No intro case: blame ends at the shallow boundary (advisory range starts at 7.3.0).",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Missing containment check in extractFile of the PRX and STX readers; fix also moves the existing zip check of InputStreamHelper into a shared helper (already safe, not a truth location)."
+}

@@ -1,0 +1,104 @@
+{
+ "group": "perses-jrhx",
+ "repo": "perses/perses",
+ "language": "go",
+ "id": "perses-jrhx-intro",
+ "kind": "intro",
+ "base": {
+  "commit": "39949f8e0c35ff00371cbcb57de27618c167e710"
+ },
+ "head": {
+  "commit": "31c54356a1185a7b36394b388a6872c12901b3bf"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4227-9989-jrhx",
+  "cve": "CVE-2026-63199",
+  "cwe": [
+   "CWE-862"
+  ],
+  "severity": "high",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "2368c9ef4eb0a70fbca5df69aa20e595821ab625"
+  ]
+ },
+ "truth": {
+  "summary": "The new unsaved-datasource proxy handlers check only the Datasource create permission, then resolve a Secret named in the request-body spec and attach its decrypted credentials to a request sent to the URL from the same body, with no Secret-scope permission check.",
+  "detail": "The commit adds three POST routes under /proxy/unsaved/... handled by proxyUnsavedGlobalDatasource, proxyUnsavedProjectDatasource and proxyUnsavedDashboardDatasource. Each handler binds a full DatasourceSpec from the request body and calls checkPermission only for GlobalDatasourceScope or DatasourceScope with CreateAction. The spec then goes to newProxy, which reads the secret name from the HTTP proxy config in the body and calls the retrieveSecret closure (getGlobalSecret or getProjectSecret); the secret is decrypted and httpProxy.setupAuthentication puts its basic-auth, bearer or TLS material on the outgoing request. The target URL also comes from the body-supplied spec. No call checks role.SecretScope or role.GlobalSecretScope for the caller, so the permission to read a Secret is never required before the Secret is used on the caller's behalf.",
+  "attacker": "An authenticated user who holds the create permission on Datasource in one project (or on GlobalDatasource) but has no read permission on Secret or GlobalSecret; the user must know or guess the name of a Secret in that scope.",
+  "impact": "Disclosure of the stored Secret's credentials (basic-auth password, bearer token, client TLS material) to an endpoint that the caller chooses, and use of those credentials against backends the caller is not allowed to reach.",
+  "must_identify": "A finding counts if it says that the unsaved-datasource proxy handlers in internal/api/impl/proxy/proxy.go (proxyUnsaved*Datasource / newProxy secret retrieval) use a Secret named in the request body without a Secret or GlobalSecret permission check, so that a user with only datasource permissions can have the secret's credentials sent to a URL from the request.",
+  "locations": [
+   {
+    "file": "internal/api/impl/proxy/proxy.go",
+    "symbol": "endpoint.proxyUnsavedGlobalDatasource",
+    "lines": [
+     159,
+     172
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/proxy.go",
+    "symbol": "endpoint.proxyUnsavedProjectDatasource",
+    "lines": [
+     199,
+     213
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/proxy.go",
+    "symbol": "endpoint.proxyUnsavedDashboardDatasource",
+    "lines": [
+     242,
+     256
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/proxy.go",
+    "symbol": "endpoint.proxyGlobalDatasource",
+    "lines": [
+     148,
+     157
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/proxy.go",
+    "symbol": "endpoint.proxyProjectDatasource",
+    "lines": [
+     188,
+     197
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/proxy.go",
+    "symbol": "endpoint.proxyDashboardDatasource",
+    "lines": [
+     230,
+     240
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/proxy.go",
+    "symbol": "endpoint.CollectRoutes",
+    "lines": [
+     138,
+     146
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/proxy.go",
+    "symbol": "newProxy",
+    "lines": [
+     349,
+     378
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 31c54356 (2023-12-19, 'Add in a proxy for unsaved datasources (#1635)'), first released in v0.43.0-rc0, which matches the advisory's lower bound 0.43.0. In I^ (39949f8e) proxy.go had handlers only for datasources stored in the database (proxyGlobalDatasource, proxyProjectDatasource, proxyDashboardDatasource by name); no handler took a datasource spec from the request body, and checkPermission and the rbac field did not exist in the proxy package. The advisory has a second path (datasource Create/Update services accept a secret reference without a Secret permission check, fixed by checkSecretPermission); that path is older than this commit and is not part of this case's truth. In I's tree the saved-datasource proxy routes are still registered as anonymous; that is a separate, later-fixed issue and not this advisory. The clone was deepened to 2023-09-01 to reach this commit.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 31c54356 (2023-12-19, unsaved-datasource proxy, 3 files, 234 changed lines), first in v0.43.0-rc0, which matches the lower bound 0.43.0. The intro truth covers only the unsaved-proxy path (Datasource create permission is checked, Secret permission is not). The advisory's second path (datasource Create/Update accept a secret reference without a Secret permission check) is older than this commit and is in the regress truth only. Confidence is medium because the advisory names two paths and the intro commit brings in one of them. Clone deepened to 2023-09-01."
+}

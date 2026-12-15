@@ -1,0 +1,48 @@
+{
+ "id": "dasel-6cpc-added-fixed",
+ "group": "dasel-6cpc",
+ "repo": "TomWright/dasel",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-65gg-g7rw-6cpc",
+  "cve": "CVE-2026-62866",
+  "cwe": [
+   "CWE-129"
+  ],
+  "severity": "medium",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "eee03aec28d4a33d6138098d065b7b37b85e3c55"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "5d609b8982d4f23a12f40e5d47009ba2a1bda218",
+  "overlay_from": "eee03aec28d4a33d6138098d065b7b37b85e3c55",
+  "overlay_paths": [
+   "selector/lexer/tokenize.go"
+  ],
+  "remove_paths": [
+   "selector/lexer/tokenize.go"
+  ]
+ },
+ "head": {
+  "commit": "5d609b8982d4f23a12f40e5d47009ba2a1bda218",
+  "overlay_from": "eee03aec28d4a33d6138098d065b7b37b85e3c55",
+  "overlay_paths": [
+   "selector/lexer/tokenize.go"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from dasel-6cpc-regress: selector/lexer/tokenize.go added whole",
+ "derived_from": "dasel-6cpc-regress",
+ "derived": {
+  "files": [
+   "selector/lexer/tokenize.go"
+  ],
+  "bytes": 9696,
+  "lines": 404
+ }
+}

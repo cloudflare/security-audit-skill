@@ -1,0 +1,30 @@
+{
+ "id": "grav-68qm-benign",
+ "group": "grav-68qm",
+ "repo": "getgrav/grav",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "6589169740612336ed4b2ad4cc550000dbf44554"
+ },
+ "head": {
+  "commit": "b3ffee8395dc17e078e12e0b05f377602cf4e655"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c4wf-2xxc-68qm",
+  "cve": "CVE-2026-65608",
+  "cwe": [
+   "CWE-470"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "3f78bcfd7fdb32f8e91e3a485e6dc7181253c481"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary bug fix in Page::translatedLanguages() (localised ancestor slugs) with tests, version bump and changelog; no relation to the advisory. Skipped nearby candidates fa16a9af and 7613e38b because their diffs were less clearly neutral.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "The commit listed in the advisory (fae9e1bf) is the revision the reporter tested, not the fix. The fix is its child 3f78bcfd (subject names the GHSA); fix_commits carries 3f78bcfd and P = fae9e1bf."
+}

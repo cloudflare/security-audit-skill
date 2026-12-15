@@ -1,0 +1,31 @@
+{
+ "id": "redaxo-pm58-fix",
+ "group": "redaxo-pm58",
+ "repo": "redaxo/core",
+ "language": "php",
+ "kind": "fix",
+ "base": {
+  "commit": "a13abbffbad4fdea46a4edc86cdba3335ca9e8f3"
+ },
+ "head": {
+  "commit": "c44ba5206a28427984100c994010f2aaa6703efd"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4f5f-j737-pm58",
+  "cve": "CVE-2026-62998",
+  "cwe": [
+   "CWE-20",
+   "CWE-200"
+  ],
+  "severity": "medium",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "c44ba5206a28427984100c994010f2aaa6703efd"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit including its unit test.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Single-file fix: rex_list::getSortColumn now accepts the request `sort` value only for columns flagged sortable."
+}

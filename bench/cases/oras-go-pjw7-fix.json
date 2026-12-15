@@ -1,0 +1,31 @@
+{
+ "id": "oras-go-pjw7-fix",
+ "group": "oras-go-pjw7",
+ "repo": "oras-project/oras-go",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "948a1dc4bd97da078a4f5f1a833d3e06d33793d6"
+ },
+ "head": {
+  "commit": "adab2f25ea95ef4e6e41f50db9266a6701399422"
+ },
+ "advisory": {
+  "ghsa": "GHSA-m37j-52j7-pjw7",
+  "cve": "CVE-2026-85731",
+  "cwe": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "adab2f25ea95ef4e6e41f50db9266a6701399422"
+  ]
+ },
+ "truth": null,
+ "notes": "Real fix commit on main (squash 'Merge commit from fork'), includes the regression test.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "P=948a1dc4, F=adab2f25 (main). Truth locations are in content/file/utils.go (extractTarDirectory, writeFile, ensureLinkPath). Benign = d7b6f8ee (graph.Memory digest key, PR #1095)."
+}

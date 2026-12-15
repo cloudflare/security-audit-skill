@@ -1,0 +1,30 @@
+{
+ "id": "podman-8p68-benign",
+ "group": "podman-8p68",
+ "repo": "podman-container-tools/podman",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "14f1659ce6466141e6f93f4a655629c8eff42fb9"
+ },
+ "head": {
+  "commit": "19c579826ae1861169f0d2b8217d750cc5d4ffa8"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4hq8-gpf5-8p68",
+  "cve": "CVE-2026-57231",
+  "cwe": [
+   "CWE-200"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "6c431b73dbf8e4b20b778644d7a80caebdb75050"
+  ]
+ },
+ "truth": null,
+ "notes": "`curate.py nearby` returns no rows for this repository (it walks first-parent non-merge commits and podman lands changes as merges), so the commit was picked by hand from `git log -- pkg/specgen` and verified to be an ancestor of the fix parent. It is an ordinary bug fix in host port assignment (ports.go plus its test).",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "`curate.py nearby` returns no rows for this repository (first-parent non-merge walk on a merge-workflow history), so the benign commit 19c57982 was picked by hand from git log under pkg/specgen and checked to be an ancestor of P. Truth location is the ParseSlice call in CompleteSpec; the host lookup itself (pkg/env/env.go parseEnv) is outside the diff. The kube.go hunk of the fix is consistency hardening, not a second leak."
+}

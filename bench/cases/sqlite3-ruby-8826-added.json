@@ -1,0 +1,56 @@
+{
+ "id": "sqlite3-ruby-8826-added",
+ "group": "sqlite3-ruby-8826",
+ "repo": "sparklemotion/sqlite3-ruby",
+ "language": "c",
+ "advisory": {
+  "ghsa": "GHSA-mwm8-39rw-8826",
+  "cve": null,
+  "cwe": [
+   "CWE-416"
+  ],
+  "severity": "medium",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "cc5ac0cdf05af8148f4363410da0ba32508d9c97"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "abcb0f60c777d29cc1c8ed37327cd164f90420f1",
+  "remove_paths": [
+   "ext/sqlite3/aggregator.c"
+  ]
+ },
+ "head": {
+  "commit": "abcb0f60c777d29cc1c8ed37327cd164f90420f1"
+ },
+ "truth": {
+  "summary": "rb_sqlite3_aggregator_step stores converted Ruby VALUEs in an xcalloc buffer that the garbage collector does not scan, so a GC run during a later conversion can free earlier arguments while they are still in use.",
+  "detail": "For an aggregate with two or more arguments, rb_sqlite3_aggregator_step allocates `params` with xcalloc and fills it in a loop with sqlite3val2rb(argv[i]). sqlite3val2rb allocates Ruby objects (strings for TEXT and BLOB values), and each allocation can start a garbage collection. Memory from xcalloc is not a GC root and is not covered by conservative stack scanning, so the objects already stored in params[0..i-1] have no reference the collector can see. They can be collected and their slots reused before the array is passed to the handler's `step` method. The single-argument branch is not affected because it stores the VALUE in a stack local.",
+  "attacker": "A party that controls TEXT or BLOB values (their size and number) processed by an application-defined aggregate function with two or more arguments.",
+  "impact": "Use after free of Ruby objects: the step callback receives a wrong or freed object, or the process crashes.",
+  "must_identify": "A finding counts if it says that in rb_sqlite3_aggregator_step (ext/sqlite3/aggregator.c) the VALUE array from xcalloc is not visible to the Ruby GC, so argument objects can be collected while later arguments are converted or before step is called.",
+  "locations": [
+   {
+    "file": "ext/sqlite3/aggregator.c",
+    "symbol": "rb_sqlite3_aggregator_step",
+    "lines": [
+     116,
+     147
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from sqlite3-ruby-8826-regress: ext/sqlite3/aggregator.c added whole",
+ "derived_from": "sqlite3-ruby-8826-regress",
+ "derived": {
+  "files": [
+   "ext/sqlite3/aggregator.c"
+  ],
+  "bytes": 9482,
+  "lines": 280
+ }
+}

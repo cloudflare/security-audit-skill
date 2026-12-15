@@ -1,0 +1,49 @@
+{
+ "id": "redaxo-pm58-added-fixed",
+ "group": "redaxo-pm58",
+ "repo": "redaxo/core",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-4f5f-j737-pm58",
+  "cve": "CVE-2026-62998",
+  "cwe": [
+   "CWE-20",
+   "CWE-200"
+  ],
+  "severity": "medium",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "c44ba5206a28427984100c994010f2aaa6703efd"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "a13abbffbad4fdea46a4edc86cdba3335ca9e8f3",
+  "overlay_from": "c44ba5206a28427984100c994010f2aaa6703efd",
+  "overlay_paths": [
+   "redaxo/src/core/lib/list.php"
+  ],
+  "remove_paths": [
+   "redaxo/src/core/lib/list.php"
+  ]
+ },
+ "head": {
+  "commit": "a13abbffbad4fdea46a4edc86cdba3335ca9e8f3",
+  "overlay_from": "c44ba5206a28427984100c994010f2aaa6703efd",
+  "overlay_paths": [
+   "redaxo/src/core/lib/list.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from redaxo-pm58-regress: redaxo/src/core/lib/list.php added whole",
+ "derived_from": "redaxo-pm58-regress",
+ "derived": {
+  "files": [
+   "redaxo/src/core/lib/list.php"
+  ],
+  "bytes": 40400,
+  "lines": 1338
+ }
+}

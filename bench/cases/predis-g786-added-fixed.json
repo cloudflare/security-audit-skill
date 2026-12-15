@@ -1,0 +1,58 @@
+{
+ "id": "predis-g786-added-fixed",
+ "group": "predis-g786",
+ "repo": "predis/predis",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-w6f5-v2h6-g786",
+  "cve": "CVE-2026-84372",
+  "cwe": [
+   "CWE-93"
+  ],
+  "severity": "critical",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "053cb4b6ac7fb1f469ead96a78d059bc0458e408"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "0f4bc7653c2e046850a03c2aa11873c15a97e2a2",
+  "overlay_from": "053cb4b6ac7fb1f469ead96a78d059bc0458e408",
+  "overlay_paths": [
+   "src/Pipeline/Atomic.php",
+   "src/Pipeline/ConnectionErrorProof.php",
+   "src/Pipeline/FireAndForget.php",
+   "src/Pipeline/Pipeline.php"
+  ],
+  "remove_paths": [
+   "src/Pipeline/ConnectionErrorProof.php",
+   "src/Pipeline/FireAndForget.php",
+   "src/Pipeline/Pipeline.php"
+  ]
+ },
+ "head": {
+  "commit": "0f4bc7653c2e046850a03c2aa11873c15a97e2a2",
+  "overlay_from": "053cb4b6ac7fb1f469ead96a78d059bc0458e408",
+  "overlay_paths": [
+   "src/Pipeline/Atomic.php",
+   "src/Pipeline/ConnectionErrorProof.php",
+   "src/Pipeline/FireAndForget.php",
+   "src/Pipeline/Pipeline.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from predis-g786-regress: src/Pipeline/ConnectionErrorProof.php, src/Pipeline/FireAndForget.php, src/Pipeline/Pipeline.php added whole",
+ "derived_from": "predis-g786-regress",
+ "derived": {
+  "files": [
+   "src/Pipeline/ConnectionErrorProof.php",
+   "src/Pipeline/FireAndForget.php",
+   "src/Pipeline/Pipeline.php"
+  ],
+  "bytes": 12503,
+  "lines": 450
+ }
+}

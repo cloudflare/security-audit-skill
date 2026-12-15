@@ -1,0 +1,30 @@
+{
+ "id": "coredns-m6vx-fix",
+ "group": "coredns-m6vx",
+ "repo": "coredns/coredns",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "d5e54040ffab9a5c12c6de27b66f59f62b385195"
+ },
+ "head": {
+  "commit": "530b0a5ff2ad68cc0421f10dd93568945cc671c9"
+ },
+ "advisory": {
+  "ghsa": "GHSA-9gm5-9rfh-m6vx",
+  "cve": "CVE-2026-86003",
+  "cwe": [
+   "CWE-441"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "530b0a5ff2ad68cc0421f10dd93568945cc671c9"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix adds dnsutil.UnpackRequest (applies dns.DefaultMsgAcceptFunc to the raw header before Unpack) and uses it in DoH, DoQ and gRPC. Includes the fix's unit test file.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "F 530b0a5f on master, P d5e54040. The fix commit message describes a QDCOUNT memory-exhaustion problem and the advisory describes forwarding of non-QUERY opcodes; both come from the same missing dns.DefaultMsgAcceptFunc check, which the truth names. Overlay covers 4 source files (plugin/pkg/dnsutil/message.go is new in F)."
+}

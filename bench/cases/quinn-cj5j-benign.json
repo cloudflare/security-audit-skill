@@ -1,0 +1,30 @@
+{
+ "id": "quinn-cj5j-benign",
+ "group": "quinn-cj5j",
+ "repo": "quinn-rs/quinn",
+ "language": "rust",
+ "kind": "benign",
+ "base": {
+  "commit": "ea43cf33f6fef9b1a8e7544093c447cae811fe9c"
+ },
+ "head": {
+  "commit": "eff55728936615479edeb32df3847372fab55c32"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4w2j-m93h-cj5j",
+  "cve": null,
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-24",
+  "fix_commits": [
+   "fed0321a9a672819662caab37f5662f1ad91308e"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary feature commit 'proto: send STREAMS_BLOCKED when stream limit is hit (#2579)' in quinn-proto/src/connection (spaces.rs, streams/mod.rs, streams/state.rs) plus tests; sender-side signalling flag per direction, not related to the assembler or to receive buffering.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay = assembler.rs, connection/mod.rs, streams/recv.rs. assembler.rs has its unit tests inline, so test-call edits are part of the diff. No CVE."
+}

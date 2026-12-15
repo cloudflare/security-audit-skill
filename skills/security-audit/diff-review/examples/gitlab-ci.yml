@@ -1,0 +1,131 @@
+# Diff review mode in GitLab CI. Copy into .gitlab-ci.yml and set each value that has the mark "set it".
+#
+# SKILL_REPO_URL  the repository of the skill, and SKILL_REF, a full commit id of it. The job gets that commit
+# SKILL_REF       into a directory outside the checkout: the skill is never read from the tree of the merge
+#                 request. An image layer or a CI component with the skill does the same work: set SKILL_DIR in
+#                 `variables:` then, and remove the `*get-skill` lines. When the repository of the skill is not
+#                 public, the job needs read access to it.
+# REVIEW_AGENT    a command line for one headless agent session. Make sure of each point with your agent:
+#                   - it reads the prompt on stdin and prints the final reply of the agent on stdout (the gate
+#                     also accepts the JSON or stream-JSON output of an agent command line);
+#                   - the session runs in the current directory, which is the checkout;
+#                   - the session has file read, file search, and content search tools and no other tool: no
+#                     shell, no write, no network, no other skills;
+#                   - a session that fails gives an exit status that is not 0.
+#                 `bench/runner.py` in the repository of the skill (function `run_session`) builds one command
+#                 line of this type.
+# MODEL_API_KEY   the model credential: a masked CI/CD variable with the name that your agent reads. It is the
+#                 only secret that the review job gets. A protected variable does not reach the pipeline of a
+#                 merge request whose branch is not protected.
+# SECOND_CHECK    "on" adds a second agent session for a change whose blocking findings all have a confidence
+#                 below `high`. Use it with FAIL_ON: medium. See "Optional second check" in DIFF-REVIEW.md.
+# BASELINE        "on" gets the baseline of the last unit review (unit-review/examples/gitlab-ci.yml writes it on
+#                 the default branch). The review then does not report a defect again that the audit lists for
+#                 the files of the change, and the comment names such a defect. Use it only where each person
+#                 who can read the merge request is allowed to read those open findings.
+#
+# The image of the jobs has git, curl, Node.js (the tests of the skill run on version 20), and the agent command.
+# The jobs run only for a branch of this project. For a merge request from a fork, see "Pipeline safety" in
+# DIFF-REVIEW.md.
+
+variables:
+  SKILL_REPO_URL: https://gitlab.example.com/your-group/security-audit-skill.git   # set it
+  SKILL_REF: "0000000000000000000000000000000000000000"                          # set it: a full commit id
+  REVIEW_AGENT: your-agent-command                                                 # set it: see the header
+
+.get-skill: &get-skill
+  - |
+    SKILL_HOME="$(mktemp -d)"
+    git -C "$SKILL_HOME" init --quiet
+    git -C "$SKILL_HOME" fetch --quiet --depth 1 "$SKILL_REPO_URL" "$SKILL_REF"
+    git -C "$SKILL_HOME" checkout --quiet FETCH_HEAD
+    if [ "$(git -C "$SKILL_HOME" rev-parse HEAD)" != "$SKILL_REF" ]; then echo "SKILL_REF is not a full commit id."; exit 1; fi
+    SKILL_DIR="$SKILL_HOME/skills/security-audit"
+
+security-diff-review:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID
+  timeout: 15 minutes
+  variables:
+    GIT_DEPTH: "0"            # the packet builder needs the merge base
+    FAIL_ON: high             # use "never" while you tune the threat model
+    SECOND_CHECK: "off"       # "on" is for FAIL_ON: medium
+    MAX_DIFF_BYTES: "160000"  # set it for the context of the model: see "Diff budget" in DIFF-REVIEW.md
+    BASELINE: "off"           # "on" when the audit job of unit-review/examples/gitlab-ci.yml runs on the default branch
+  script:
+    - *get-skill
+    - git fetch --quiet origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    # The builder takes the base of the merge request from the CI variables. The baseline comes from the default
+    # branch, never from the merge request, and it stays outside the artifacts of this job. If your GitLab does not
+    # accept the job token for this request, use a masked token with the `read_api` scope. Without the file the
+    # review runs the same way.
+    - |
+      build() { node "$SKILL_DIR/diff-review/build-packet.cjs" --out review-packet.md --meta review-meta.json --max-diff-bytes "$MAX_DIFF_BYTES" "$@"; }
+      baseline="$(mktemp)"
+      if [ "$BASELINE" != "on" ]; then
+        rm -f "$baseline"
+      elif ! curl --fail --silent --show-error --location --header "JOB-TOKEN: $CI_JOB_TOKEN" --output "$baseline" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$CI_DEFAULT_BRANCH/raw/security-audit-report/baseline.json?job=security-unit-review"; then
+        echo "No baseline of a unit review is available: the review runs without one."
+        rm -f "$baseline"
+      fi
+      set +e
+      if [ -s "$baseline" ]; then build --baseline "$baseline"; else build; fi
+      status=$?
+      set -e
+      if [ "$status" -eq 10 ]; then echo "Nothing to review."; exit 0; fi
+      if [ "$status" -ne 0 ]; then exit "$status"; fi
+    # When the agent command fails, the gate gets an empty reply. It then writes the comment that says that the
+    # review was not completed, and the job fails.
+    - |
+      $REVIEW_AGENT < review-packet.md > review-output.txt || : > review-output.txt
+    # Status 3 of the first gate run: findings block, and none of them has the confidence `high`. A second
+    # session checks them. When the session fails, the gate finds no verdicts and each finding blocks.
+    # Status 4: no finding blocks, but the packet did not hold every changed line. The job fails.
+    - |
+      gate() {
+        node "$SKILL_DIR/diff-review/gate.cjs" --input review-output.txt --meta review-meta.json --repo . \
+          --fail-on "$FAIL_ON" --markdown review-comment.md --codequality gl-code-quality-report.json \
+          --json review-result.json "$@"
+      }
+      set +e
+      if [ "$SECOND_CHECK" = "on" ]; then
+        gate --check-packet review-check.md --packet review-packet.md
+        status=$?
+        if [ "$status" -eq 3 ]; then
+          $REVIEW_AGENT < review-check.md > review-verdicts.txt
+          gate --verdicts review-verdicts.txt
+          status=$?
+        fi
+      else
+        gate
+        status=$?
+      fi
+      exit "$status"
+  artifacts:
+    when: always
+    expire_in: 2 weeks
+    paths: [review-comment.md, review-result.json, review-meta.json]
+    reports:
+      codequality: gl-code-quality-report.json
+
+# Post the comment from a job that does not run the agent. It reads review-comment.md as data. Each run posts a
+# new note: the note of an earlier run is not changed.
+# REVIEW_COMMENT_TOKEN is a project access token with the `api` scope and the Reporter role.
+security-diff-review-comment:
+  stage: .post
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID
+      when: always
+  needs:
+    - job: security-diff-review
+      artifacts: true
+  allow_failure: true
+  script:
+    - test -s review-comment.md || exit 0
+    - |
+      curl --fail --silent --show-error --request POST \
+        --header "PRIVATE-TOKEN: $REVIEW_COMMENT_TOKEN" \
+        --form "body=<review-comment.md" \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes" > /dev/null

@@ -1,0 +1,32 @@
+{
+ "id": "freemarker-8237-benign",
+ "group": "freemarker-8237",
+ "repo": "apache/freemarker",
+ "language": "java",
+ "kind": "benign",
+ "base": {
+  "commit": "3c868761189bdf766c4fb8812340722b6b197f2b"
+ },
+ "head": {
+  "commit": "5b5a1bb38bee6c5469a730f2c2c69fe482431be7"
+ },
+ "advisory": {
+  "ghsa": "GHSA-27j2-h3m2-8237",
+  "cve": "CVE-2026-84939",
+  "cwe": [
+   "CWE-23"
+  ],
+  "severity": "critical",
+  "published": "2026-09-10",
+  "fix_commits": [
+   "83953d9a9fa5a7c1fce3e39ff57182c19a34b5eb"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary feature commit 'Added ?lines' (new string built-in in freemarker-core with tests and manual text). Not related to the advisory.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Listed fix is a 45-file modernization commit that carries the locale sanitization in TemplateCache.java only; regress overlay is that one file and includes unrelated modernization edits. Fix case is large (about 2,700 changed lines) and mostly refactor churn."
+}

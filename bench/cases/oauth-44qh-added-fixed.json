@@ -1,0 +1,50 @@
+{
+ "id": "oauth-44qh-added-fixed",
+ "group": "oauth-44qh",
+ "repo": "ruby-oauth/oauth",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-prq8-7wvh-44qh",
+  "cve": "CVE-2026-54605",
+  "cwe": [
+   "CWE-200",
+   "CWE-346",
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "d069dc8c4c9631947451215f07460d6cdf0caf3f"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "d898ad3e5ec33f413a2c7b8d1460068585c3476e",
+  "overlay_from": "d069dc8c4c9631947451215f07460d6cdf0caf3f",
+  "overlay_paths": [
+   "lib/oauth/consumer.rb"
+  ],
+  "remove_paths": [
+   "lib/oauth/consumer.rb"
+  ]
+ },
+ "head": {
+  "commit": "d898ad3e5ec33f413a2c7b8d1460068585c3476e",
+  "overlay_from": "d069dc8c4c9631947451215f07460d6cdf0caf3f",
+  "overlay_paths": [
+   "lib/oauth/consumer.rb"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from oauth-44qh-regress: lib/oauth/consumer.rb added whole",
+ "derived_from": "oauth-44qh-regress",
+ "derived": {
+  "files": [
+   "lib/oauth/consumer.rb"
+  ],
+  "bytes": 20135,
+  "lines": 582
+ }
+}

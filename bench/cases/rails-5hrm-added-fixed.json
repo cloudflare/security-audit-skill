@@ -1,0 +1,59 @@
+{
+ "id": "rails-5hrm-added-fixed",
+ "group": "rails-5hrm",
+ "repo": "rails/rails",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-xr9x-r78c-5hrm",
+  "cve": "CVE-2026-66066",
+  "cwe": [
+   "CWE-1188"
+  ],
+  "severity": "critical",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "cd0a2588fcd0b140912d1518aab6f555f928c663",
+   "1c01bb587206ee6eb0e1179c2cef96a6a47acb1e",
+   "349e7a5d5b4b715af1e416db824f3c078a7d59e5",
+   "d79b7f4aa17dec8ce4960fef05733c8c0c7ef49a"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "1300b0e70d0b3dffa6be78f8c689eac2b823f9d0",
+  "overlay_from": "cd0a2588fcd0b140912d1518aab6f555f928c663",
+  "overlay_paths": [
+   "activestorage/lib/active_storage/analyzer/image_analyzer/vips.rb",
+   "activestorage/lib/active_storage/transformers/vips.rb",
+   "activestorage/lib/active_storage/vips.rb"
+  ],
+  "remove_paths": [
+   "activestorage/lib/active_storage/analyzer/image_analyzer/vips.rb",
+   "activestorage/lib/active_storage/transformers/vips.rb"
+  ]
+ },
+ "head": {
+  "commit": "1300b0e70d0b3dffa6be78f8c689eac2b823f9d0",
+  "overlay_from": "cd0a2588fcd0b140912d1518aab6f555f928c663",
+  "overlay_paths": [
+   "activestorage/lib/active_storage/analyzer/image_analyzer/vips.rb",
+   "activestorage/lib/active_storage/transformers/vips.rb",
+   "activestorage/lib/active_storage/vips.rb"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from rails-5hrm-regress: activestorage/lib/active_storage/analyzer/image_analyzer/vips.rb, activestorage/lib/active_storage/transformers/vips.rb added whole",
+ "derived_from": "rails-5hrm-regress",
+ "derived": {
+  "files": [
+   "activestorage/lib/active_storage/analyzer/image_analyzer/vips.rb",
+   "activestorage/lib/active_storage/transformers/vips.rb"
+  ],
+  "bytes": 2383,
+  "lines": 80
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "id": "quinn-cj5j-fix",
+ "group": "quinn-cj5j",
+ "repo": "quinn-rs/quinn",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "9fcc80ebd95f5a640303ffb9229340a4eb36136f"
+ },
+ "head": {
+  "commit": "fed0321a9a672819662caab37f5662f1ad91308e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4w2j-m93h-cj5j",
+  "cve": null,
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-24",
+  "fix_commits": [
+   "fed0321a9a672819662caab37f5662f1ad91308e"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix (PR #2694) makes Assembler::insert return Result<(), TooManyChunks>: after defragment(), more than 1024 remaining chunks is an error, and the two callers map it to TransportError::INTERNAL_ERROR. assembler.rs carries its unit tests inline (#[cfg(test)] mod test), so the diff also contains test-call edits (.unwrap() on insert) in that file. No CVE assigned. Advisory range starts at 0.1.0; blame for the replaced lines ends at the shallow clone boundary, so no intro case.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay = assembler.rs, connection/mod.rs, streams/recv.rs. assembler.rs has its unit tests inline, so test-call edits are part of the diff. No CVE."
+}

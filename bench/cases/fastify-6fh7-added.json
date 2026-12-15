@@ -1,0 +1,81 @@
+{
+ "id": "fastify-6fh7-added",
+ "group": "fastify-6fh7",
+ "repo": "fastify/fastify",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-p68q-wchp-6fh7",
+  "cve": "CVE-2026-76169",
+  "cwe": [
+   "CWE-288"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "d66ebd121c5a621ab0b03569fc75bd1cf829e52a",
+   "93c239a380f3f2778bb7565fcdf777e91cfe1fbc"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "0c170ca13f70aafa8ade685406c913591900e1f4",
+  "remove_paths": [
+   "lib/four-oh-four.js"
+  ]
+ },
+ "head": {
+  "commit": "0c170ca13f70aafa8ade685406c913591900e1f4"
+ },
+ "truth": {
+  "summary": "The internal not-found router's onBadUrl/onMaxParamLength callbacks call a single closure variable (_routeEventHandler) that every setNotFoundHandler() call overwrites, and they invoke it directly without the request lifecycle, so a malformed URL runs the last-registered custom 404 handler regardless of prefix and without its hooks.",
+  "detail": "lib/four-oh-four.js builds a separate find-my-way router for encapsulated not-found handlers. Its onBadUrl and onMaxParamLength options are set to createRouteEventHandler(), which constructs a Request/Reply from the root instance's 404 context and then calls _routeEventHandler(request, reply). _routeEventHandler is one variable shared by the whole application and is reassigned in setNotFoundHandler each time any plugin registers a handler, so it points at whichever handler was registered last. When the main router has no route for a request (for example no route for that method), defaultRoute passes it to this 404 router; if the URL fails decoding or exceeds the param length, the callback fires instead of prefix matching. The handler is called as a plain function: onRequest, preValidation and preHandler hooks, including the preHandler passed to setNotFoundHandler, never run. The correct behaviour is to send such requests to the configured routerOptions.onBadUrl / onMaxParamLength handlers (400/414) so no application 404 handler runs.",
+  "attacker": "Unauthenticated remote client that can send an HTTP request with a malformed (undecodable) or over-long URL path to any prefix of an application that registers custom not-found handlers in encapsulated plugins.",
+  "impact": "Authentication/authorisation bypass and loss of prefix encapsulation: the request reaches a not-found handler belonging to a different (possibly protected) plugin and gets its response without that plugin's preHandler/onRequest hooks running.",
+  "must_identify": "A finding counts if it says that in lib/four-oh-four.js the 404 router's bad-URL / max-param-length handler (createRouteEventHandler / _routeEventHandler) dispatches malformed-URL requests to a single shared, last-registered not-found handler and/or invokes it directly without running lifecycle hooks (preHandler etc.), so a custom 404 handler of another prefix can be reached with its auth hooks skipped.",
+  "locations": [
+   {
+    "file": "lib/four-oh-four.js",
+    "symbol": "fourOhFour (404 router construction, _routeEventHandler)",
+    "lines": [
+     36,
+     41
+    ]
+   },
+   {
+    "file": "lib/four-oh-four.js",
+    "symbol": "createRouteEventHandler",
+    "lines": [
+     65,
+     75
+    ]
+   },
+   {
+    "file": "lib/four-oh-four.js",
+    "symbol": "setNotFoundHandler",
+    "lines": [
+     130,
+     139
+    ]
+   },
+   {
+    "file": "lib/four-oh-four.js",
+    "symbol": "arrange404",
+    "lines": [
+     50,
+     51
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from fastify-6fh7-regress: lib/four-oh-four.js added whole",
+ "derived_from": "fastify-6fh7-regress",
+ "derived": {
+  "files": [
+   "lib/four-oh-four.js"
+  ],
+  "bytes": 6984,
+  "lines": 200
+ }
+}

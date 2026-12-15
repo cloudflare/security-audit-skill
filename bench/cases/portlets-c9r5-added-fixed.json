@@ -1,0 +1,50 @@
+{
+ "id": "portlets-c9r5-added-fixed",
+ "group": "portlets-c9r5",
+ "repo": "plone/plone.app.portlets",
+ "language": "python",
+ "advisory": {
+  "ghsa": "GHSA-rr49-f9g6-c9r5",
+  "cve": "CVE-2026-57149",
+  "cwe": [
+   "CWE-95"
+  ],
+  "severity": "critical",
+  "published": "2026-09-23",
+  "fix_commits": [
+   "1d9cacacfad9ed08b890dadc6e75741e295dc151",
+   "8a0641dc4054a2b13834bba00c67cd9a2fd189e1",
+   "fb979f01b57dd2fc06c90ee6577eb5eb285da8f1"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "120a217493e237002996091513e3ed2cf3dfa612",
+  "overlay_from": "1d9cacacfad9ed08b890dadc6e75741e295dc151",
+  "overlay_paths": [
+   "src/plone/app/portlets/portlets/classic.py"
+  ],
+  "remove_paths": [
+   "src/plone/app/portlets/portlets/classic.py"
+  ]
+ },
+ "head": {
+  "commit": "120a217493e237002996091513e3ed2cf3dfa612",
+  "overlay_from": "1d9cacacfad9ed08b890dadc6e75741e295dc151",
+  "overlay_paths": [
+   "src/plone/app/portlets/portlets/classic.py"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from portlets-c9r5-regress: src/plone/app/portlets/portlets/classic.py added whole",
+ "derived_from": "portlets-c9r5-regress",
+ "derived": {
+  "files": [
+   "src/plone/app/portlets/portlets/classic.py"
+  ],
+  "bytes": 3469,
+  "lines": 104
+ }
+}

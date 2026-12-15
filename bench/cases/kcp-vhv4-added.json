@@ -1,0 +1,71 @@
+{
+ "id": "kcp-vhv4-added",
+ "group": "kcp-vhv4",
+ "repo": "kcp-dev/kcp",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-c8w2-fgvx-vhv4",
+  "cve": "CVE-2026-61682",
+  "cwe": [
+   "CWE-290",
+   "CWE-302",
+   "CWE-348"
+  ],
+  "severity": "critical",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "00c539ec7b6253c2d0e4c5642ec491c168468bbf",
+   "9ef12d72baef19fc3d2512913b3e9e1266c37c8e"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "1a2e07375a3c0705b15fb9d78971794e7e179e08",
+  "remove_paths": [
+   "pkg/proxy/proxy.go",
+   "pkg/server/localproxy.go"
+  ]
+ },
+ "head": {
+  "commit": "1a2e07375a3c0705b15fb9d78971794e7e179e08"
+ },
+ "truth": {
+  "summary": "The front proxy's WithProxyAuthHeaders (and the shard local proxy's copy) appends the authenticated user's groups and extras to the forwarded request with header.Add and never deletes the X-Remote-Group / X-Remote-Extra-* headers that the client sent, so client-chosen identity values reach the shard's request-header authenticator.",
+  "detail": "WithProxyAuthHeaders calls appendClientCertAuthHeaders only when a user is in the request context. That function does header.Set for the user header but header.Add for every group and for every extra key, and nothing removes the inbound copies of the group header or of headers with the extra prefix. The request is then forwarded over the proxy's mutually authenticated connection, and the shard trusts X-Remote-User, X-Remote-Group and X-Remote-Extra-* from that connection as the verified identity. Client-supplied group and extra values (for example warrants and scopes carried as extras) are therefore merged with the real identity. When no user is in the context the handler does not touch the headers at all, so on a path the proxy lets through without authentication the inbound user header is forwarded too. pkg/server/localproxy.go has the same code in withProxyAuthHeaders / appendClientCertAuthHeaders. The fix deletes all inbound identity headers before it sets the authenticated ones, and deletes them also when there is no user.",
+  "attacker": "Any client that can send requests through the front proxy with an ordinary credential (client certificate, OIDC token or service-account token); no special privilege is needed.",
+  "impact": "Privilege escalation to arbitrary groups and delegated identities on the shard, including the cluster super-user group, which gives read and write access to every workspace on the shard (multi-tenant isolation bypass).",
+  "must_identify": "A finding counts if it says that WithProxyAuthHeaders / appendClientCertAuthHeaders in pkg/proxy/proxy.go (or the copy in pkg/server/localproxy.go) does not remove client-supplied X-Remote-* identity headers (groups or extras are appended with Add, or nothing is cleared when no user is present) before the request is forwarded to the shard, so a client can inject identity attributes.",
+  "locations": [
+   {
+    "file": "pkg/proxy/proxy.go",
+    "symbol": "WithProxyAuthHeaders / appendClientCertAuthHeaders",
+    "lines": [
+     60,
+     85
+    ]
+   },
+   {
+    "file": "pkg/server/localproxy.go",
+    "symbol": "withProxyAuthHeaders / appendClientCertAuthHeaders",
+    "lines": [
+     324,
+     349
+    ]
+   }
+  ]
+ },
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from kcp-vhv4-regress: pkg/proxy/proxy.go, pkg/server/localproxy.go added whole",
+ "derived_from": "kcp-vhv4-regress",
+ "derived": {
+  "files": [
+   "pkg/proxy/proxy.go",
+   "pkg/server/localproxy.go"
+  ],
+  "bytes": 14615,
+  "lines": 452
+ }
+}

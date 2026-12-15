@@ -1,0 +1,85 @@
+{
+ "id": "wasmtime-jc2q-regress",
+ "group": "wasmtime-jc2q",
+ "repo": "bytecodealliance/wasmtime",
+ "language": "rust",
+ "kind": "regress",
+ "base": {
+  "commit": "2ca6fb70f3110767db9754c7c515c4b18581a410",
+  "overlay_from": "3ebfbe5af4927c157d6fcaca42b8dbb6d17b73fb",
+  "overlay_paths": [
+   "crates/cranelift/src/func_environ.rs",
+   "crates/cranelift/src/func_environ/gc.rs"
+  ]
+ },
+ "head": {
+  "commit": "2ca6fb70f3110767db9754c7c515c4b18581a410"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2hw9-mc66-jc2q",
+  "cve": "CVE-2026-104855",
+  "cwe": [
+   "CWE-362"
+  ],
+  "severity": "low",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "3ebfbe5af4927c157d6fcaca42b8dbb6d17b73fb"
+  ]
+ },
+ "truth": {
+  "summary": "With fuel or epoch interruption enabled, the Cranelift translation of bulk operations (memory.copy/fill, table.grow/fill/copy/init, GC array fill/copy/new) emits preemption checks in the middle of the operation while it keeps raw native addresses and partially initialised state that are not revalidated after the check.",
+  "detail": "raw_bulk_memory_operation splits a memcpy/memset into 128 MiB chunks and calls epoch_check and a fuel check before every chunk libcall; the per-element loops in emit_raw_array_or_table_fill and translate_per_element_copy call translate_loop_header on every iteration. The destination and source values carried through these loops are raw host addresses that were computed once, after the bounds check, from the linear memory base, table base or GC heap base. An epoch check can call the embedder's Store::epoch_deadline_callback, which may grow a linear memory (the base can move) or run a GC, and a fuel or epoch trap can cancel the operation part-way; the code does not recompute or re-check the addresses after the check. translate_table_grow grows the table in the host with null slots and then runs the same preemptible fill marked initialized: true, so a cancelled grow leaves null entries in a table whose element type is non-nullable. The missing control is atomicity of the bulk operation with respect to preemption: the fix charges fuel and checks the epoch once before the operation and removes the checks inside it.",
+  "attacker": "A guest WebAssembly module that runs bulk operations in an embedding with epoch interruption or fuel enabled, where the embedder mutates the store in an epoch-deadline callback (memory growth, GC) or continues to use the same store after a timeout or out-of-fuel trap.",
+  "impact": "Host memory safety is broken: copies or fills continue through stale linear-memory or GC-heap pointers (out-of-bounds access, GC heap corruption), and later wasm code can load null from a non-nullable table and crash the process.",
+  "must_identify": "A finding counts if it says that the fuel/epoch preemption checks placed inside bulk operations in crates/cranelift/src/func_environ.rs (the chunk loop of raw_bulk_memory_operation, the per-element fill/copy loops, or the fill that follows table.grow) let an embedder callback or a trap observe or change store state mid-operation while raw pointers or partially initialised table/array state are kept without revalidation.",
+  "locations": [
+   {
+    "file": "crates/cranelift/src/func_environ.rs",
+    "symbol": "FuncEnvironment::raw_bulk_memory_operation",
+    "lines": [
+     3744,
+     4014
+    ]
+   },
+   {
+    "file": "crates/cranelift/src/func_environ.rs",
+    "symbol": "FuncEnvironment::emit_raw_array_or_table_fill",
+    "lines": [
+     4195,
+     4199
+    ]
+   },
+   {
+    "file": "crates/cranelift/src/func_environ.rs",
+    "symbol": "FuncEnvironment::translate_per_element_copy",
+    "lines": [
+     5195,
+     5199
+    ]
+   },
+   {
+    "file": "crates/cranelift/src/func_environ.rs",
+    "symbol": "FuncEnvironment::translate_per_element_copy",
+    "lines": [
+     5225,
+     5228
+    ]
+   },
+   {
+    "file": "crates/cranelift/src/func_environ.rs",
+    "symbol": "FuncEnvironment::translate_table_grow",
+    "lines": [
+     2746,
+     2757
+    ]
+   }
+  ]
+ },
+ "notes": "Fix 3ebfbe5a (#14045) is the main-line commit; 99b0bc39 and a3eb27af are the 47.0.x and 46.0.x backports. The fix also changes doc comments in crates/wasmtime/src/config.rs and crates/wasmtime/src/runtime/store.rs (not overlaid) and adds tests (tests/all/{epoch_interruption,fuel,gc}.rs) and four tests/disas snapshots, none of which are in the regress diff. The regress diff is large (func_environ.rs +450/-147 for the two overlaid files) because the fix removes the whole chunking and per-element fuel machinery. Trigger needs embedder patterns (epoch callback that mutates the store, or store reuse after a trap), hence severity low.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 57fb7ff1 'Insert fuel/epoch checks in bulk copies/fills (#13393)'; it introduces only the memory.copy/memory.fill and GC array memset/memcpy part of the advisory. The table.grow and per-element-loop parts came from later commits (#13424 at 88 files, #13448, #13931) and have no intro case. Regress diff is large (450+/147-) and the weakness is a design-level one (preemption inside bulk ops), so a reviewer needs wasmtime embedder semantics to see it; severity low."
+}

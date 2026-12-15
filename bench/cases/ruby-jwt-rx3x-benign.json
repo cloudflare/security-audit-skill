@@ -1,0 +1,32 @@
+{
+ "id": "ruby-jwt-rx3x-benign",
+ "group": "ruby-jwt-rx3x",
+ "repo": "jwt/ruby-jwt",
+ "language": "ruby",
+ "kind": "benign",
+ "base": {
+  "commit": "d9266a2bb6671db017150b9341695084c30e7ea3"
+ },
+ "head": {
+  "commit": "4775b11fdecbb2373466a15a3a71903032099589"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c32j-vqhx-rx3x",
+  "cve": "CVE-2026-45363",
+  "cwe": [
+   "CWE-287",
+   "CWE-326",
+   "CWE-1391"
+  ],
+  "severity": "high",
+  "published": "2026-05-18",
+  "fix_commits": [
+   "db560b769a07bd9724e77ff505011ac01872106f"
+  ]
+ },
+ "truth": null,
+ "notes": "Feature in lib/jwt/jwa/ecdsa.rb and lib/jwt/jwk/ec.rb (accept an EC point as ECDSA verification key); same lib/jwt/jwa area, not a security fix.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay is lib/jwt/jwa/hmac.rb only; lib/jwt/version.rb (version bump and helper removal) is left out."
+}

@@ -1,0 +1,51 @@
+{
+ "id": "grav-68qm-regress",
+ "group": "grav-68qm",
+ "repo": "getgrav/grav",
+ "language": "php",
+ "kind": "regress",
+ "base": {
+  "commit": "fae9e1bf2c40ce0b50d0dfce647aaa1d22f98969",
+  "overlay_from": "3f78bcfd7fdb32f8e91e3a485e6dc7181253c481",
+  "overlay_paths": [
+   "system/src/Grav/Common/Data/Blueprint.php",
+   "system/src/Grav/Framework/Flex/FlexDirectory.php"
+  ]
+ },
+ "head": {
+  "commit": "fae9e1bf2c40ce0b50d0dfce647aaa1d22f98969"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c4wf-2xxc-68qm",
+  "cve": "CVE-2026-65608",
+  "cwe": [
+   "CWE-470"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "3f78bcfd7fdb32f8e91e3a485e6dc7181253c481"
+  ]
+ },
+ "truth": {
+  "summary": "FlexDirectory::dynamicDataField() passes the function name and arguments of a blueprint `data-*@` directive to call_user_func_array() after only an is_callable() check, without the safe-call guard that Blueprint::dynamicData() applies.",
+  "detail": "Blueprint `data-*@` directives name a function and parameters that the blueprint engine calls to compute field data. Blueprint::dynamicData() validates the pair with isSafeDynamicCall() (deny-list of command-execution and code-evaluation functions, plus a recursive check for dangerous callables passed as arguments). For Flex directories, getBlueprintInternal() registers its own handler for the `data` action, so Blueprint::init() dispatches to FlexDirectory::dynamicDataField() and never reaches the guarded method. dynamicDataField() takes the first element of the directive's params as the function, checks only is_callable(), and calls call_user_func_array($function, $params). The directive content is therefore an unrestricted callable dispatch: any PHP function or static method with chosen arguments runs in the web server process. In the base tree the guard methods are instance-private to Blueprint, so the Flex path has no way to reuse them.",
+  "attacker": "An authenticated user with create or update rights on a Flex directory (Flex Users, Flex Pages, Flex Objects or a custom type) who can influence a `data-*@` directive that the directory's blueprint resolves.",
+  "impact": "Arbitrary PHP function calls with chosen arguments in the server process, which gives command execution on the host (bypass of the guard added for GHSA-fj2p-qj2f-74v5).",
+  "must_identify": "A finding counts if it says that FlexDirectory::dynamicDataField() (system/src/Grav/Framework/Flex/FlexDirectory.php) calls call_user_func_array() on a blueprint-supplied function and params with no safety check other than is_callable() (the Blueprint::isSafeDynamicCall guard is missing or was removed on the Flex path), so that arbitrary functions can be executed.",
+  "locations": [
+   {
+    "file": "system/src/Grav/Framework/Flex/FlexDirectory.php",
+    "symbol": "FlexDirectory::dynamicDataField",
+    "lines": [
+     910,
+     940
+    ]
+   }
+  ]
+ },
+ "notes": "The commit listed in the advisory (fae9e1bf) is the revision the reporter tested, not the fix; the fix is its child 3f78bcfd, whose subject names the GHSA. The fix makes Blueprint::isSafeDynamicCall() and paramsContainDangerousCallable() public static and calls the guard from dynamicDataField(); in the regress diff the Blueprint.php part shows as static-to-instance/private changes and the FlexDirectory.php part as removal of the guard call. The vulnerable call is at line 927; the handler registration that routes around Blueprint::dynamicData() is at lines 878-880 (unchanged by the diff). Tests and CHANGELOG.md are left out of the overlay.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "The commit listed in the advisory (fae9e1bf) is the revision the reporter tested, not the fix. The fix is its child 3f78bcfd (subject names the GHSA); fix_commits carries 3f78bcfd and P = fae9e1bf."
+}

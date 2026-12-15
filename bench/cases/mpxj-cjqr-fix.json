@@ -1,0 +1,30 @@
+{
+ "id": "mpxj-cjqr-fix",
+ "group": "mpxj-cjqr",
+ "repo": "joniles/mpxj",
+ "language": "java",
+ "kind": "fix",
+ "base": {
+  "commit": "4785c84553081796e8aaa206ddbdb10885736a59"
+ },
+ "head": {
+  "commit": "4347315afab1ef5a2907978a754fbc5b0ff58e6f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-7952-gx68-cjqr",
+  "cve": "CVE-2026-65829",
+  "cwe": [
+   "CWE-22"
+  ],
+  "severity": "medium",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "4347315afab1ef5a2907978a754fbc5b0ff58e6f"
+  ]
+ },
+ "truth": null,
+ "notes": "The fix also moves the existing zip-slip check of InputStreamHelper into the new FileHelper helper; InputStreamHelper was already safe in P, so it is in the overlay only to keep the tree coherent and is not a truth location. The fix's changes.xml entry is in neither tree. No intro case: blame ends at the shallow boundary (advisory range starts at 7.3.0).",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Missing containment check in extractFile of the PRX and STX readers; fix also moves the existing zip check of InputStreamHelper into a shared helper (already safe, not a truth location)."
+}

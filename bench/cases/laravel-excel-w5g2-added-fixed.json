@@ -1,0 +1,53 @@
+{
+ "id": "laravel-excel-w5g2-added-fixed",
+ "group": "laravel-excel-w5g2",
+ "repo": "SpartnerNL/Laravel-Excel",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-c7r6-vx3h-w5g2",
+  "cve": "CVE-2026-84374",
+  "cwe": [
+   "CWE-22",
+   "CWE-73"
+  ],
+  "severity": "high",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "b5cafdfcf7ec63924e83303763be8fcae340f70b"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "458061b63c6c7fa32772f5766748078a1e5baaa9",
+  "overlay_from": "b5cafdfcf7ec63924e83303763be8fcae340f70b",
+  "overlay_paths": [
+   "src/Excel.php",
+   "src/Files/Disk.php",
+   "src/Files/RemoteTemporaryFile.php"
+  ],
+  "remove_paths": [
+   "src/Files/Disk.php"
+  ]
+ },
+ "head": {
+  "commit": "458061b63c6c7fa32772f5766748078a1e5baaa9",
+  "overlay_from": "b5cafdfcf7ec63924e83303763be8fcae340f70b",
+  "overlay_paths": [
+   "src/Excel.php",
+   "src/Files/Disk.php",
+   "src/Files/RemoteTemporaryFile.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from laravel-excel-w5g2-regress: src/Files/Disk.php added whole",
+ "derived_from": "laravel-excel-w5g2-regress",
+ "derived": {
+  "files": [
+   "src/Files/Disk.php"
+  ],
+  "bytes": 2304,
+  "lines": 100
+ }
+}

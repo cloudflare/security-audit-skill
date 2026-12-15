@@ -1,0 +1,50 @@
+{
+ "id": "a2ui-f7wq-regress",
+ "group": "a2ui-f7wq",
+ "repo": "a2ui-project/a2ui",
+ "language": "typescript",
+ "kind": "regress",
+ "base": {
+  "commit": "b2b75e237037779d5251e3ad92fa41aa561434f8",
+  "overlay_from": "71573078c4168b2dc166bb847c3a85715dadc675",
+  "overlay_paths": [
+   "renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts"
+  ]
+ },
+ "head": {
+  "commit": "b2b75e237037779d5251e3ad92fa41aa561434f8"
+ },
+ "advisory": {
+  "ghsa": "GHSA-72qq-p3r5-f7wq",
+  "cve": "CVE-2026-10032",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "71573078c4168b2dc166bb847c3a85715dadc675"
+  ]
+ },
+ "truth": {
+  "summary": "OpenUrlImplementation passes the agent-supplied url argument straight to window.open() without checking the URI scheme.",
+  "detail": "The basic catalog function openUrl is callable from agent-supplied UI definitions, for example as the functionCall action of a Button. Its schema (OpenUrlApi) only requires the url argument to be a string. OpenUrlImplementation calls window.open(args.url, '_blank') with that value and applies no scheme allowlist, so a javascript: URI is accepted. When the user activates the rendered control, the script in the URI runs in the origin of the application that embeds the renderer. The call also sets no noopener/noreferrer window features.",
+  "attacker": "An agent (or anyone who controls the agent's A2UI output) that sends a UI definition to a client using the web_core basic catalog; the user has to click the rendered control.",
+  "impact": "Execution of attacker-chosen JavaScript in the host application's browser origin (XSS).",
+  "must_identify": "A finding counts if it says that openUrl / OpenUrlImplementation in basic_functions.ts passes an untrusted, agent-controlled URL to window.open() without restricting the scheme (for example javascript: URIs), which allows script execution in the host page.",
+  "locations": [
+   {
+    "file": "renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts",
+    "symbol": "OpenUrlImplementation",
+    "lines": [
+     428,
+     432
+    ]
+   }
+  ]
+ },
+ "notes": "Fix parses the URL, allows only http: and https:, and adds noopener,noreferrer. The regress diff replaces that block with the bare window.open(args.url, '_blank'). Tests, CHANGELOG and specification docs changed by the fix are not overlaid.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "P=b2b75e23, F=71573078. Truth location is OpenUrlImplementation in renderers/web_core/src/v0_9/basic_catalog/functions/basic_functions.ts. Benign = 7cdab438 (Icon path to svgPath rename, PR #1347)."
+}

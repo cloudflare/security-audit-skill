@@ -1,0 +1,31 @@
+{
+ "id": "laravel-excel-w5g2-benign",
+ "group": "laravel-excel-w5g2",
+ "repo": "SpartnerNL/Laravel-Excel",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "b31b6f4eabd8b5ff3f873e808abd183d3f5cb244"
+ },
+ "head": {
+  "commit": "94cdb04e4a19eed76b95fd4443625a3e070dbd04"
+ },
+ "advisory": {
+  "ghsa": "GHSA-c7r6-vx3h-w5g2",
+  "cve": "CVE-2026-84374",
+  "cwe": [
+   "CWE-22",
+   "CWE-73"
+  ],
+  "severity": "high",
+  "published": "2026-09-08",
+  "fix_commits": [
+   "b5cafdfcf7ec63924e83303763be8fcae340f70b"
+  ]
+ },
+ "truth": null,
+ "notes": "PR #4330: TSV delimiter auto-detection in WriterFactory, QueueExport passes the export instead of the sheet export, interface parameter rename. Not security related. The vulnerable Disk::copy() branch is present and unchanged in both trees (pre-existing, not in the diff).",
+ "split": "test",
+ "flags": [],
+ "curation_note": "P=458061b6, F=b5cafdfc. Truth location is Disk::copy in src/Files/Disk.php. Benign = 94cdb04e (TSV fix, PR #4330)."
+}

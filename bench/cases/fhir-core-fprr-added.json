@@ -1,0 +1,58 @@
+{
+ "id": "fhir-core-fprr-added",
+ "group": "fhir-core-fprr",
+ "repo": "hapifhir/org.hl7.fhir.core",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-3w98-rrpr-fprr",
+  "cve": "CVE-2026-81875",
+  "cwe": [
+   "CWE-20",
+   "CWE-400",
+   "CWE-409"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "fbb94216e0ad21ded75be77e5e20242ba194e83f"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "c1af8ca19122b66157bb5cfda6628010f2ab543a",
+  "remove_paths": [
+   "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java"
+  ]
+ },
+ "head": {
+  "commit": "c1af8ca19122b66157bb5cfda6628010f2ab543a"
+ },
+ "truth": {
+  "summary": "SHCParser.inflate() decompresses the DEFLATE payload of a SMART Health Card JWS into a ByteArrayOutputStream with no limit on the output size.",
+  "detail": "When a SMART Health Card JWT header declares zip=DEF, decodeJWT passes the base64url-decoded payload to the static inflate() method. inflate() loops on Inflater.inflate() and writes every chunk to an in-memory ByteArrayOutputStream until the stream ends; it has no cap on the bytes written and no ratio check. The length check on the JWS in decodeJWT only records an error and continues, so it does not bound the compressed input either. A small, highly compressible payload therefore expands to an arbitrarily large heap allocation. The fix counts the written bytes and throws when they exceed a fixed multiple of the allowed card length.",
+  "attacker": "Anyone who can supply a SMART Health Card (shc:/ string or JWS) to an application that parses or validates it with SHCParser, for example a validation endpoint; no authentication in the library.",
+  "impact": "Denial of service through memory exhaustion (OutOfMemoryError) or heavy CPU and GC load in the parsing JVM.",
+  "must_identify": "A finding counts if it says that SHCParser.inflate (or decodeJWT through it) inflates attacker-supplied compressed data without a bound on the decompressed size (decompression bomb / memory exhaustion).",
+  "locations": [
+   {
+    "file": "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java",
+    "symbol": "SHCParser.inflate",
+    "lines": [
+     444,
+     464
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from fhir-core-fprr-regress: org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java added whole",
+ "derived_from": "fhir-core-fprr-regress",
+ "derived": {
+  "files": [
+   "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java"
+  ],
+  "bytes": 19780,
+  "lines": 472
+ }
+}

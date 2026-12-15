@@ -1,0 +1,48 @@
+{
+ "id": "pyjwt-jxw9-added-fixed",
+ "group": "pyjwt-jxw9",
+ "repo": "jpadilla/pyjwt",
+ "language": "python",
+ "advisory": {
+  "ghsa": "GHSA-ffc3-869f-jxw9",
+  "cve": "CVE-2026-102268",
+  "cwe": [
+   "CWE-347"
+  ],
+  "severity": "critical",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "8b4e233a22206b34ec1186e912e75c0b2396ac07"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "1f8180a211256dfe5cf32294b6753f554a5a4258",
+  "overlay_from": "8b4e233a22206b34ec1186e912e75c0b2396ac07",
+  "overlay_paths": [
+   "jwt/utils.py"
+  ],
+  "remove_paths": [
+   "jwt/utils.py"
+  ]
+ },
+ "head": {
+  "commit": "1f8180a211256dfe5cf32294b6753f554a5a4258",
+  "overlay_from": "8b4e233a22206b34ec1186e912e75c0b2396ac07",
+  "overlay_paths": [
+   "jwt/utils.py"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from pyjwt-jxw9-regress: jwt/utils.py added whole",
+ "derived_from": "pyjwt-jxw9-regress",
+ "derived": {
+  "files": [
+   "jwt/utils.py"
+  ],
+  "bytes": 4067,
+  "lines": 146
+ }
+}

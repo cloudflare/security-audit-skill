@@ -1,0 +1,55 @@
+{
+ "id": "serialize-javascript-v5hg-intro",
+ "group": "serialize-javascript-v5hg",
+ "repo": "yahoo/serialize-javascript",
+ "language": "javascript",
+ "kind": "intro",
+ "base": {
+  "commit": "739145a671afd4b81a416e15888f8f5e637d08d6"
+ },
+ "head": {
+  "commit": "ffda9f11d946f2d161471340f92ac0b7a7208449"
+ },
+ "advisory": {
+  "ghsa": "GHSA-gfhx-hw2g-v5hg",
+  "cve": "CVE-2026-97711",
+  "cwe": [
+   "CWE-79",
+   "CWE-80"
+  ],
+  "severity": "low",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "2bdbaaff9cb8a4639135eb24cfcd383d3fefb534"
+  ]
+ },
+ "truth": {
+  "summary": "escapeFunctionBody neutralizes only the leading `<` of a SCRIPT_CLOSE_REGEXP match that starts in plain code, while the `[^>]*` wildcard in that regex lets one match run from a `</script` prefix across a later `<` up to the next `>`, so a complete script end tag inside the matched span is copied to the output unescaped.",
+  "detail": "serialize() emits function values as their source text (fn.toString()) after escapeFunctionBody. SCRIPT_CLOSE_REGEXP is `/<\\/script[^>]*>|<\\/script(?=[\\t\\n\\f\\r \\/>])/gi`; its first alternative consumes every character other than `>` after `</script`, including a second `<`. For a match whose start offset is outside the string/comment spans, the replace callback returns `'< ' + scriptCloseMatch.slice(1)`: the first `<` is separated and the rest of the match is returned verbatim. String.replace does not rescan text that a match consumed, so when a `</script` sequence in code position is followed later (for example inside a string literal or comment, which the start-offset test does not look at) by a real `</script>` before any other `>`, the second tag is part of the same match and reaches the output unchanged. The missing control is a bound on the match (stop at the next `<`) or escaping of every `</script` inside the matched span.",
+  "attacker": "A party who controls part of the source text of a function that the application passes to serialize() and whose output the application embeds in an inline <script> element; no other privilege is needed.",
+  "impact": "The HTML parser closes the script element at the surviving end tag and parses the text after it as markup, which gives script execution in the page that embeds the serialized output (cross-site scripting).",
+  "must_identify": "A finding counts if it says that escapeFunctionBody / SCRIPT_CLOSE_REGEXP in index.js leaves a `</script>` end tag unescaped in serialized function source because the plain-code branch escapes only the first `<` of a match while the `[^>]*` pattern can span a second `</script` (or, equivalently, that the regex match is too greedy and hides a nested end tag from the escaping).",
+  "locations": [
+   {
+    "file": "index.js",
+    "symbol": "escapeFunctionBody",
+    "lines": [
+     79,
+     95
+    ]
+   },
+   {
+    "file": "index.js",
+    "symbol": "SCRIPT_CLOSE_REGEXP",
+    "lines": [
+     27,
+     27
+    ]
+   }
+  ]
+ },
+ "notes": "I = ffda9f11 (2026-08-29, 'fix: fix XSS bypass via split `</script` payload across function bodies', index.js + test/unit/serialize.js, 119 added / 12 removed lines). I is itself a security fix for a different bypass; it rewrote escapeFunctionBody and added the plain-code branch that returns `'< ' + scriptCloseMatch.slice(1)`. In I^ (739145a6, release 7.1.0) escapeFunctionBody (index.js lines 39-51) replaced every `<`, `/` and `>` of the whole match with unicode escapes, so an end tag inside a match did not survive. The advisory range starts at 7.1.1, the first release with I; P (the 7.1.1 release commit) differs from I only in package.json and package-lock.json, so the line numbers are the same as in the regress case.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = ffda9f11 (2026-08-29, 'fix: fix XSS bypass via split `</script` payload across function bodies', 2 files, 119+/12-): rewrote escapeFunctionBody so that a match in plain code has only its first `<` separated, with the `[^>]*` wildcard kept; I^ (7.1.0) unicode-escaped the whole match. I is itself a security fix for another bypass. Fix F = 2bdbaaff (2026-09-23, single-parent squash) bounds the regex with `[^<>]*` and also carries two separate hardening changes in serializeFunc. P (7.1.1 release) differs from I only in package files. Benign = e7709f22 (2025-10-04, UID generation without randombytes); clone deepened to 2022-01-01 for its parent."
+}

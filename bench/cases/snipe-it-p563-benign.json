@@ -1,0 +1,30 @@
+{
+ "id": "snipe-it-p563-benign",
+ "group": "snipe-it-p563",
+ "repo": "grokability/snipe-it",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "0415344096373c480c94a675cc7d6198282bcee6"
+ },
+ "head": {
+  "commit": "cf7701e1592891724ed466add388084b5ad0b7c9"
+ },
+ "advisory": {
+  "ghsa": "GHSA-396x-xmvh-p563",
+  "cve": "CVE-2026-63498",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "e929b31f0b183c5810bd2b833c1f6f643cbe5284"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary commit 'API Controllers: Fixed missing sorts on some columns' (9 files, +24/-5) in app/Http/Controllers/Api; adds column names to sort allowlists. Not related to the advisory.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "API UploadedFilesController::show() serves uploads inline without the allowSafeInline gate."
+}

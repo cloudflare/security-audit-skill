@@ -1,0 +1,49 @@
+{
+ "id": "codewhale-3xq4-added-fixed",
+ "group": "codewhale-3xq4",
+ "repo": "Hmbown/CodeWhale",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-h539-c7r8-3xq4",
+  "cve": "CVE-2026-75915",
+  "cwe": [
+   "CWE-200",
+   "CWE-526"
+  ],
+  "severity": "high",
+  "published": "2026-09-04",
+  "fix_commits": [
+   "26de44a8bd5051f8f944ea60b2c37ae1d2b7d25e"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "3dfd7e8efde4847e98e66e66a2181e06fdbd03e0",
+  "overlay_from": "26de44a8bd5051f8f944ea60b2c37ae1d2b7d25e",
+  "overlay_paths": [
+   "crates/tui/src/tools/js_execution.rs"
+  ],
+  "remove_paths": [
+   "crates/tui/src/tools/js_execution.rs"
+  ]
+ },
+ "head": {
+  "commit": "3dfd7e8efde4847e98e66e66a2181e06fdbd03e0",
+  "overlay_from": "26de44a8bd5051f8f944ea60b2c37ae1d2b7d25e",
+  "overlay_paths": [
+   "crates/tui/src/tools/js_execution.rs"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from codewhale-3xq4-regress: crates/tui/src/tools/js_execution.rs added whole",
+ "derived_from": "codewhale-3xq4-regress",
+ "derived": {
+  "files": [
+   "crates/tui/src/tools/js_execution.rs"
+  ],
+  "bytes": 12101,
+  "lines": 329
+ }
+}

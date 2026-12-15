@@ -1,0 +1,58 @@
+{
+ "id": "xray-w73c-added-fixed",
+ "group": "xray-w73c",
+ "repo": "XTLS/Xray-core",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-5wf9-h793-w73c",
+  "cve": null,
+  "cwe": [
+   "CWE-297"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "64fada32b5b9e6ae064a038fa0e4e2b766499bd5"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "0bafca94868a4ec38cd3dba0f2ba7ec6f44bbf18",
+  "overlay_from": "64fada32b5b9e6ae064a038fa0e4e2b766499bd5",
+  "overlay_paths": [
+   "transport/internet/grpc/dial.go",
+   "transport/internet/hysteria/dialer.go",
+   "transport/internet/tls/config.go"
+  ],
+  "remove_paths": [
+   "transport/internet/grpc/dial.go",
+   "transport/internet/hysteria/dialer.go",
+   "transport/internet/tls/config.go"
+  ]
+ },
+ "head": {
+  "commit": "0bafca94868a4ec38cd3dba0f2ba7ec6f44bbf18",
+  "overlay_from": "64fada32b5b9e6ae064a038fa0e4e2b766499bd5",
+  "overlay_paths": [
+   "transport/internet/grpc/dial.go",
+   "transport/internet/hysteria/dialer.go",
+   "transport/internet/tls/config.go"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from xray-w73c-regress: transport/internet/grpc/dial.go, transport/internet/hysteria/dialer.go, transport/internet/tls/config.go added whole",
+ "derived_from": "xray-w73c-regress",
+ "derived": {
+  "files": [
+   "transport/internet/grpc/dial.go",
+   "transport/internet/hysteria/dialer.go",
+   "transport/internet/tls/config.go"
+  ],
+  "bytes": 32595,
+  "lines": 1161
+ }
+}

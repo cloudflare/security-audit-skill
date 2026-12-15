@@ -1,0 +1,30 @@
+{
+ "id": "virtualenv-xp45-benign",
+ "group": "virtualenv-xp45",
+ "repo": "pypa/virtualenv",
+ "language": "python",
+ "kind": "benign",
+ "base": {
+  "commit": "7042705b5f4eddbcace0830fcfd3bcfbddc25635"
+ },
+ "head": {
+  "commit": "2bbb35c704dac0c816464da56da239cf2eeaf3a1"
+ },
+ "advisory": {
+  "ghsa": "GHSA-94p9-xgh2-xp45",
+  "cve": "CVE-2026-102930",
+  "cwe": [
+   "CWE-494"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "a01ed3e2f239d6ab1fce62c5c7664ccf268fff6d"
+  ]
+ },
+ "truth": null,
+ "notes": "fix(seed): refuse to seed unsupported Python versions (#3173). Adds Seeder.cannot_seed and makes get_embed_wheel return None for target Pythons older than the oldest bundle. Functional compatibility fix in the seed area, not a security fix. The (then still unverified) download path is untouched by this diff.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "F a01ed3e2 on main, P d721ff14. Overlay covers src/virtualenv/seed/wheels/acquire.py and periodic_update.py; changelog fragment and tests excluded."
+}

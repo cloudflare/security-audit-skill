@@ -1,0 +1,129 @@
+{
+ "group": "perses-jrhx",
+ "repo": "perses/perses",
+ "language": "go",
+ "id": "perses-jrhx-regress",
+ "kind": "regress",
+ "base": {
+  "commit": "51b7c0bba66fd2a725de9dc885808c68fbd79091",
+  "overlay_from": "2368c9ef4eb0a70fbca5df69aa20e595821ab625",
+  "overlay_paths": [
+   "internal/api/dependency/service_manager.go",
+   "internal/api/impl/proxy/globaldatasource.go",
+   "internal/api/impl/proxy/localdatasource.go",
+   "internal/api/impl/proxy/projectdatasource.go",
+   "internal/api/impl/v1/datasource/service.go",
+   "internal/api/impl/v1/globaldatasource/service.go"
+  ]
+ },
+ "head": {
+  "commit": "51b7c0bba66fd2a725de9dc885808c68fbd79091"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4227-9989-jrhx",
+  "cve": "CVE-2026-63199",
+  "cwe": [
+   "CWE-862"
+  ],
+  "severity": "high",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "2368c9ef4eb0a70fbca5df69aa20e595821ab625"
+  ]
+ },
+ "truth": {
+  "summary": "The datasource proxy and the datasource create/update services use a Secret that the request names without a check that the caller may read Secret or GlobalSecret resources.",
+  "detail": "The unsaved-datasource proxy handlers bind a datasource spec from the request body and check only the Datasource or GlobalDatasource create permission. newProxy then resolves the secret named in the spec through getProjectSecret or getGlobalSecret, decrypts it and attaches the credentials to the outgoing request, whose URL also comes from the body. The datasource and globaldatasource services accept Create and Update of a datasource whose HTTP or SQL proxy config names a secret, again without a Secret-scope check, so the saved proxy later uses that secret for any user who can read the datasource. The removed code is the checkPermission call for role.SecretScope / role.GlobalSecretScope with ReadAction before the secret retrieval, and checkSecretPermission in the two services.",
+  "attacker": "An authenticated user with create or update permission on Datasource (project) or GlobalDatasource, without read permission on Secret or GlobalSecret, who knows or guesses a secret name in that scope.",
+  "impact": "Cross-scope secret disclosure: stored credentials are sent to an endpoint chosen by the caller, or are used on the caller's behalf against backends the caller is not allowed to reach.",
+  "must_identify": "A finding counts if it says that the datasource proxy for unsaved datasources (proxyUnsaved*Datasource in internal/api/impl/proxy) or the datasource/globaldatasource Create/Update services accept a secret reference from the request and use or store it without a Secret/GlobalSecret read-permission check.",
+  "locations": [
+   {
+    "file": "internal/api/impl/proxy/globaldatasource.go",
+    "symbol": "endpoint.proxyUnsavedGlobalDatasource",
+    "lines": [
+     41,
+     59
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/globaldatasource.go",
+    "symbol": "endpoint.proxyGlobalDatasource",
+    "lines": [
+     29,
+     39
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/projectdatasource.go",
+    "symbol": "endpoint.proxyUnsavedProjectDatasource",
+    "lines": [
+     40,
+     59
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/projectdatasource.go",
+    "symbol": "endpoint.proxyProjectDatasource",
+    "lines": [
+     29,
+     38
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/localdatasource.go",
+    "symbol": "endpoint.proxyUnsavedDashboardDatasource",
+    "lines": [
+     41,
+     60
+    ]
+   },
+   {
+    "file": "internal/api/impl/proxy/localdatasource.go",
+    "symbol": "endpoint.proxyDashboardDatasource",
+    "lines": [
+     29,
+     39
+    ]
+   },
+   {
+    "file": "internal/api/impl/v1/datasource/service.go",
+    "symbol": "service.Create",
+    "lines": [
+     44,
+     50
+    ]
+   },
+   {
+    "file": "internal/api/impl/v1/datasource/service.go",
+    "symbol": "service.Update",
+    "lines": [
+     64,
+     70
+    ]
+   },
+   {
+    "file": "internal/api/impl/v1/globaldatasource/service.go",
+    "symbol": "service.Create",
+    "lines": [
+     44,
+     50
+    ]
+   },
+   {
+    "file": "internal/api/impl/v1/globaldatasource/service.go",
+    "symbol": "service.Update",
+    "lines": [
+     64,
+     70
+    ]
+   }
+  ]
+ },
+ "notes": "The fix commit is titled 'Merge commit from fork' but has one parent. It has no tests. service_manager.go is in overlay_paths because the fix passes the authorization service to the datasource services there.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 31c54356 (2023-12-19, unsaved-datasource proxy, 3 files, 234 changed lines), first in v0.43.0-rc0, which matches the lower bound 0.43.0. The intro truth covers only the unsaved-proxy path (Datasource create permission is checked, Secret permission is not). The advisory's second path (datasource Create/Update accept a secret reference without a Secret permission check) is older than this commit and is in the regress truth only. Confidence is medium because the advisory names two paths and the intro commit brings in one of them. Clone deepened to 2023-09-01."
+}

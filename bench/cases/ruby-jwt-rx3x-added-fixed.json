@@ -1,0 +1,50 @@
+{
+ "id": "ruby-jwt-rx3x-added-fixed",
+ "group": "ruby-jwt-rx3x",
+ "repo": "jwt/ruby-jwt",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-c32j-vqhx-rx3x",
+  "cve": "CVE-2026-45363",
+  "cwe": [
+   "CWE-287",
+   "CWE-326",
+   "CWE-1391"
+  ],
+  "severity": "high",
+  "published": "2026-05-18",
+  "fix_commits": [
+   "db560b769a07bd9724e77ff505011ac01872106f"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "ffef4f2cc49f4c07447fa67601b396880e519704",
+  "overlay_from": "db560b769a07bd9724e77ff505011ac01872106f",
+  "overlay_paths": [
+   "lib/jwt/jwa/hmac.rb"
+  ],
+  "remove_paths": [
+   "lib/jwt/jwa/hmac.rb"
+  ]
+ },
+ "head": {
+  "commit": "ffef4f2cc49f4c07447fa67601b396880e519704",
+  "overlay_from": "db560b769a07bd9724e77ff505011ac01872106f",
+  "overlay_paths": [
+   "lib/jwt/jwa/hmac.rb"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from ruby-jwt-rx3x-regress: lib/jwt/jwa/hmac.rb added whole",
+ "derived_from": "ruby-jwt-rx3x-regress",
+ "derived": {
+  "files": [
+   "lib/jwt/jwa/hmac.rb"
+  ],
+  "bytes": 3673,
+  "lines": 103
+ }
+}

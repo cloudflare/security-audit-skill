@@ -1,0 +1,70 @@
+{
+ "id": "mariadb-connector-j-9f38-regress",
+ "group": "mariadb-connector-j-9f38",
+ "repo": "mariadb-corporation/mariadb-connector-j",
+ "language": "java",
+ "kind": "regress",
+ "base": {
+  "commit": "f4a727c764d1cf48fd0c3d5e301dfa92503e0a58",
+  "overlay_from": "d90b9872322c76b05a48219be66bff1d33102f8a",
+  "overlay_paths": [
+   "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+   "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java"
+  ]
+ },
+ "head": {
+  "commit": "f4a727c764d1cf48fd0c3d5e301dfa92503e0a58"
+ },
+ "advisory": {
+  "ghsa": "GHSA-g9jj-cgmh-9f38",
+  "cve": "CVE-2026-55856",
+  "cwe": [
+   "CWE-522"
+  ],
+  "severity": "medium",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "d90b9872322c76b05a48219be66bff1d33102f8a",
+   "149ec6a626376214966c01f42d48be1b80d06056"
+  ]
+ },
+ "truth": {
+  "summary": "The initial handshake response is sent without the certificate-fingerprint guard, so the password can go in clear to a server whose certificate failed validation.",
+  "detail": "With sslMode verify-ca or verify-full and no configured server certificate, the client accepts an untrusted certificate at the TLS layer, records its fingerprint (certFingerprint) and is meant to prove the server's identity later with a password-bound fingerprint hash. The auth-switch path and the OK-packet path refuse plugins that are not MitM-proof when certFingerprint is set. StandardClient.handleAuthentication() does not: it takes the plugin type from the server's initial handshake packet, calls sendHandshakeResponse() and flushes. HandshakeResponse.encode() writes the password as UTF-8 bytes when the plugin type is mysql_clear_password and checks only that the SSL capability is set. The diff removes the guard that loaded the plugin before the send and rejected the connection when certFingerprint was set and the plugin was not MitM-proof or the password was empty, and it puts back the SSL-capability-only check.",
+  "attacker": "Active network attacker between the client and the database server who can answer the TCP connection, present a self-signed certificate, and name the authentication plugin in the initial handshake packet.",
+  "impact": "Disclosure of the database password in clear text to an unverified peer, for clients that use verify-ca or verify-full with a password and no pinned certificate or trust store.",
+  "must_identify": "A finding counts if it says that handleAuthentication() sends the initial HandshakeResponse (in particular a mysql_clear_password response chosen by the server) before any check of the recorded certificate fingerprint or of isMitMProof(), so the password reaches a server whose certificate was not verified.",
+  "locations": [
+   {
+    "file": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+    "symbol": "StandardClient.handleAuthentication",
+    "lines": [
+     384,
+     395
+    ]
+   },
+   {
+    "file": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+    "symbol": "StandardClient.createAuthPlugin",
+    "lines": [
+     442,
+     448
+    ]
+   },
+   {
+    "file": "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java",
+    "symbol": "HandshakeResponse.encode",
+    "lines": [
+     141,
+     146
+    ]
+   }
+  ]
+ },
+ "notes": "Fix d90b9872 (2026-06-09) on the develop line; 149ec6a6 is the backport to an older release line. The parent f4a727c7 is a separate hardening (PAM dialog plugin requires a secure connection). The fix's test file src/test/java/org/mariadb/jdbc/unit/client/RogueServerCredentialLeakTest.java is not in the overlay.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro 46ee91d869cb26651ed689bc914beaec0e9c898c (2024-03-12, '[CONJ-1105] avoid ssl client configuration when possible', 10 files, 564 insertions, 236 deletions): adds the trust manager that accepts an untrusted certificate and defers the identity check to the OK packet, after the handshake response is sent. In the parent faf44089 the default JVM trust managers ended the TLS handshake on an untrusted certificate. Confidence is medium because the advisory range also lists '>= 3.0.0' and the 2.7 line; the mechanism the advisory describes for 3.x (ephemeral trust manager plus fingerprint check) starts with this commit, and the clear-password branch of HandshakeResponse.encode() that it makes reachable is older and outside its diff. In the intro tree the auth-switch path is also unguarded; the truth text describes that tree."
+}

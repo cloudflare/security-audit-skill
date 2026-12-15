@@ -1,0 +1,65 @@
+{
+ "id": "redaxo-pm58-added",
+ "group": "redaxo-pm58",
+ "repo": "redaxo/core",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-4f5f-j737-pm58",
+  "cve": "CVE-2026-62998",
+  "cwe": [
+   "CWE-20",
+   "CWE-200"
+  ],
+  "severity": "medium",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "c44ba5206a28427984100c994010f2aaa6703efd"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "a13abbffbad4fdea46a4edc86cdba3335ca9e8f3",
+  "remove_paths": [
+   "redaxo/src/core/lib/list.php"
+  ]
+ },
+ "head": {
+  "commit": "a13abbffbad4fdea46a4edc86cdba3335ca9e8f3"
+ },
+ "truth": {
+  "summary": "rex_list::getSortColumn() returns the `sort` request parameter without checking it against the columns registered as sortable, and prepareQuery() places it in the ORDER BY clause.",
+  "detail": "When the `list` request parameter matches the list name, getSortColumn() returns rex_request('sort', 'string') unchanged. prepareQuery() passes that value through rex_sql::escapeIdentifier() and appends it as `ORDER BY <column> <type>`. Backtick quoting prevents injection of SQL syntax, but there is no allow-list: the value is not compared with the columns flagged REX_LIST_OPT_SORT through setColumnSortable(). Any column of the tables in the query's FROM clause can therefore be used as sort key, including columns that the list does not select (for example the password hash column of the user table), and a name that does not exist produces a database error that confirms or denies the column.",
+  "attacker": "Authenticated backend user who can open any backend page that renders a rex_list (no admin rights needed).",
+  "impact": "Information disclosure: enumeration of column names through error messages and an ordering side channel over unselected sensitive columns.",
+  "must_identify": "A finding counts if it says that rex_list (getSortColumn / prepareQuery in redaxo/src/core/lib/list.php) uses the request-supplied `sort` value as the ORDER BY column without restricting it to the sortable (allowed) columns.",
+  "locations": [
+   {
+    "file": "redaxo/src/core/lib/list.php",
+    "symbol": "rex_list::getSortColumn",
+    "lines": [
+     976,
+     982
+    ]
+   },
+   {
+    "file": "redaxo/src/core/lib/list.php",
+    "symbol": "rex_list::prepareQuery",
+    "lines": [
+     897,
+     909
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from redaxo-pm58-regress: redaxo/src/core/lib/list.php added whole",
+ "derived_from": "redaxo-pm58-regress",
+ "derived": {
+  "files": [
+   "redaxo/src/core/lib/list.php"
+  ],
+  "bytes": 40400,
+  "lines": 1338
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "group": "loofah-95m2",
+ "repo": "flavorjones/loofah",
+ "language": "ruby",
+ "id": "loofah-95m2-benign",
+ "kind": "benign",
+ "base": {
+  "commit": "85990602c6fdb40489138e80080ca508200c7137"
+ },
+ "head": {
+  "commit": "7094f04cdffacbb669b9e10be2dec3d3ad9604b8"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5qhf-9phg-95m2",
+  "cve": null,
+  "cwe": [
+   "CWE-79",
+   "CWE-184"
+  ],
+  "severity": "low",
+  "published": "2026-07-21",
+  "fix_commits": [
+   "f1be9d893b5a8dd79240441a912d8897e74c38c0"
+  ]
+ },
+ "truth": null,
+ "notes": "'Only load what is required from `cgi`', 2025-05-12: replaces require \"cgi\" with cgi/escape (and cgi/util on Ruby < 3.5) in lib/loofah/html5/scrub.rb. Small compatibility change in the same file as the fix, not a security fix. The nearby helper printed no candidate for this repository (the first-parent line is merges and version bumps), so the commit was picked by hand from git log of lib/.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = 2721a657 (2025-12-15, extraction of the public string-level allowed_uri? helper, 3 files, 331 changed lines), first in v2.25.0, which matches the lower bound. Before it the protocol check ran only on parser-decoded attribute values. The benign commit (7094f04c, 3 changed lines) was picked by hand because the nearby helper returned no candidate for this repository."
+}

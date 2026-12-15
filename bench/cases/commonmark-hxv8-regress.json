@@ -1,0 +1,51 @@
+{
+ "id": "commonmark-hxv8-regress",
+ "group": "commonmark-hxv8",
+ "repo": "thephpleague/commonmark",
+ "language": "php",
+ "kind": "regress",
+ "base": {
+  "commit": "be378ba03cce8cd7f2f0b8c24597376318cf04b1",
+  "overlay_from": "5f63680a5e29dd57f9c6be9743b0e90493d3c2d0",
+  "overlay_paths": [
+   "src/Extension/Table/TableStartParser.php"
+  ]
+ },
+ "head": {
+  "commit": "be378ba03cce8cd7f2f0b8c24597376318cf04b1"
+ },
+ "advisory": {
+  "ghsa": "GHSA-3q6v-r5mr-hxv8",
+  "cve": null,
+  "cwe": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "5f63680a5e29dd57f9c6be9743b0e90493d3c2d0"
+  ]
+ },
+ "truth": {
+  "summary": "TableStartParser::tryStart() runs strpos() for a pipe over the whole accumulated paragraph on every continuation line, so parsing a long paragraph costs quadratic time.",
+  "detail": "The table block-start parser is asked on each paragraph continuation line whether a table starts here. Its quick reject takes the full paragraph text from the parser state and searches all of it for a pipe character, although only the paragraph's last line can be the table header row. For a paragraph of n lines with no pipe, each new line scans all earlier lines again, so the total work grows with the square of the input size. The path is reached for continuation lines that the letter-start skip parser does not short-circuit. The fix limits the pipe check to the last line of the paragraph.",
+  "attacker": "Anyone who can submit Markdown to an application that renders it with the Table extension (part of the GFM extension) enabled; no authentication in the library itself.",
+  "impact": "Denial of service: a moderately sized document holds a PHP worker's CPU for a long time.",
+  "must_identify": "A finding counts if it says that TableStartParser::tryStart scans the entire (growing) paragraph content for '|' on every line, which gives quadratic or super-linear parse time (algorithmic DoS) on long paragraphs.",
+  "locations": [
+   {
+    "file": "src/Extension/Table/TableStartParser.php",
+    "symbol": "TableStartParser::tryStart",
+    "lines": [
+     35,
+     38
+    ]
+   }
+  ]
+ },
+ "notes": "Fix is a small move of the last-line computation ahead of the pipe check. Overlay holds only the source file; the fix's CHANGELOG entry and tests/pathological/test.php case are in neither tree. No intro case: blame ends at the shallow boundary (advisory range starts at 2.0.0).",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Quadratic pipe scan in TableStartParser::tryStart; one-file fix. Benign is from another extension (no ordinary Table commits in the window)."
+}

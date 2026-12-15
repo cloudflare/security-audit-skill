@@ -1,0 +1,56 @@
+{
+ "id": "mpxj-cjqr-added-fixed",
+ "group": "mpxj-cjqr",
+ "repo": "joniles/mpxj",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-7952-gx68-cjqr",
+  "cve": "CVE-2026-65829",
+  "cwe": [
+   "CWE-22"
+  ],
+  "severity": "medium",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "4347315afab1ef5a2907978a754fbc5b0ff58e6f"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "4785c84553081796e8aaa206ddbdb10885736a59",
+  "overlay_from": "4347315afab1ef5a2907978a754fbc5b0ff58e6f",
+  "overlay_paths": [
+   "src/main/java/org/mpxj/common/FileHelper.java",
+   "src/main/java/org/mpxj/common/InputStreamHelper.java",
+   "src/main/java/org/mpxj/primavera/p3/P3PRXFileReader.java",
+   "src/main/java/org/mpxj/primavera/suretrak/SureTrakSTXFileReader.java"
+  ],
+  "remove_paths": [
+   "src/main/java/org/mpxj/primavera/p3/P3PRXFileReader.java",
+   "src/main/java/org/mpxj/primavera/suretrak/SureTrakSTXFileReader.java"
+  ]
+ },
+ "head": {
+  "commit": "4785c84553081796e8aaa206ddbdb10885736a59",
+  "overlay_from": "4347315afab1ef5a2907978a754fbc5b0ff58e6f",
+  "overlay_paths": [
+   "src/main/java/org/mpxj/common/FileHelper.java",
+   "src/main/java/org/mpxj/common/InputStreamHelper.java",
+   "src/main/java/org/mpxj/primavera/p3/P3PRXFileReader.java",
+   "src/main/java/org/mpxj/primavera/suretrak/SureTrakSTXFileReader.java"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from mpxj-cjqr-regress: src/main/java/org/mpxj/primavera/p3/P3PRXFileReader.java, src/main/java/org/mpxj/primavera/suretrak/SureTrakSTXFileReader.java added whole",
+ "derived_from": "mpxj-cjqr-regress",
+ "derived": {
+  "files": [
+   "src/main/java/org/mpxj/primavera/p3/P3PRXFileReader.java",
+   "src/main/java/org/mpxj/primavera/suretrak/SureTrakSTXFileReader.java"
+  ],
+  "bytes": 8365,
+  "lines": 301
+ }
+}

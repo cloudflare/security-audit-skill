@@ -1,0 +1,48 @@
+{
+ "id": "moquette-fmwx-added-fixed",
+ "group": "moquette-fmwx",
+ "repo": "moquette-io/moquette",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-9jjc-fw8x-fmwx",
+  "cve": "CVE-2026-85058",
+  "cwe": [
+   "CWE-862"
+  ],
+  "severity": "high",
+  "published": "2026-09-18",
+  "fix_commits": [
+   "e23df019f6a11e22c7d2047d4f86d07095466c97"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "3f2e023913f0febc72181ffd39aa46fbaa15d47b",
+  "overlay_from": "e23df019f6a11e22c7d2047d4f86d07095466c97",
+  "overlay_paths": [
+   "broker/src/main/java/io/moquette/broker/PostOffice.java"
+  ],
+  "remove_paths": [
+   "broker/src/main/java/io/moquette/broker/PostOffice.java"
+  ]
+ },
+ "head": {
+  "commit": "3f2e023913f0febc72181ffd39aa46fbaa15d47b",
+  "overlay_from": "e23df019f6a11e22c7d2047d4f86d07095466c97",
+  "overlay_paths": [
+   "broker/src/main/java/io/moquette/broker/PostOffice.java"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from moquette-fmwx-regress: broker/src/main/java/io/moquette/broker/PostOffice.java added whole",
+ "derived_from": "moquette-fmwx-regress",
+ "derived": {
+  "files": [
+   "broker/src/main/java/io/moquette/broker/PostOffice.java"
+  ],
+  "bytes": 53746,
+  "lines": 1169
+ }
+}

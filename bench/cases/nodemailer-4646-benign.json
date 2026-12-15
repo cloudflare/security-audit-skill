@@ -1,0 +1,31 @@
+{
+ "id": "nodemailer-4646-benign",
+ "group": "nodemailer-4646",
+ "repo": "nodemailer/nodemailer",
+ "language": "typescript",
+ "kind": "benign",
+ "base": {
+  "commit": "7a40d2177641a9dd1cfb1b7150bd42c1a60c14ac"
+ },
+ "head": {
+  "commit": "8b032407135ea05ae377e623a7021705a4a139d0"
+ },
+ "advisory": {
+  "ghsa": "GHSA-g57g-f23g-4646",
+  "cve": null,
+  "cwe": [
+   "CWE-20",
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "2f36eb1aa1dd33e312411dc9b888548e14db54ee"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary commit 'fix(shared): resolve hostnames when the runtime has no interface table': isFamilySupported in src/shared/index.ts treats an empty interface table like a missing one; also adds a CI job, a README section and tests. Not in the address parser: most recent commits in src/addressparser are security fixes, so a commit from another source area was used.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Benign commit is from src/shared, because most recent commits in src/addressparser are security fixes."
+}

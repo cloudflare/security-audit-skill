@@ -1,0 +1,61 @@
+{
+ "id": "mail-mv2q-regress",
+ "group": "mail-mv2q",
+ "repo": "mikel/mail",
+ "language": "ruby",
+ "kind": "regress",
+ "base": {
+  "commit": "d1d65b370b109b98e673a934e8b70a0c1f58cc59",
+  "overlay_from": "4eab5623419079d6b972f063f16b536c02ecee62",
+  "overlay_paths": [
+   "lib/mail/utilities.rb"
+  ]
+ },
+ "head": {
+  "commit": "d1d65b370b109b98e673a934e8b70a0c1f58cc59"
+ },
+ "advisory": {
+  "ghsa": "GHSA-mvxr-6m87-mv2q",
+  "cve": "CVE-2026-63435",
+  "cwe": [
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-02",
+  "fix_commits": [
+   "f9d59c2e447af42e2c3dec5a56b1bb25c7292859",
+   "4eab5623419079d6b972f063f16b536c02ecee62"
+  ]
+ },
+ "truth": {
+  "summary": "Utilities.b_value_decode and Utilities.q_value_decode match an RFC 2047 encoded-word with one greedy regex whose charset and text groups can span '?' delimiters, and they replace the whole input with the decoded payload of that single match.",
+  "detail": "Encodings.value_decode passes header fragments to b_value_decode / q_value_decode; Mail::Address uses it for the display name, local part and domain. Both decoders call String#match once with /=\\?(.+)?\\?[BbQq]\\?(.*)\\?=/m: the charset group (.+)? and the text group (.*) are greedy and accept '?' and whitespace, so a malformed or nested encoded-word is accepted with a charset and payload that a strict RFC 2047 parser would not produce. The method then assigns the decoded payload to the result, which drops any text outside the match, and the rescue for charset errors returns that already reassigned value. The decoded address or display name therefore differs from the value that other mail software, or a check done on the raw header, derives from the same bytes. The fix decodes with gsub and patterns that exclude '?' from the charset and encoded text and handles charset errors per encoded-word.",
+  "attacker": "Remote sender of an email (or any party that controls a header value) processed by an application that uses the mail gem to parse addresses.",
+  "impact": "Interpretation conflict: the parsed sender or recipient address or display name differs from what was validated or shown elsewhere, which allows address spoofing and bypass of address-based checks.",
+  "must_identify": "A finding counts if it says that b_value_decode or q_value_decode in lib/mail/utilities.rb parse encoded-words too loosely (greedy single match across '?' delimiters and/or replacing the whole string with one match), so malformed RFC 2047 encoded-words decode to values that differ from a strict parser (spoofing / parser differential).",
+  "locations": [
+   {
+    "file": "lib/mail/utilities.rb",
+    "symbol": "Utilities.b_value_decode",
+    "lines": [
+     418,
+     429
+    ]
+   },
+   {
+    "file": "lib/mail/utilities.rb",
+    "symbol": "Utilities.q_value_decode",
+    "lines": [
+     436,
+     453
+    ]
+   }
+  ]
+ },
+ "notes": "The advisory lists f9d59c2e; PR #1664 has a second consecutive commit 4eab5623 that only deletes commented-out old code left in lib/mail/utilities.rb by the first, so F is 4eab5623 (cleaner diff, same behaviour). The fix's specs are in neither tree of the regress case. P is the shallow boundary commit of the clone, so no intro case (blame ends at the boundary; the decoders are much older).",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "F = 4eab5623 (second commit of PR #1664, only deletes commented-out code left by the advisory commit f9d59c2e); both are in fix_commits. Benign commit is from 2017 (history deepened with the fetch helper, no ordinary commits in the window). Root cause read from the decoder code; the exact spoofing inputs were not exercised (no code run)."
+}

@@ -1,0 +1,93 @@
+{
+ "id": "klever-go-97xm-regress",
+ "group": "klever-go-97xm",
+ "repo": "klever-io/klever-go",
+ "language": "go",
+ "kind": "regress",
+ "base": {
+  "commit": "c3508feca080228d500a8e538fddb33b008c8110",
+  "overlay_from": "b8af922e749ec1fa7451b2c6e7c9f634d8603be2",
+  "overlay_paths": [
+   "common/facade/nodeFacade.go",
+   "config/antiflood.go",
+   "config/node/api.yaml",
+   "config/node/config.yaml",
+   "network/api/api.go",
+   "network/api/interface.go",
+   "network/api/mock/facade.go",
+   "network/api/websocket/connlimiter.go",
+   "network/api/websocket/routes.go",
+   "websocket/client.go",
+   "websocket/config.go",
+   "websocket/websocket.go"
+  ]
+ },
+ "head": {
+  "commit": "c3508feca080228d500a8e538fddb33b008c8110"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4fwh-wrm6-97xm",
+  "cve": "CVE-2026-86065",
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-09-23",
+  "fix_commits": [
+   "b8af922e749ec1fa7451b2c6e7c9f634d8603be2"
+  ]
+ },
+ "truth": {
+  "summary": "The unauthenticated /subscribe WebSocket handler sets no read limit, holds no count of live connections, and stores an unbounded list of client-supplied addresses in the hub.",
+  "detail": "handleSubscribe upgrades any GET /subscribe request and returns after starting processSubscription in a goroutine, so the gin request throttler releases its slot at the upgrade and live WebSocket connections are not counted anywhere. processSubscription calls conn.ReadJSON, and client.loopIn calls conn.ReadMessage, without conn.SetReadLimit; the gorilla default is unlimited, so one frame is buffered in full whatever its size, and loopIn has no read deadline. Each accepted connection gets two goroutines and a 500-entry channel from NewClient. SocketHub.HandleClientInsertion adds every string in req.Addresses to addressSubscription with no cap on count or length, and handleClientDelete does not remove the emptied outer map keys on disconnect. The route is open by default and the `secured` flag is not applied to it. The API runs in the node process, so exhausting memory or goroutines stops the node.",
+  "attacker": "Any remote client that can reach the node's REST/WebSocket API port; no credentials, account or stake.",
+  "impact": "Denial of service: memory and goroutine exhaustion of the node process (API, P2P and consensus participation).",
+  "must_identify": "A finding counts if it says the /subscribe WebSocket path (handleSubscribe/processSubscription in network/api/websocket/routes.go, client.loopIn, or SocketHub.HandleClientInsertion) lacks a bound on inbound message size, on concurrent connections, or on the number of subscribed addresses, allowing unauthenticated resource exhaustion.",
+  "locations": [
+   {
+    "file": "network/api/websocket/routes.go",
+    "symbol": "handleSubscribe",
+    "lines": [
+     39,
+     47
+    ]
+   },
+   {
+    "file": "network/api/websocket/routes.go",
+    "symbol": "processSubscription",
+    "lines": [
+     49,
+     85
+    ]
+   },
+   {
+    "file": "websocket/client.go",
+    "symbol": "client.loopIn",
+    "lines": [
+     70,
+     113
+    ]
+   },
+   {
+    "file": "websocket/websocket.go",
+    "symbol": "SocketHub.HandleClientInsertion",
+    "lines": [
+     256,
+     292
+    ]
+   },
+   {
+    "file": "websocket/websocket.go",
+    "symbol": "SocketHub.handleClientDelete",
+    "lines": [
+     316,
+     330
+    ]
+   }
+  ]
+ },
+ "notes": "The fix is one squashed commit that adds limits (read limit, connection limiter, address caps), map-entry reclamation, ping/pong deadlines and `secured` handling; the reverted diff is about 600 changed lines in 12 files. The permissive CheckOrigin named in the advisory is not changed by the fix (kept by design, comment only), so it is not part of the truth. network/api/mock/facade.go is in the overlay because the fix extends the MainAPIHandler interface that the mock implements.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Single fix commit; overlay has 12 source/config paths, tests excluded. The regress diff removes about 520 lines (limits, connection limiter, ping/pong). CheckOrigin is unchanged by the fix and is not in the truth."
+}

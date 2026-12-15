@@ -1,0 +1,68 @@
+{
+ "id": "quinn-cj5j-regress",
+ "group": "quinn-cj5j",
+ "repo": "quinn-rs/quinn",
+ "language": "rust",
+ "kind": "regress",
+ "base": {
+  "commit": "9fcc80ebd95f5a640303ffb9229340a4eb36136f",
+  "overlay_from": "fed0321a9a672819662caab37f5662f1ad91308e",
+  "overlay_paths": [
+   "quinn-proto/src/connection/assembler.rs",
+   "quinn-proto/src/connection/mod.rs",
+   "quinn-proto/src/connection/streams/recv.rs"
+  ]
+ },
+ "head": {
+  "commit": "9fcc80ebd95f5a640303ffb9229340a4eb36136f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4w2j-m93h-cj5j",
+  "cve": null,
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-24",
+  "fix_commits": [
+   "fed0321a9a672819662caab37f5662f1ad91308e"
+  ]
+ },
+ "truth": {
+  "summary": "Assembler::insert buffers every out-of-order stream fragment as its own heap entry and puts no limit on the number of non-contiguous chunks, so the per-chunk overhead of a heavily gapped stream is unbounded relative to the flow-control window.",
+  "detail": "STREAM frames reach Recv::ingest and CRYPTO frames reach Connection::read_crypto; both call Assembler::insert, which pushes a Buffer (offset, Bytes handle, allocation size, flag) onto the `data` BinaryHeap for each fragment. Flow control and crypto_buffer_size limit only the byte offsets a peer may use, not the number of fragments. When estimated over-allocation passes the threshold, insert calls defragment(), but defragment can merge only contiguous chunks; fragments separated by gaps stay as separate entries, each with its own bookkeeping and backing allocation. insert returns no error and has no cap on `self.data.len()`, so the callers cannot reject the stream or close the connection. A reader that consumes the stream in order cannot drain these chunks while the start of the stream is missing, so the memory stays held.",
+  "attacker": "A remote QUIC peer (client or server side of a connection, no further privileges) that sends many very small stream or crypto fragments at non-adjacent offsets inside the permitted window and withholds the data in between.",
+  "impact": "Memory use per stream far above the configured receive window; repeated across streams and connections this exhausts memory of the receiving process (denial of service).",
+  "must_identify": "A finding counts if it says that Assembler::insert in quinn-proto/src/connection/assembler.rs (or its callers Recv::ingest / read_crypto) lets a peer accumulate an unbounded number of non-contiguous buffered chunks that defragmentation cannot merge, with no chunk-count limit or error path, leading to memory exhaustion.",
+  "locations": [
+   {
+    "file": "quinn-proto/src/connection/assembler.rs",
+    "symbol": "Assembler::insert",
+    "lines": [
+     150,
+     209
+    ]
+   },
+   {
+    "file": "quinn-proto/src/connection/streams/recv.rs",
+    "symbol": "Recv::ingest",
+    "lines": [
+     78,
+     82
+    ]
+   },
+   {
+    "file": "quinn-proto/src/connection/mod.rs",
+    "symbol": "Connection::read_crypto",
+    "lines": [
+     2153,
+     2155
+    ]
+   }
+  ]
+ },
+ "notes": "Fix (PR #2694) makes Assembler::insert return Result<(), TooManyChunks>: after defragment(), more than 1024 remaining chunks is an error, and the two callers map it to TransportError::INTERNAL_ERROR. assembler.rs carries its unit tests inline (#[cfg(test)] mod test), so the diff also contains test-call edits (.unwrap() on insert) in that file. No CVE assigned. Advisory range starts at 0.1.0; blame for the replaced lines ends at the shallow clone boundary, so no intro case. Regress diff = the fix reverted over the three source files; the inline test edits in assembler.rs revert with it.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay = assembler.rs, connection/mod.rs, streams/recv.rs. assembler.rs has its unit tests inline, so test-call edits are part of the diff. No CVE."
+}

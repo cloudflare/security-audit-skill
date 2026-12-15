@@ -1,0 +1,55 @@
+{
+ "id": "fofoauth-3h5m-added-fixed",
+ "group": "fofoauth-3h5m",
+ "repo": "FriendsOfFlarum/oauth",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-g7vj-c29h-3h5m",
+  "cve": "CVE-2026-92161",
+  "cwe": [
+   "CWE-345"
+  ],
+  "severity": "critical",
+  "published": "2026-09-25",
+  "fix_commits": [
+   "bb4bf376832e6bb68c579715d2a4b5a92c4a2567",
+   "baca3466b3b7be51c70a7e0ba966901aefeb344a"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "a40e562eeb32bda8484362db5b0883a400e55208",
+  "overlay_from": "bb4bf376832e6bb68c579715d2a4b5a92c4a2567",
+  "overlay_paths": [
+   "src/Providers/Discord.php",
+   "src/Providers/GitLab.php",
+   "src/Providers/Google.php",
+   "src/Providers/LinkedIn.php"
+  ],
+  "remove_paths": [
+   "src/Providers/Discord.php"
+  ]
+ },
+ "head": {
+  "commit": "a40e562eeb32bda8484362db5b0883a400e55208",
+  "overlay_from": "bb4bf376832e6bb68c579715d2a4b5a92c4a2567",
+  "overlay_paths": [
+   "src/Providers/Discord.php",
+   "src/Providers/GitLab.php",
+   "src/Providers/Google.php",
+   "src/Providers/LinkedIn.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from fofoauth-3h5m-regress: src/Providers/Discord.php added whole",
+ "derived_from": "fofoauth-3h5m-regress",
+ "derived": {
+  "files": [
+   "src/Providers/Discord.php"
+  ],
+  "bytes": 2172,
+  "lines": 85
+ }
+}

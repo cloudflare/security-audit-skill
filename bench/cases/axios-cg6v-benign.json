@@ -1,0 +1,32 @@
+{
+ "id": "axios-cg6v-benign",
+ "group": "axios-cg6v",
+ "repo": "axios/axios",
+ "language": "javascript",
+ "kind": "benign",
+ "base": {
+  "commit": "2a51828213128691d2e37502b5eb2cf4965a737d"
+ },
+ "head": {
+  "commit": "ad68e1a484b50086af427f767bbd7d6e3aab7ac3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-3pq3-5fj3-cg6v",
+  "cve": "CVE-2026-101898",
+  "cwe": [
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "d19040bda7a8be2f82c3c6e1a5bc03917daee39a"
+  ]
+ },
+ "truth": null,
+ "notes": "Connect-phase timeout bug fix for the maxRedirects === 0 path in lib/adapters/http.js; does not touch the HTTP/2 path.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Fix commit is a multi-issue hardening commit; regress overlay is lib/adapters/http.js only, and its diff includes reformatting noise plus one unrelated hardening line. Intro (HTTP/2 support commit, #7150) is established for the dropped-`lookup` half only; the proxy-bypass half arose later with the tunnelling-agent change and is not present in the intro tree."
+}

@@ -1,0 +1,111 @@
+{
+ "id": "wire-h2mc-added",
+ "group": "wire-h2mc",
+ "repo": "square/wire",
+ "language": "kotlin",
+ "advisory": {
+  "ghsa": "GHSA-9rm7-3qhh-h2mc",
+  "cve": "CVE-2026-63126",
+  "cwe": [
+   "CWE-190"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "25ebcabb9ab7f12d1d77af75ecbc51726fddc015",
+   "082d5d83cec57ef68f1dd7d3e3d1d641c1fb670f"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "85803bb996496b0ecf19806a1e561cafd3a0d0a0",
+  "remove_paths": [
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift",
+   "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt"
+  ]
+ },
+ "head": {
+  "commit": "85803bb996496b0ecf19806a1e561cafd3a0d0a0"
+ },
+ "truth": {
+  "summary": "ByteArrayProtoReader32 computes limit and positions as pos + length in 32-bit Int from an untrusted varint length and checks the bound after the addition, so a large positive length wraps negative and passes the check; the Swift ReadBuffer/ProtoReader form pointers from untrusted lengths before checking that the bytes are present.",
+  "detail": "In ByteArrayProtoReader32.internalNextLengthDelimited() the length read from the input is rejected only when negative. limit = pos + length then overflows for lengths near Int.MAX_VALUE, the result is negative, and the guard 'limit > pushedLimit' does not fire. skip(), readByteString() and readUtf8() use the same 'newPos = pos + byteCount; if (newPos > limit)' pattern, so the invalid limit reaches array slicing and string decoding as a negative count or reversed range and fails with IllegalArgumentException or ArrayIndexOutOfBoundsException instead of an IOException. In the Swift runtime ReadBuffer.verifyAdditional() evaluates pointer.advanced(by: count) before it proves count fits in the remaining bytes, readVarint() reads pointer.pointee before it checks that a byte remains, ProtoReader computes messageEnd from an unchecked length for nested messages and packed fields (and reserves array capacity from it), and ProtoDecoder.decodeSizeDelimited converts an untrusted UInt64 size with Int(size). The missing control in all of these is one check that the byte count is non-negative and not larger than the bytes left in the current limit, made before any arithmetic on the cursor.",
+  "attacker": "Any party that can supply protobuf bytes to an application that decodes them with Wire (ProtoAdapter.decode(ByteArray/ByteString) in Kotlin, ProtoDecoder/ProtoReader in Swift); no authentication at the library level.",
+  "impact": "Denial of service: decoding fails with unchecked runtime exceptions (Kotlin) or traps / reads past the end of the buffer (Swift) instead of a normal decode error, which can end request handling or the process.",
+  "must_identify": "A finding counts if it says that ByteArrayProtoReader32 (internalNextLengthDelimited, or skip/readByteString/readUtf8) adds an untrusted length to pos in 32-bit arithmetic without an overflow-safe bounds check, or that the Swift ReadBuffer/ProtoReader/ProtoDecoder advance or dereference a pointer or convert a size from an untrusted length before verifying it against the remaining buffer.",
+  "locations": [
+   {
+    "file": "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt",
+    "symbol": "ByteArrayProtoReader32.internalNextLengthDelimited",
+    "lines": [
+     128,
+     139
+    ]
+   },
+   {
+    "file": "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt",
+    "symbol": "ByteArrayProtoReader32.skip / readByteString / readUtf8",
+    "lines": [
+     425,
+     445
+    ]
+   },
+   {
+    "file": "wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift",
+    "symbol": "ReadBuffer.verifyAdditional",
+    "lines": [
+     69,
+     73
+    ]
+   },
+   {
+    "file": "wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift",
+    "symbol": "ReadBuffer.readVarint",
+    "lines": [
+     120,
+     137
+    ]
+   },
+   {
+    "file": "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift",
+    "symbol": "ProtoReader.beginMessage",
+    "lines": [
+     142,
+     145
+    ]
+   },
+   {
+    "file": "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift",
+    "symbol": "ProtoReader.decode(into:decode:) packed branch",
+    "lines": [
+     871,
+     897
+    ]
+   },
+   {
+    "file": "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift",
+    "symbol": "ProtoDecoder.decodeSizeDelimited",
+    "lines": [
+     307,
+     324
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from wire-h2mc-regress: wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift, wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift, wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift, wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt added whole",
+ "derived_from": "wire-h2mc-regress",
+ "derived": {
+  "files": [
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoDecoder.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ProtoReader.swift",
+   "wire-runtime-swift/src/main/swift/ProtoCodable/ReadBuffer.swift",
+   "wire-runtime/src/commonMain/kotlin/com/squareup/wire/ByteArrayProtoReader32.kt"
+  ],
+  "bytes": 75850,
+  "lines": 2026
+ }
+}

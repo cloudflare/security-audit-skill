@@ -1,0 +1,48 @@
+{
+ "id": "http4s-6xp8-added-fixed",
+ "group": "http4s-6xp8",
+ "repo": "http4s/http4s",
+ "language": "scala",
+ "advisory": {
+  "ghsa": "GHSA-8h4c-x2wg-6xp8",
+  "cve": "CVE-2026-69204",
+  "cwe": [
+   "CWE-444"
+  ],
+  "severity": "critical",
+  "published": "2026-09-15",
+  "fix_commits": [
+   "9feaf8677951a52af906ae9664ff6f0543d9d810"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "5e88b2e7b4e6ea2f0c61040a4bc9de0d73e51217",
+  "overlay_from": "9feaf8677951a52af906ae9664ff6f0543d9d810",
+  "overlay_paths": [
+   "ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala"
+  ],
+  "remove_paths": [
+   "ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala"
+  ]
+ },
+ "head": {
+  "commit": "5e88b2e7b4e6ea2f0c61040a4bc9de0d73e51217",
+  "overlay_from": "9feaf8677951a52af906ae9664ff6f0543d9d810",
+  "overlay_paths": [
+   "ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from http4s-6xp8-regress: ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala added whole",
+ "derived_from": "http4s-6xp8-regress",
+ "derived": {
+  "files": [
+   "ember-core/shared/src/main/scala/org/http4s/ember/core/Parser.scala"
+  ],
+  "bytes": 23073,
+  "lines": 672
+ }
+}

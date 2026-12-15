@@ -1,0 +1,31 @@
+{
+ "id": "ip-address-8jcv-benign",
+ "group": "ip-address-8jcv",
+ "repo": "beaugunderson/ip-address",
+ "language": "typescript",
+ "kind": "benign",
+ "base": {
+  "commit": "c3fcb1fd1b093ffca343280e134a73ab413ad068"
+ },
+ "head": {
+  "commit": "5a07b4434db71bd50d5b0dfce1014e6fcc6535f3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-j6r3-76f7-8jcv",
+  "cve": "CVE-2026-101912",
+  "cwe": [
+   "CWE-697",
+   "CWE-843"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "1343629d57fea413644a5c9d41ff1e59619f3f28"
+  ]
+ },
+ "truth": null,
+ "notes": "Performance and packaging commit: memoised subnet constants and a lazily cached binaryZeroPad() in ipv4.ts/ipv6.ts. Same area as the fix (callers of isInSubnet); no change to comparison logic.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Overlay is src/common.ts only; the fix's ipv4.ts/ipv6.ts changes are JSDoc."
+}

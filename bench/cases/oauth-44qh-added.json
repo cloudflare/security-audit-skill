@@ -1,0 +1,58 @@
+{
+ "id": "oauth-44qh-added",
+ "group": "oauth-44qh",
+ "repo": "ruby-oauth/oauth",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-prq8-7wvh-44qh",
+  "cve": "CVE-2026-54605",
+  "cwe": [
+   "CWE-200",
+   "CWE-346",
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "d069dc8c4c9631947451215f07460d6cdf0caf3f"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "d898ad3e5ec33f413a2c7b8d1460068585c3476e",
+  "remove_paths": [
+   "lib/oauth/consumer.rb"
+  ]
+ },
+ "head": {
+  "commit": "d898ad3e5ec33f413a2c7b8d1460068585c3476e"
+ },
+ "truth": {
+  "summary": "OAuth::Consumer#token_request follows every 3xx response to the host named in the Location header, with no same-origin check and no redirect limit, and signs and sends the token request again to that host.",
+  "detail": "token_request sends the signed request-token or access-token request and, for a 300..399 response, parses the raw Location header. The only guard raises when the redirect has the same path and the same host; there is no check of scheme, host or port against the configured site and no count of redirects. When the Location has the same path and a different host, the method writes the new scheme and host into options[:site] and builds a new HTTP client, so the consumer object stays pointed at the new origin for later calls. It then calls itself with the path from the Location, which creates and signs a new OAuth 1 request for the redirect target. The fix resolves the Location against the current request URI, rejects a redirect to a different scheme, host or port unless the caller sets token_request_cross_origin_redirects, and stops after token_request_max_redirects.",
+  "attacker": "A party that controls or can influence the response of the token endpoint: a malicious or compromised OAuth provider, a tenant-controlled provider URL, or an intermediary that can return a redirect for the token request. No credentials on the client application are necessary.",
+  "impact": "The client sends a signed OAuth 1 token request (consumer key, token, nonce, timestamp, signature and signed parameters) to an origin that the attacker selects, which discloses request data and lets the attacker direct server-side requests to other hosts, internal hosts included. The consumer's site option can also stay changed to the attacker's origin.",
+  "must_identify": "A finding counts if it says that the redirect branch of OAuth::Consumer#token_request in lib/oauth/consumer.rb follows a Location header to a different origin (or without a redirect limit) and re-sends the signed token request there, or that it rewrites options[:site] from the Location header without an origin check.",
+  "locations": [
+   {
+    "file": "lib/oauth/consumer.rb",
+    "symbol": "OAuth::Consumer#token_request",
+    "lines": [
+     314,
+     327
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from oauth-44qh-regress: lib/oauth/consumer.rb added whole",
+ "derived_from": "oauth-44qh-regress",
+ "derived": {
+  "files": [
+   "lib/oauth/consumer.rb"
+  ],
+  "bytes": 20135,
+  "lines": 582
+ }
+}

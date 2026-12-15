@@ -1,0 +1,30 @@
+{
+ "id": "pyjwt-jxw9-fix",
+ "group": "pyjwt-jxw9",
+ "repo": "jpadilla/pyjwt",
+ "language": "python",
+ "kind": "fix",
+ "base": {
+  "commit": "1f8180a211256dfe5cf32294b6753f554a5a4258"
+ },
+ "head": {
+  "commit": "8b4e233a22206b34ec1186e912e75c0b2396ac07"
+ },
+ "advisory": {
+  "ghsa": "GHSA-ffc3-869f-jxw9",
+  "cve": "CVE-2026-102268",
+  "cwe": [
+   "CWE-347"
+  ],
+  "severity": "critical",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "8b4e233a22206b34ec1186e912e75c0b2396ac07"
+  ]
+ },
+ "truth": null,
+ "notes": "Diff changes the PEM detection in jwt/utils.py and adds tests.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Re-derived independently of the hand-written example; ids use the last four ghsa characters (jxw9) as the brief states, where the example file uses ffc3. Same P, F and overlay path as the example; adds cve and must_identify."
+}

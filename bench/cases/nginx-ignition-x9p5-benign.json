@@ -1,0 +1,32 @@
+{
+ "id": "nginx-ignition-x9p5-benign",
+ "group": "nginx-ignition-x9p5",
+ "repo": "lucasdillmann/nginx-ignition",
+ "language": "go",
+ "kind": "benign",
+ "base": {
+  "commit": "50c8fa7b3bf4abbc692c7c5d2f29cc11d0ff7ea3"
+ },
+ "head": {
+  "commit": "faef4c99442b329cfa4ee8879bdba41c22866a18"
+ },
+ "advisory": {
+  "ghsa": "GHSA-pxcx-fv34-x9p5",
+  "cve": "CVE-2026-61628",
+  "cwe": [
+   "CWE-362"
+  ],
+  "severity": "high",
+  "published": "2026-09-21",
+  "fix_commits": [
+   "0586b4e55ab780676d3553a2592979dfa2fb0183"
+  ]
+ },
+ "truth": null,
+ "notes": "Same area (api/user, core/user): adds PUT /api/users/current for a logged-in user to change the own name and username; permissions, password and TOTP are copied from the stored user and the validator runs. Not a security change.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The fix commit is a squashed PR that also carries dependency bumps (44 files); the regress overlay holds only the six user/onboarding source files. The fix case shows the full commit."
+}

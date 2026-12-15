@@ -1,0 +1,31 @@
+{
+ "id": "openbao-pj53-fix",
+ "group": "openbao-pj53",
+ "repo": "openbao/openbao",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "fd7bff77c7a1fbcdea298bedf24abc268d0ad997"
+ },
+ "head": {
+  "commit": "763625a2072103ea9e9122f2a8408e0b988d287a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-34fc-gh42-pj53",
+  "cve": "CVE-2026-63132",
+  "cwe": [
+   "CWE-208"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "763625a2072103ea9e9122f2a8408e0b988d287a",
+   "0f2d90c331f25d1c6cd108638da03f4c7bd949a8"
+  ]
+ },
+ "truth": null,
+ "notes": "Main-line fix 763625a2 (#3388): source change in http/logical.go plus changelog/3388.txt and recovery_test.go.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "The advisory lists 0f2d90c3 (#3472), a release-branch backport that is on no main-line branch. Cases use the main-line fix 763625a2 (#3388), which the advisory's patched pseudo-version names. Regress diff is 5 lines in http/logical.go. Benign candidate dbcc13990450 was rejected (changes which endpoints the cluster handler serves without auth)."
+}

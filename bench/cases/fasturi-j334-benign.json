@@ -1,0 +1,31 @@
+{
+ "id": "fasturi-j334-benign",
+ "group": "fasturi-j334",
+ "repo": "fastify/fast-uri",
+ "language": "javascript",
+ "kind": "benign",
+ "base": {
+  "commit": "2372aa32ffb333c9dc1262a8f9f8cf8ed02f7fc3"
+ },
+ "head": {
+  "commit": "1080a300f9340f4616a7e12ebd847e53978c52f3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-jvvf-x445-j334",
+  "cve": "CVE-2026-86818",
+  "cwe": [
+   "CWE-172",
+   "CWE-436"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "f40a88f33e684a46faec3f5b820bcbb1e85add64"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary correctness fix 'fix: preserve malformed URN input (#210)', 2026-08-14, in index.js (normalize/resolve leave a malformed URN unchanged or throw). The many 'Merge commit from fork' commits near the fix are advisory fixes and were avoided.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 5098746093c6351df11493db38f8cee390c514bd (2026-08-03, 'feat(schemes): add mailto scheme for uri-js feature parity (#195)', v4.1.3~18): the commit that added mailtoParse/mailtoSerialize; 14 files, 870 added lines. Fix F is a public merge commit; P is its first parent."
+}

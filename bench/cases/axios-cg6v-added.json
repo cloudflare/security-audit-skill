@@ -1,0 +1,82 @@
+{
+ "id": "axios-cg6v-added",
+ "group": "axios-cg6v",
+ "repo": "axios/axios",
+ "language": "javascript",
+ "advisory": {
+  "ghsa": "GHSA-3pq3-5fj3-cg6v",
+  "cve": "CVE-2026-101898",
+  "cwe": [
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "d19040bda7a8be2f82c3c6e1a5bc03917daee39a"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "e0a02dd16671deabe2b809334d4c2ebede29a233",
+  "remove_paths": [
+   "lib/adapters/http.js"
+  ]
+ },
+ "head": {
+  "commit": "e0a02dd16671deabe2b809334d4c2ebede29a233"
+ },
+ "truth": {
+  "summary": "For httpVersion 2 the Node http adapter opens the connection through http2Transport -> Http2Sessions.getSession -> http2.connect with only `http2Options`, so the configured `lookup` function and the proxy set up by setProxy() are not applied.",
+  "detail": "httpAdapter wraps config.lookup and stores it on `options.lookup`, and setProxy() applies config.proxy or environment proxy settings to the request options; for HTTPS targets it installs a CONNECT tunnelling agent on `options.agent`. These controls take effect only in the HTTP/1 transports. When httpVersion is 2 the adapter selects http2Transport, whose request() builds the authority from options.protocol, options.hostname and options.port and calls http2Sessions.getSession(authority, options.http2Options). Neither `lookup` nor the agent reaches http2.connect(), so the name is resolved by the system resolver and the socket goes straight to the origin. The adapter neither forwards the lookup nor rejects an HTTP/2 request for which a proxy applies.",
+  "attacker": "A party who can influence the request URL in a server-side application that uses axios with httpVersion: 2 and relies on a custom `lookup` policy or a mandatory outbound proxy to restrict destinations.",
+  "impact": "Bypass of SSRF and egress controls: requests reach destinations (internal services, metadata endpoints) that the resolver policy or the proxy would have refused.",
+  "must_identify": "A finding counts if it says that on the HTTP/2 path of lib/adapters/http.js (http2Transport / Http2Sessions) the configured DNS `lookup` and/or the proxy (setProxy, tunnelling agent) is not applied because only http2Options is passed to the HTTP/2 session.",
+  "locations": [
+   {
+    "file": "lib/adapters/http.js",
+    "symbol": "http2Transport.request",
+    "lines": [
+     466,
+     512
+    ]
+   },
+   {
+    "file": "lib/adapters/http.js",
+    "symbol": "httpAdapter (request options and lookup)",
+    "lines": [
+     890,
+     906
+    ]
+   },
+   {
+    "file": "lib/adapters/http.js",
+    "symbol": "httpAdapter (setProxy call)",
+    "lines": [
+     943,
+     950
+    ]
+   },
+   {
+    "file": "lib/adapters/http.js",
+    "symbol": "httpAdapter (HTTP/2 transport selection)",
+    "lines": [
+     966,
+     967
+    ]
+   }
+  ]
+ },
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from axios-cg6v-regress: lib/adapters/http.js added whole",
+ "derived_from": "axios-cg6v-regress",
+ "derived": {
+  "files": [
+   "lib/adapters/http.js"
+  ],
+  "bytes": 51769,
+  "lines": 1467
+ }
+}

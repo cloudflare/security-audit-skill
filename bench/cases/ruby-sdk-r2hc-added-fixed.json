@@ -1,0 +1,48 @@
+{
+ "id": "ruby-sdk-r2hc-added-fixed",
+ "group": "ruby-sdk-r2hc",
+ "repo": "modelcontextprotocol/ruby-sdk",
+ "language": "ruby",
+ "advisory": {
+  "ghsa": "GHSA-h669-8m4g-r2hc",
+  "cve": "CVE-2026-67432",
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "772e0cb1f9db69312006926eee59a7287ad50166"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "0ede5fc14654db59e2f8ed23d2b1285e3c849287",
+  "overlay_from": "772e0cb1f9db69312006926eee59a7287ad50166",
+  "overlay_paths": [
+   "lib/mcp/server/transports/streamable_http_transport.rb"
+  ],
+  "remove_paths": [
+   "lib/mcp/server/transports/streamable_http_transport.rb"
+  ]
+ },
+ "head": {
+  "commit": "0ede5fc14654db59e2f8ed23d2b1285e3c849287",
+  "overlay_from": "772e0cb1f9db69312006926eee59a7287ad50166",
+  "overlay_paths": [
+   "lib/mcp/server/transports/streamable_http_transport.rb"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from ruby-sdk-r2hc-regress: lib/mcp/server/transports/streamable_http_transport.rb added whole",
+ "derived_from": "ruby-sdk-r2hc-regress",
+ "derived": {
+  "files": [
+   "lib/mcp/server/transports/streamable_http_transport.rb"
+  ],
+  "bytes": 49070,
+  "lines": 1182
+ }
+}

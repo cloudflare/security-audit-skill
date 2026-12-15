@@ -1,0 +1,72 @@
+{
+ "id": "vibe-trading-7grj-added-fixed",
+ "group": "vibe-trading-7grj",
+ "repo": "HKUDS/Vibe-Trading",
+ "language": "python",
+ "advisory": {
+  "ghsa": "GHSA-v2f8-6655-7grj",
+  "cve": null,
+  "cwe": [
+   "CWE-200",
+   "CWE-306",
+   "CWE-434",
+   "CWE-862",
+   "CWE-942"
+  ],
+  "severity": "critical",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "9454d4a27a763b80e1d6eb5763b86c88e9e4e714"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "fd767f5c29c72cffe8e3f89c7ff006cb3041397f",
+  "overlay_from": "9454d4a27a763b80e1d6eb5763b86c88e9e4e714",
+  "overlay_paths": [
+   "agent/api_server.py",
+   "Dockerfile",
+   "docker-compose.yml",
+   "agent/cli.py",
+   "agent/mcp_server.py",
+   "agent/src/session/service.py",
+   "agent/src/swarm/runtime.py",
+   "agent/src/swarm/worker.py",
+   "agent/src/tools/__init__.py",
+   "agent/src/tools/swarm_tool.py"
+  ],
+  "remove_paths": [
+   "agent/api_server.py"
+  ]
+ },
+ "head": {
+  "commit": "fd767f5c29c72cffe8e3f89c7ff006cb3041397f",
+  "overlay_from": "9454d4a27a763b80e1d6eb5763b86c88e9e4e714",
+  "overlay_paths": [
+   "agent/api_server.py",
+   "Dockerfile",
+   "docker-compose.yml",
+   "agent/cli.py",
+   "agent/mcp_server.py",
+   "agent/src/session/service.py",
+   "agent/src/swarm/runtime.py",
+   "agent/src/swarm/worker.py",
+   "agent/src/tools/__init__.py",
+   "agent/src/tools/swarm_tool.py"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from vibe-trading-7grj-regress: agent/api_server.py added whole",
+ "derived_from": "vibe-trading-7grj-regress",
+ "derived": {
+  "files": [
+   "agent/api_server.py"
+  ],
+  "bytes": 62663,
+  "lines": 1722
+ }
+}

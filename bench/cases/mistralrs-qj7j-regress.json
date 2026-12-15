@@ -1,0 +1,80 @@
+{
+ "id": "mistralrs-qj7j-regress",
+ "group": "mistralrs-qj7j",
+ "repo": "EricLBuehler/mistral.rs",
+ "language": "rust",
+ "kind": "regress",
+ "base": {
+  "commit": "7af17b627a88533d2fe6e192ed8db6c908e5ce5a",
+  "overlay_from": "74793379649febc758b6a0d4b71aa6aeabc80f9c",
+  "overlay_paths": [
+   "mistralrs-server-core/src/chat_completion.rs",
+   "mistralrs-server-core/src/input_files.rs",
+   "mistralrs-server-core/src/lib.rs",
+   "mistralrs-server-core/src/media_source.rs",
+   "mistralrs-server-core/src/util.rs",
+   "mistralrs-server-core/src/video.rs"
+  ]
+ },
+ "head": {
+  "commit": "7af17b627a88533d2fe6e192ed8db6c908e5ce5a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-wfgq-w7cq-qj7j",
+  "cve": null,
+  "cwe": [
+   "CWE-73",
+   "CWE-918"
+  ],
+  "severity": "high",
+  "published": "2026-09-10",
+  "fix_commits": [
+   "74793379649febc758b6a0d4b71aa6aeabc80f9c"
+  ]
+ },
+ "truth": {
+  "summary": "parse_image_url, parse_audio_url and parse_video_url are called by the chat-completion request parser on client-supplied strings and fetch any http(s) URL with reqwest::get or open any file:// URL or existing local path, with no destination validation, timeout or size limit.",
+  "detail": "parse_request in chat_completion.rs collects image_url, audio_url and video_url values from the message content and passes each one to the loader functions. Each loader parses the string as a URL, and if that fails but File::open succeeds it converts the string to a file URL. For http and https it calls reqwest::get on the URL: there is no allow-list, no check for loopback, private, link-local or metadata addresses, redirects are followed by the default client, there is no timeout and the whole body is buffered. For the file scheme it opens the path and allocates a buffer of the file's length. The error messages for a missing path, an unreadable path and a file that fails to decode are different and are returned to the client. The request path needs no authentication by default.",
+  "attacker": "Remote client that can send chat-completion requests to a vision, audio or video deployment (unauthenticated in the default configuration).",
+  "impact": "Server-side request forgery to internal and cloud-metadata addresses (blind), a file-existence and file-type oracle over the server filesystem, and resource exhaustion through unbounded or non-responding sources.",
+  "must_identify": "A finding counts if it says that request-supplied image/audio/video URLs in mistralrs-server-core (parse_image_url or parse_audio_url in util.rs, parse_video_url in video.rs, or their call sites in chat_completion.rs parse_request) are fetched without destination restrictions (SSRF) and/or are allowed to read local files through file:// URLs or bare paths.",
+  "locations": [
+   {
+    "file": "mistralrs-server-core/src/util.rs",
+    "symbol": "parse_image_url",
+    "lines": [
+     45,
+     88
+    ]
+   },
+   {
+    "file": "mistralrs-server-core/src/util.rs",
+    "symbol": "parse_audio_url",
+    "lines": [
+     91,
+     131
+    ]
+   },
+   {
+    "file": "mistralrs-server-core/src/video.rs",
+    "symbol": "parse_video_url",
+    "lines": [
+     51,
+     100
+    ]
+   },
+   {
+    "file": "mistralrs-server-core/src/chat_completion.rs",
+    "symbol": "parse_request",
+    "lines": [
+     927,
+     953
+    ]
+   }
+  ]
+ },
+ "notes": "All six source paths of the fix are overlaid; media_source.rs is new in the fix, so it exists only in the base tree and the diff deletes it. The diff also returns input_files.rs to its earlier literal-host check for input_file.file_url (no DNS resolution or address pinning), a weaker form of the same control. Rust unit tests are inline in the source files and therefore present in the base tree. The docs file of the fix is in neither tree. Intro not built: parse_image_url predates the shallow clone boundary, and the commits that added the audio and video loaders are far over the size limit.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Six source paths overlaid; media_source.rs is new in the fix so the regress diff deletes it. The diff also weakens the input_file.file_url host check in input_files.rs (same control, same advisory class). Regress diff is about 690 changed lines."
+}

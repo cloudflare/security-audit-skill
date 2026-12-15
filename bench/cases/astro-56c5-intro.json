@@ -1,0 +1,55 @@
+{
+ "group": "astro-56c5",
+ "repo": "withastro/astro",
+ "language": "typescript",
+ "id": "astro-56c5-intro",
+ "kind": "intro",
+ "base": {
+  "commit": "47482906310282e1c00c2379fd62e6267c98855e"
+ },
+ "head": {
+  "commit": "d81596d04c5d9e09014eacde111425a82a027491"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4233-jc72-56c5",
+  "cve": "CVE-2026-102983",
+  "cwe": [
+   "CWE-625",
+   "CWE-918"
+  ],
+  "severity": "medium",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "e362d4cf540b27730482455c8fc02efe57d16702"
+  ]
+ },
+ "truth": {
+  "summary": "The Netlify adapter converts image.domains and image.remotePatterns into regular-expression strings for the Netlify Image CDN remote_images allowlist without a start anchor (and, in this tree, without an end anchor), so a URL that only contains an allowed pattern somewhere in it matches.",
+  "detail": "The commit adds remotePatternToRegex() and writeNetlifyDeployConfig(). remotePatternToRegex builds the string from an empty prefix (let regexStr = '') and appends protocol, hostname, port and pathname parts; no '^' is put at the start and no '$' at the end. For image.domains, writeNetlifyDeployConfig emits `https?:\\/\\/<domain>\\/.*`, also without anchors. The strings are written to .netlify/deploy/v1/config.json as images.remote_images, and the platform uses them to decide which remote source URLs the image endpoint may fetch. Because the match is not anchored, the allowed origin can appear in the path or query string of a URL on a different host and the allowlist still accepts it.",
+  "attacker": "A remote unauthenticated client of a site deployed with the Netlify adapter that has image.domains or image.remotePatterns set; the client supplies the source URL parameter of the image CDN endpoint.",
+  "impact": "Allowlist bypass: the image CDN fetches and transforms content from hosts that the site did not allow (server-side request forgery through the image endpoint, and serving of third-party content from the site's origin).",
+  "must_identify": "A finding counts if it says that the regular expressions generated in packages/integrations/netlify/src/index.ts (remotePatternToRegex and/or the image.domains pattern in writeNetlifyDeployConfig) for the Netlify remote_images allowlist are not anchored at the start (or end), so URLs on other hosts that embed an allowed pattern match.",
+  "locations": [
+   {
+    "file": "packages/integrations/netlify/src/index.ts",
+    "symbol": "remotePatternToRegex",
+    "lines": [
+     32,
+     101
+    ]
+   },
+   {
+    "file": "packages/integrations/netlify/src/index.ts",
+    "symbol": "writeNetlifyDeployConfig",
+    "lines": [
+     103,
+     125
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit d81596d0 (2024-03-19, 'feat(netlify): add support for image.remotePatterns and images.domains with Netlify Image CDN (#187)', 6 files, 228 changed lines), released as @astrojs/netlify 5.2.0, which matches the advisory's lower bound. In I^ (47482906) the adapter threw an AstroError in astro:config:done when image.domains or image.remotePatterns was set ('aren't supported by the Netlify adapter') and generated no allowlist pattern. This history was imported from the withastro/adapters repository: the tree at I and I^ contains only packages/integrations/netlify. A later commit added the '$' end anchor to remotePatternToRegex; the start anchor stayed absent until the fix. That the platform applies the patterns as unanchored regular-expression tests comes from the advisory and from the fix's test, not from code in this repository. The clone was deepened to 2024-01-01 to reach this commit.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = d81596d0 (2024-03-19, Netlify Image CDN remotePatterns/domains support, 6 files, 228 changed lines); package version at I is 5.1.3 and the next release commit 70e52214 is 5.2.0, which matches the lower bound. The history comes from the withastro/adapters import, so the tree at I holds only packages/integrations/netlify. The platform-side use of the patterns is not in this repository. Clone deepened to 2024-01-01."
+}

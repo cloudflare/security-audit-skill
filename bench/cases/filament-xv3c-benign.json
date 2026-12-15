@@ -1,0 +1,33 @@
+{
+ "id": "filament-xv3c-benign",
+ "group": "filament-xv3c",
+ "repo": "filamentphp/filament",
+ "language": "php",
+ "kind": "benign",
+ "base": {
+  "commit": "3c58d4da51e356fb9ad1c89cdd68bf52dedbf7cd"
+ },
+ "head": {
+  "commit": "4b72c912bae0f73f1b8405af135badd14acb34e5"
+ },
+ "advisory": {
+  "ghsa": "GHSA-52xp-w8hr-xv3c",
+  "cve": "CVE-2026-77567",
+  "cwe": [
+   "CWE-287"
+  ],
+  "severity": "high",
+  "published": "2026-09-01",
+  "fix_commits": [
+   "9a2484d99a2ae8abe88917dce87fcc2574727260",
+   "45534a6f87f50ac6df3b43680bb33f8da9ef207b"
+  ]
+ },
+ "truth": null,
+ "notes": "Feature commit in packages/panels (Closure support for darkMode(), theme switcher toggle). Not in the auth area; the recent commits under packages/panels/src/Auth are all security fixes.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The advisory lists only 45534a6f, which is a follow-up; the security change is 9a2484d9 two commits earlier. Range used: P = 7836997 (parent of 9a2484d9), F = 45534a6f. The fix case therefore also contains a translation commit and a format/build chore commit (12 files). Root cause read from code (required/visible conditions of the MFA challenge form); not executed."
+}

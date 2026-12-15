@@ -1,0 +1,31 @@
+{
+ "id": "dulwich-w798-benign",
+ "group": "dulwich-w798",
+ "repo": "jelmer/dulwich",
+ "language": "python",
+ "kind": "benign",
+ "base": {
+  "commit": "6c1697a108757766aba71624422a93900f2a867a"
+ },
+ "head": {
+  "commit": "a127d330de1ef497935146bcd978211d9894787f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5fqc-mrg8-w798",
+  "cve": null,
+  "cwe": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "9571ac60b851fce228dae7ededb380c6ce9b3fb8"
+  ]
+ },
+ "truth": null,
+ "notes": "Adds GIT_PROTOCOL environment variable parsing to the CLI (#2149). Not in filter_branch.py: no ordinary commits to that file are near the fix.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = f342662d 'Implement complete filter-branch functionality' (7 files, about 1,235 changed lines); _apply_index_filter is new in that commit. Advisory has no CVE."
+}

@@ -1,0 +1,84 @@
+{
+ "id": "chamilo-6g4m-added",
+ "group": "chamilo-6g4m",
+ "repo": "chamilo/chamilo-lms",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-g4c3-4g96-6g4m",
+  "cve": "CVE-2026-45140",
+  "cwe": [
+   "CWE-22",
+   "CWE-94",
+   "CWE-219",
+   "CWE-434"
+  ],
+  "severity": "critical",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0",
+   "4bdba1b9a8820bd70c0809317775d7f6eaa79844"
+  ]
+ },
+ "split": "dev",
+ "kind": "added",
+ "base": {
+  "commit": "60284de94184cc01f2767245d039002dafcb6472",
+  "remove_paths": [
+   "public/plugin/CStudio/editor/import-project/inc/big-upload.php"
+  ]
+ },
+ "head": {
+  "commit": "60284de94184cc01f2767245d039002dafcb6472"
+ },
+ "truth": {
+  "summary": "The CStudio chunked-upload endpoint big-upload.php runs with no authentication check and builds its temp-file path and final destination name from raw request parameters (key, name, uploaded file name) with no sanitisation or extension filter.",
+  "detail": "big-upload.php is a directly reachable script under public/plugin. Its top-level dispatcher never checks for a logged-in user. The temp file name is taken verbatim from $_GET['key'] / $_POST['key'] and concatenated to the temp directory in uploadFile(), which appends the raw request body to that path, and in abortUpload(), which unlinks it; directory separators and dot-dot segments are not removed. The 'finish' action passes $_POST['name'] straight to finishUpload(), which writes the temp file to mainDirectory.$finalName in the plugins filesystem; postUnsupported() does the same with $_FILES['bigUploadFile']['name']. No step restricts the file extension or the directory, so the caller chooses both the content and the location and type of the stored file, including server-executable script files.",
+  "attacker": "Unauthenticated remote client that can send HTTP requests to the plugin's big-upload.php script.",
+  "impact": "Arbitrary file write (and file delete via abort) with attacker-chosen name, path and content, leading to remote code execution on the server.",
+  "must_identify": "A finding counts if it says that big-upload.php (BigUpload::uploadFile / finishUpload / postUnsupported or the top-level action dispatcher) accepts uploads without authentication and/or uses the client-supplied key or file name unsanitised in the file path or final name (path traversal / unrestricted upload of executable files).",
+  "locations": [
+   {
+    "file": "public/plugin/CStudio/editor/import-project/inc/big-upload.php",
+    "symbol": "top-level action dispatcher",
+    "lines": [
+     260,
+     293
+    ]
+   },
+   {
+    "file": "public/plugin/CStudio/editor/import-project/inc/big-upload.php",
+    "symbol": "BigUpload::uploadFile",
+    "lines": [
+     130,
+     161
+    ]
+   },
+   {
+    "file": "public/plugin/CStudio/editor/import-project/inc/big-upload.php",
+    "symbol": "BigUpload::finishUpload",
+    "lines": [
+     209,
+     230
+    ]
+   },
+   {
+    "file": "public/plugin/CStudio/editor/import-project/inc/big-upload.php",
+    "symbol": "BigUpload::postUnsupported",
+    "lines": [
+     241,
+     257
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from chamilo-6g4m-regress: public/plugin/CStudio/editor/import-project/inc/big-upload.php added whole",
+ "derived_from": "chamilo-6g4m-regress",
+ "derived": {
+  "files": [
+   "public/plugin/CStudio/editor/import-project/inc/big-upload.php"
+  ],
+  "bytes": 8781,
+  "lines": 321
+ }
+}

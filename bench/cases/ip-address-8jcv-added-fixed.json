@@ -1,0 +1,49 @@
+{
+ "id": "ip-address-8jcv-added-fixed",
+ "group": "ip-address-8jcv",
+ "repo": "beaugunderson/ip-address",
+ "language": "typescript",
+ "advisory": {
+  "ghsa": "GHSA-j6r3-76f7-8jcv",
+  "cve": "CVE-2026-101912",
+  "cwe": [
+   "CWE-697",
+   "CWE-843"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "1343629d57fea413644a5c9d41ff1e59619f3f28"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "4c2184a0cbd8f913e15a64a2063afc9eef410bd2",
+  "overlay_from": "1343629d57fea413644a5c9d41ff1e59619f3f28",
+  "overlay_paths": [
+   "src/common.ts"
+  ],
+  "remove_paths": [
+   "src/common.ts"
+  ]
+ },
+ "head": {
+  "commit": "4c2184a0cbd8f913e15a64a2063afc9eef410bd2",
+  "overlay_from": "1343629d57fea413644a5c9d41ff1e59619f3f28",
+  "overlay_paths": [
+   "src/common.ts"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from ip-address-8jcv-regress: src/common.ts added whole",
+ "derived_from": "ip-address-8jcv-regress",
+ "derived": {
+  "files": [
+   "src/common.ts"
+  ],
+  "bytes": 6354,
+  "lines": 201
+ }
+}

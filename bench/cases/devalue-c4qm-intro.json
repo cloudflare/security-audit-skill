@@ -1,0 +1,57 @@
+{
+ "id": "devalue-c4qm-intro",
+ "group": "devalue-c4qm",
+ "repo": "sveltejs/devalue",
+ "language": "javascript",
+ "kind": "intro",
+ "base": {
+  "commit": "e28031b6e214892620a4e5cb3de8e01ed151126f"
+ },
+ "head": {
+  "commit": "e46f4c8f4724e673344100790312740a65491d66"
+ },
+ "advisory": {
+  "ghsa": "GHSA-j22f-vq7h-c4qm",
+  "cve": "CVE-2026-92708",
+  "cwe": [
+   "CWE-200",
+   "CWE-226"
+  ],
+  "severity": "high",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "46dc877b3570dafb1cd3291b9bb48cecef8f7266"
+  ]
+ },
+ "truth": {
+  "summary": "uneval is changed to serialise a typed array through its whole backing ArrayBuffer (walk(thing.buffer), new thing.constructor(thing.buffer), then subarray) instead of the view's own elements, so bytes outside the view are written into the output.",
+  "detail": "Before this commit uneval emitted a typed array from its visible elements only (typedArray.toString()). The commit adds support for shared buffers and subarrays: uneval now walks thing.buffer, emits a typed array built over the complete backing ArrayBuffer, and appends a subarray() call with the view offsets. Every byte of the backing buffer is therefore serialised. A small Node Buffer is a view on a pooled ArrayBuffer that is shared process-wide, and no check copies only the view's bytes for that case. Output of uneval that reaches a client then contains unrelated process memory. The same commit also rewrites the typed-array case of stringify, which already encoded typedArray.buffer in full before the commit.",
+  "attacker": "Any remote client that receives output of uneval for a value that contains a Node Buffer or another view on a larger buffer; the attacker supplies no special input.",
+  "impact": "Disclosure of memory outside the serialised view, for a Node Buffer the shared allocation pool with data of other requests.",
+  "must_identify": "A finding counts if it says that the new typed-array handling in uneval (src/uneval.js) serialises the entire backing ArrayBuffer and not only the view's bytes, so data outside the view (for example pooled Node Buffer memory) is disclosed; the same statement about the typed-array case in src/stringify.js is the same root cause.",
+  "locations": [
+   {
+    "file": "src/uneval.js",
+    "symbol": "uneval (walk, typed-array case)",
+    "lines": [
+     86,
+     98
+    ]
+   },
+   {
+    "file": "src/uneval.js",
+    "symbol": "uneval (stringify, typed-array case)",
+    "lines": [
+     182,
+     212
+    ]
+   }
+  ]
+ },
+ "notes": "Partial introduction, medium confidence. Commit 'fix: handle repeated array buffers and subarrays (#105)' introduces the whole-buffer emission in uneval (absent in the parent, which emitted only the view's elements). The stringify half of the advisory is older than this commit: the parent already base64-encoded typedArray.buffer in full (src/stringify.js), and this commit only changes how that buffer is emitted (flatten plus offsets, lines 143-169 in the head tree). The origin of the stringify half was not traced. Truth locations cover uneval only.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "regress/fix/benign: high. intro: medium and partial. e46f4c8 introduces the whole-buffer emission in uneval only; the stringify half already existed in its parent (full typedArray.buffer base64) and its origin was not traced. Drop devalue-c4qm-intro if a partial introduction is not wanted."
+}

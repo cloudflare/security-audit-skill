@@ -1,0 +1,32 @@
+{
+ "id": "ha-frontend-gx3m-fix",
+ "group": "ha-frontend-gx3m",
+ "repo": "home-assistant/frontend",
+ "language": "typescript",
+ "kind": "fix",
+ "base": {
+  "commit": "4a6c23c93e0cf24c26721090ba168a853b91843f"
+ },
+ "head": {
+  "commit": "b8c201b6d34414d30c622797366570185c219614"
+ },
+ "advisory": {
+  "ghsa": "GHSA-wx4m-69m9-gx3m",
+  "cve": "CVE-2026-91130",
+  "cwe": [
+   "CWE-80"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "b8c201b6d34414d30c622797366570185c219614"
+  ]
+ },
+ "truth": null,
+ "notes": "Refactor: tooltip formatters return Lit templates, ha-chart-base wraps them into a DOM container, per-string filterXSS calls and the name filter in _getSeries are removed because Lit escapes text bindings. Includes one unit test file.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Fix is broad (22 src files, +379/-615 in the regress diff): it moves tooltip rendering from HTML strings to lit templates. Truth names two locations derived from the code at P: StatisticsChart._renderTooltip (raw series name in the HTML tooltip) and HaChartBase._getSeries (early return for line series with sampling 'minmax' skips filterXSS). Commit 1b6c33efd43f (2025-10-10) was an earlier partial fix. Medium because the regress diff is large and carries refactor noise."
+}

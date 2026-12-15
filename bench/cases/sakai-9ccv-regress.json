@@ -1,0 +1,128 @@
+{
+ "id": "sakai-9ccv-regress",
+ "group": "sakai-9ccv",
+ "repo": "sakaiproject/sakai",
+ "language": "java",
+ "kind": "regress",
+ "base": {
+  "commit": "c9459cc0aa9df34185a322a323fea6bd8bcb8cc8",
+  "overlay_from": "2696b4b48cbef2e81512f52f84f7477adff78b27",
+  "overlay_paths": [
+   "conversations/impl/src/main/java/org/sakaiproject/conversations/impl/ConversationsServiceImpl.java",
+   "conversations/impl/src/main/webapp/WEB-INF/components.xml",
+   "kernel/kernel-impl/src/main/java/org/sakaiproject/tasks/impl/TaskServiceImpl.java",
+   "rubrics/impl/src/main/java/org/sakaiproject/rubrics/impl/RubricsServiceImpl.java",
+   "webapi/src/main/java/org/sakaiproject/webapi/controllers/DashboardController.java"
+  ]
+ },
+ "head": {
+  "commit": "c9459cc0aa9df34185a322a323fea6bd8bcb8cc8"
+ },
+ "advisory": {
+  "ghsa": "GHSA-w2x5-gv52-9ccv",
+  "cve": "CVE-2026-54049",
+  "cwe": [
+   "CWE-79"
+  ],
+  "severity": "high",
+  "published": "2026-08-24",
+  "fix_commits": [
+   "2696b4b48cbef2e81512f52f84f7477adff78b27"
+  ]
+ },
+ "truth": {
+  "summary": "ConversationsServiceImpl persists the user-supplied rich-text message of topics, posts and comments (and the site guidelines) without passing it through FormattedText.processFormattedText, and the Conversations web components render those fields with Lit's unsafeHTML, giving stored XSS.",
+  "detail": "The REST API hands TopicTransferBean, PostTransferBean and CommentTransferBean objects deserialised from the request body to saveTopic, savePost and saveComment. These methods check permissions and set creator/modified metadata, then convert the bean to an entity and save it; the message field is stored exactly as received. saveSettings stores the guidelines text the same way. The frontend components SakaiTopic.js, SakaiPost.js, SakaiComment.js and SakaiConversationsGuidelines.js insert these fields into the DOM with unsafeHTML, so there is no sanitisation on write or on render. Other Sakai tools clean rich text with FormattedText.processFormattedText before persisting; that control is missing here. The same control is also absent for task notes (TaskServiceImpl), rubric criterion/rating descriptions and evaluation comments (RubricsServiceImpl) and the site dashboard overview (DashboardController.saveSiteDashboard), which the fix commit covers too.",
+  "attacker": "Any authenticated site member with permission to create or edit a topic, post or comment in a site that has the Conversations tool (student role is enough); guidelines need site-update permission.",
+  "impact": "Stored cross-site scripting: attacker-controlled markup runs in the browser session of every user who views the topic, post or comment, including instructors, allowing actions and data access with the victim's privileges.",
+  "must_identify": "A finding counts if it says that user-supplied rich text handled by ConversationsServiceImpl (topic/post/comment message in saveTopic/savePost/saveComment, or guidelines in saveSettings) is stored without HTML sanitisation (FormattedText.processFormattedText) and is therefore a stored XSS; the same statement about the task notes, rubric description/comment or dashboard overview fields changed in this diff also counts.",
+  "locations": [
+   {
+    "file": "conversations/impl/src/main/java/org/sakaiproject/conversations/impl/ConversationsServiceImpl.java",
+    "symbol": "ConversationsServiceImpl.saveTopic",
+    "lines": [
+     415,
+     529
+    ]
+   },
+   {
+    "file": "conversations/impl/src/main/java/org/sakaiproject/conversations/impl/ConversationsServiceImpl.java",
+    "symbol": "ConversationsServiceImpl.savePost",
+    "lines": [
+     998,
+     1038
+    ]
+   },
+   {
+    "file": "conversations/impl/src/main/java/org/sakaiproject/conversations/impl/ConversationsServiceImpl.java",
+    "symbol": "ConversationsServiceImpl.saveComment",
+    "lines": [
+     1699,
+     1730
+    ]
+   },
+   {
+    "file": "conversations/impl/src/main/java/org/sakaiproject/conversations/impl/ConversationsServiceImpl.java",
+    "symbol": "ConversationsServiceImpl.saveSettings",
+    "lines": [
+     2217,
+     2244
+    ]
+   },
+   {
+    "file": "kernel/kernel-impl/src/main/java/org/sakaiproject/tasks/impl/TaskServiceImpl.java",
+    "symbol": "TaskServiceImpl.createSingleUserTask",
+    "lines": [
+     142,
+     151
+    ]
+   },
+   {
+    "file": "kernel/kernel-impl/src/main/java/org/sakaiproject/tasks/impl/TaskServiceImpl.java",
+    "symbol": "TaskServiceImpl.saveUserTask",
+    "lines": [
+     195,
+     216
+    ]
+   },
+   {
+    "file": "kernel/kernel-impl/src/main/java/org/sakaiproject/tasks/impl/TaskServiceImpl.java",
+    "symbol": "TaskServiceImpl.createUserTask",
+    "lines": [
+     219,
+     224
+    ]
+   },
+   {
+    "file": "rubrics/impl/src/main/java/org/sakaiproject/rubrics/impl/RubricsServiceImpl.java",
+    "symbol": "RubricsServiceImpl.saveRubric",
+    "lines": [
+     571,
+     592
+    ]
+   },
+   {
+    "file": "rubrics/impl/src/main/java/org/sakaiproject/rubrics/impl/RubricsServiceImpl.java",
+    "symbol": "RubricsServiceImpl.saveEvaluation",
+    "lines": [
+     867,
+     873
+    ]
+   },
+   {
+    "file": "webapi/src/main/java/org/sakaiproject/webapi/controllers/DashboardController.java",
+    "symbol": "DashboardController.saveSiteDashboard",
+    "lines": [
+     310,
+     324
+    ]
+   }
+  ]
+ },
+ "notes": "The advisory text is about Conversations (topic/post/comment), but its affected packages also list kernel-impl and rubrics-impl and the single fix commit adds the same processFormattedText sanitisation to tasks, rubrics and the site dashboard; all five source files are reverted in this case. The primary truth is the Conversations service; the other locations are secondary instances of the same missing control (their render sinks were not individually verified). The unsafeHTML render sinks are in webcomponents/.../sakai-conversations/src and are not part of the diff. Intro not written: blame ends at the shallow clone boundary (affected since 23.0).",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "F 2696b4b4 on master, P c9459cc0. One commit adds server-side HTML sanitisation in four services (conversations, tasks, rubrics, dashboard); the advisory text is about conversations, the truth lists all ten save methods that the fix changes. Confidence medium because the rendering side (where the stored markup is output without escaping) was not traced for each of the four services."
+}

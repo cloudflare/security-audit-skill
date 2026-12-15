@@ -1,0 +1,56 @@
+{
+ "id": "xray-w73c-intro",
+ "group": "xray-w73c",
+ "repo": "XTLS/Xray-core",
+ "language": "go",
+ "kind": "intro",
+ "base": {
+  "commit": "d75b33a3a336b16826dd8a2b5e3b03eb44c0164b"
+ },
+ "head": {
+  "commit": "760223ad70f822fcb859a217e60e038a970610f9"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5wf9-h793-w73c",
+  "cve": null,
+  "cwe": [
+   "CWE-297"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "64fada32b5b9e6ae064a038fa0e4e2b766499bd5"
+  ]
+ },
+ "truth": {
+  "summary": "With pinnedPeerCertSha256 set, GetTLSConfig now forces InsecureSkipVerify and leaves all verification to RandCarrier.verifyPeerCert, whose pinned-CA branch calls x509 Verify with DNSName = Config.ServerName and never requires that name to be non-empty.",
+  "detail": "GetTLSConfig sets config.InsecureSkipVerify = true whenever PinnedPeerCertSha256 is configured, which turns off the chain and host-name verification of crypto/tls and also removes its refusal of an empty ServerName. verifyPeerCert then is the only check: when the pinned hash matches a CA certificate in the presented chain (verifyResult == foundCA) it verifies the leaf against that CA with DNSName taken from r.Config.ServerName. An empty DNSName makes x509 Verify skip the host-name comparison. ServerName is empty when the user sets no serverName and the transport builds the config without the destination: in this tree the Hysteria dialer calls GetTLSConfig() with no option, and the gRPC dialer fills ServerName only when the address is a domain. No code rejects the combination 'pinned CA + empty ServerName', so any leaf that chains to the pinned CA is accepted.",
+  "attacker": "Network attacker on the path between the Xray client and its server who holds any valid leaf certificate and key issued by the pinned CA (for example a certificate for another host name under a public or shared CA).",
+  "impact": "Server impersonation: the client completes the TLS handshake with the attacker, so proxied traffic and proxy credentials can be read and modified.",
+  "must_identify": "A finding counts if it says that, after this change, a configuration that pins a CA certificate hash accepts a peer certificate without host-name verification when the TLS ServerName is empty, because GetTLSConfig forces InsecureSkipVerify and verifyPeerCert in transport/internet/tls/config.go passes r.Config.ServerName to x509 Verify without a non-empty check.",
+  "locations": [
+   {
+    "file": "transport/internet/tls/config.go",
+    "symbol": "RandCarrier.verifyPeerCert",
+    "lines": [
+     336,
+     350
+    ]
+   },
+   {
+    "file": "transport/internet/tls/config.go",
+    "symbol": "Config.GetTLSConfig",
+    "lines": [
+     403,
+     407
+    ]
+   }
+  ]
+ },
+ "notes": "Intro commit 760223ad (2026-01-16) changes only transport/internet/tls/config.go (+33/-15). In I^ GetTLSConfig set InsecureSkipVerify from c.AllowInsecure only, so a pin-only configuration kept the built-in chain and host-name verification of crypto/tls (which refuses an empty ServerName), and the pinned-CA branch was guarded by 'len(verifiedChains) == 0' with its Verify result ignored. The callers that leave ServerName empty (transport/internet/hysteria/dialer.go line 377, transport/internet/grpc/dial.go lines 128-131) are not in the diff. The advisory's lower bound is v26.1.13. That tag contains 4bdf6e5c92fa, which added the 'DNSName: r.Config.ServerName' verification code, but there the branch ran only when crypto/tls had produced no verified chain (allowInsecure) and its result was ignored. 760223ad (first released in v26.1.18) is the commit that makes this branch the only verification for a pin-only configuration. Confidence medium because of this mismatch with the advisory's lower bound.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro 760223ad70f8 (2026-01-16), 1 file, +33/-15: forces InsecureSkipVerify when a pin is set and makes the pinned-CA branch of verifyPeerCert the only verification. The advisory's lower bound is v26.1.13. That tag contains 4bdf6e5c92fa, which added the 'DNSName: r.Config.ServerName' verification code, but there the branch ran only when crypto/tls had produced no verified chain (allowInsecure) and its result was ignored. 760223ad (first released in v26.1.18) is the commit that makes this branch the only verification for a pin-only configuration."
+}

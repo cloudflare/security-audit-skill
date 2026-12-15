@@ -1,0 +1,49 @@
+{
+ "id": "phpmyfaq-hvx5-added-fixed",
+ "group": "phpmyfaq-hvx5",
+ "repo": "thorsten/phpMyFAQ",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-8gpw-xvpf-hvx5",
+  "cve": "CVE-2026-56737",
+  "cwe": [
+   "CWE-287"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "6a69f6e2142fde722165c65b7e0a49f3176e87be",
+   "410208b90f1d01534812ac5203d3e8d9c7bd591f"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "15e236174f0cc74f1285e386aac9f682f25a6288",
+  "overlay_from": "6a69f6e2142fde722165c65b7e0a49f3176e87be",
+  "overlay_paths": [
+   "phpmyfaq/src/phpMyFAQ/Controller/Frontend/AuthenticationController.php"
+  ],
+  "remove_paths": [
+   "phpmyfaq/src/phpMyFAQ/Controller/Frontend/AuthenticationController.php"
+  ]
+ },
+ "head": {
+  "commit": "15e236174f0cc74f1285e386aac9f682f25a6288",
+  "overlay_from": "6a69f6e2142fde722165c65b7e0a49f3176e87be",
+  "overlay_paths": [
+   "phpmyfaq/src/phpMyFAQ/Controller/Frontend/AuthenticationController.php"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from phpmyfaq-hvx5-regress: phpmyfaq/src/phpMyFAQ/Controller/Frontend/AuthenticationController.php added whole",
+ "derived_from": "phpmyfaq-hvx5-regress",
+ "derived": {
+  "files": [
+   "phpmyfaq/src/phpMyFAQ/Controller/Frontend/AuthenticationController.php"
+  ],
+  "bytes": 12276,
+  "lines": 304
+ }
+}

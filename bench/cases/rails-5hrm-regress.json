@@ -1,0 +1,65 @@
+{
+ "id": "rails-5hrm-regress",
+ "group": "rails-5hrm",
+ "repo": "rails/rails",
+ "language": "ruby",
+ "kind": "regress",
+ "base": {
+  "commit": "1300b0e70d0b3dffa6be78f8c689eac2b823f9d0",
+  "overlay_from": "cd0a2588fcd0b140912d1518aab6f555f928c663",
+  "overlay_paths": [
+   "activestorage/lib/active_storage/analyzer/image_analyzer/vips.rb",
+   "activestorage/lib/active_storage/transformers/vips.rb",
+   "activestorage/lib/active_storage/vips.rb"
+  ]
+ },
+ "head": {
+  "commit": "1300b0e70d0b3dffa6be78f8c689eac2b823f9d0"
+ },
+ "advisory": {
+  "ghsa": "GHSA-xr9x-r78c-5hrm",
+  "cve": "CVE-2026-66066",
+  "cwe": [
+   "CWE-1188"
+  ],
+  "severity": "critical",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "cd0a2588fcd0b140912d1518aab6f555f928c663",
+   "1c01bb587206ee6eb0e1179c2cef96a6a47acb1e",
+   "349e7a5d5b4b715af1e416db824f3c078a7d59e5",
+   "d79b7f4aa17dec8ce4960fef05733c8c0c7ef49a"
+  ]
+ },
+ "truth": {
+  "summary": "Active Storage runs libvips on uploaded files with libvips's unfuzzed (\"untrusted\") loaders and savers enabled: the Vips transformer calls Vips.block_untrusted(false) at load and the Vips analyzer loads ruby-vips without blocking them.",
+  "detail": "libvips marks some loaders and savers as unfuzzed, which means they are not safe for untrusted content, and provides block_untrusted to disable them. In this tree activestorage/lib/active_storage/transformers/vips.rb calls Vips.block_untrusted(false) right after it requires image_processing/vips, which turns the operations back on process-wide unless VIPS_BLOCK_UNTRUSTED is set. The Vips image analyzer requires ruby-vips directly and opens the uploaded blob with Vips::Image.new_from_file with no block in place. Variant generation and analysis therefore pass user-uploaded files to whichever loader libvips selects from the file content, including the unfuzzed ones. No code in Active Storage calls Vips.block_untrusted(true) or checks that the installed libvips can do so.",
+  "attacker": "A user who can upload a file as an Active Storage attachment in an application that uses the :vips variant processor (the default since load_defaults 7.0); the advisory states that no authentication is needed where uploads are open and that variant generation is not a separate requirement.",
+  "impact": "A crafted upload reaches unsafe libvips operations; per the advisory this allows reading arbitrary files on the server, including the process environment and secrets, and can lead to remote code execution.",
+  "must_identify": "A finding counts if it says that Active Storage's Vips integration (transformers/vips.rb and/or analyzer/image_analyzer/vips.rb) leaves libvips's unfuzzed/untrusted loaders and savers enabled for user-uploaded files - for example by calling Vips.block_untrusted(false) or by removing the Vips.block_untrusted(true) call - so untrusted attachments are processed by unsafe libvips operations.",
+  "locations": [
+   {
+    "file": "activestorage/lib/active_storage/transformers/vips.rb",
+    "symbol": "Vips.block_untrusted(false) (top-level)",
+    "lines": [
+     3,
+     5
+    ]
+   },
+   {
+    "file": "activestorage/lib/active_storage/analyzer/image_analyzer/vips.rb",
+    "symbol": "ActiveStorage::Analyzer::ImageAnalyzer::Vips#read_image",
+    "lines": [
+     11,
+     38
+    ]
+   }
+  ]
+ },
+ "notes": "The advisory lists only the three stable-branch backports (7-2, 8-0, 8-1). The main-line fix is cd0a2588 (same subject, merged to main by ef79c57e 'Merge branch block-untrusted-vips-loaders'); it is used here and listed first in fix_commits. The fix adds activestorage/lib/active_storage/vips.rb (loads ruby-vips, requires block_untrusted support, calls Vips.block_untrusted(true)), moves the ruby-vips require out of the analyzer into it, and removes Vips.block_untrusted(false) from the transformer. The regress diff deletes vips.rb, restores the require block in the analyzer and re-adds the block_untrusted(false) line. CHANGELOG, guides and tests are not overlaid. On main the weakness is an explicit re-enable; on released branches Active Storage never blocked the operations.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The advisory lists only the backports (8-0, 8-1, 7-2). The cases use the main-line fix cd0a2588 (P=1300b0e7), found from the commit subject; fix_commits lists it first, then the three backports. Intro I=1fc6efcd (2-line diff, named by the fix commit message) applies to the main line only: released branches were vulnerable for a different reason, and the parent of I is mitigated on the transformer path only. Statements about image_processing 2.0 behaviour come from commit messages, not from code in this repository. Benign = bdc8350a."
+}

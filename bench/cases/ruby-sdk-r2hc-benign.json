@@ -1,0 +1,30 @@
+{
+ "id": "ruby-sdk-r2hc-benign",
+ "group": "ruby-sdk-r2hc",
+ "repo": "modelcontextprotocol/ruby-sdk",
+ "language": "ruby",
+ "kind": "benign",
+ "base": {
+  "commit": "cf44475ce957dbe0c19a77f10733a6a82c4ed776"
+ },
+ "head": {
+  "commit": "c91702899deb58fa7ee99ad68665a6ebf9319997"
+ },
+ "advisory": {
+  "ghsa": "GHSA-h669-8m4g-r2hc",
+  "cve": "CVE-2026-67432",
+  "cwe": [
+   "CWE-770"
+  ],
+  "severity": "high",
+  "published": "2026-07-30",
+  "fix_commits": [
+   "772e0cb1f9db69312006926eee59a7287ad50166"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary commit before the fix in the same file: 'Use JSON-RPC error envelope for StreamableHTTPTransport errors'.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "intro = 3e03a2a 'Implement StreamableHTTP transport' (file created by that commit; 14 files, 1,807 added lines). That first implementation also lacks controls added by later advisories; truth covers the unbounded body only. Overlay is the transport file only; lib/mcp/client/stdio.rb hardening left out."
+}

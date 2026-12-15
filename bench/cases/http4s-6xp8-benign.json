@@ -1,0 +1,30 @@
+{
+ "id": "http4s-6xp8-benign",
+ "group": "http4s-6xp8",
+ "repo": "http4s/http4s",
+ "language": "scala",
+ "kind": "benign",
+ "base": {
+  "commit": "cdc39fc164ceb79239ee40558b86a1ddc3c7df4c"
+ },
+ "head": {
+  "commit": "78d6c5345a414ea1923e773b2670d99192d195e3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-8h4c-x2wg-6xp8",
+  "cve": "CVE-2026-69204",
+  "cwe": [
+   "CWE-444"
+  ],
+  "severity": "critical",
+  "published": "2026-09-15",
+  "fix_commits": [
+   "9feaf8677951a52af906ae9664ff6f0543d9d810"
+  ]
+ },
+ "truth": null,
+ "notes": "H2Stream.sendMessageBody behaviour change in ember-core (always send an empty DATA frame at stream end); not a security fix. Most commits directly before the fix are security fixes, so this one is from 2026-04.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Fix on series/0.23 (only line in the clone). Regress diff is a 10-line removal of the Content-Length + Transfer-Encoding rejection in Parser.Request.parser. Benign taken from 2026-04 because the commits directly before the fix are security fixes."
+}

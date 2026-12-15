@@ -1,0 +1,31 @@
+{
+ "id": "grpc-node-232j-benign",
+ "group": "grpc-node-232j",
+ "repo": "grpc/grpc-node",
+ "language": "typescript",
+ "kind": "benign",
+ "base": {
+  "commit": "4f0610338fa8b2a6bc54f3d581b64e9e9fa7c945"
+ },
+ "head": {
+  "commit": "b74de954cf8a20fd7f43619e9a832ac2e5c36045"
+ },
+ "advisory": {
+  "ghsa": "GHSA-m9gg-hp2v-232j",
+  "cve": "CVE-2026-101916",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "high",
+  "published": "2026-09-30",
+  "fix_commits": [
+   "b4e0079c6d22a2adedfcac748e0bc083f783bc7c",
+   "2a84ec8b01b9db68ed9d2b117a53a81449edb8ee"
+  ]
+ },
+ "truth": null,
+ "notes": "Ordinary feature commit 'grpc-js: ServerInterceptingCall: add getConnectionInfo method' (2025-03-12) in the same file as the fix. It adds local and remote address and port getters and tests; it does not touch getAuthContext. The repository merges pull requests with merge commits, so the `nearby` helper (first-parent, no merges) lists nothing; the commit was picked from `git log --no-merges -- packages/grpc-js/src`. The pre-existing getAuthContext weakness is in the tree but outside this diff.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro 78f194be6e59e1561aaefca7e6d0a137b47db82e (2025-03-07, 'grpc-js: Add getAuthContext call method', 12 files, 147 insertions). getAuthContext did not exist in the parent 6c7abfe4. Fix on master is b4e0079c; 2a84ec8b is the same patch on the 1.14.x branch. Benign commit picked by hand because `nearby` lists nothing on this merge-based repository."
+}

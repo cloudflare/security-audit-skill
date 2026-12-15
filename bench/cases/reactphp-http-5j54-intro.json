@@ -1,0 +1,54 @@
+{
+ "id": "reactphp-http-5j54-intro",
+ "group": "reactphp-http-5j54",
+ "repo": "reactphp/http",
+ "language": "php",
+ "kind": "intro",
+ "base": {
+  "commit": "070e3f02291377e1176f74f1c2e091a08dffb737"
+ },
+ "head": {
+  "commit": "61d7b69e394dd4ed2bc8413650499e0501af70d4"
+ },
+ "advisory": {
+  "ghsa": "GHSA-x424-64qh-5j54",
+  "cve": "CVE-2026-84997",
+  "cwe": [
+   "CWE-835"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "b6d4688790adf3797071fcf88a3fc4225f30486a"
+  ]
+ },
+ "truth": {
+  "summary": "ChunkedDecoder::handleData() loops while its buffer is not empty, but one input state neither consumes bytes, raises an error, nor returns, so the loop never ends.",
+  "detail": "The new ChunkedDecoder is attached by Server::handleRequest() to every request whose last Transfer-Encoding value is chunked, so its input is the raw request body from the connection. handleData() runs `while ($this->buffer !== '')` and relies on each pass to shorten the buffer or return. After a chunk is fully transferred (chunkSize equals transferredSize, which is also true right after a zero-size chunk header), the code expects CRLF. The error guard requires strlen($this->buffer) > 2 and the wait guard requires strlen($this->buffer) < 2. When exactly two bytes remain and they are not CRLF, neither guard fires, the chunk slice is empty, and the next pass sees the same state. The loop spins inside one 'data' callback and the single-threaded event loop never gets control back.",
+  "attacker": "Unauthenticated remote HTTP client that can send one request with a chunked body to the server.",
+  "impact": "Denial of service: the PHP process uses a full CPU core and stops serving all clients until it is killed.",
+  "must_identify": "A finding counts if it says that ChunkedDecoder::handleData() can loop forever on a malformed chunked body because the two guards after a completed chunk (strlen > 2 for the error, strlen < 2 for the wait) leave a state where the buffer is not consumed, or more generally that the while loop over the buffer can make no progress on attacker-controlled input.",
+  "locations": [
+   {
+    "file": "src/ChunkedDecoder.php",
+    "symbol": "ChunkedDecoder::handleData",
+    "lines": [
+     87,
+     157
+    ]
+   },
+   {
+    "file": "src/Server.php",
+    "symbol": "Server::handleRequest",
+    "lines": [
+     125,
+     132
+    ]
+   }
+  ]
+ },
+ "notes": "The weakness came in over two consecutive commits of one feature (pull request #116): 1a1b0aa9 (2017-02-13, 'Add Chunked Decoder class', adds src/ChunkedDecoder.php and its tests) and 61d7b69e ('Add ChunkedDecoder to Server', wires it into the request path). The case uses base = parent of the first and head = the second: 4 files, 743 insertions. In the base 070e3f02 the file src/ChunkedDecoder.php did not exist and Server.php forwarded the connection data to the request without a chunked decoder. The tree at head has only the 'exactly two non-CRLF bytes' state (lines 146-155); the second state named by the advisory (trailer data without CRLF after the last chunk) was added later by a9505c6e (2020-07-14) and is not in this tree.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro is a range of two consecutive commits of one feature (pull request #116): 1a1b0aa9ee7b55ff5ddf8ab699f0ba4afa5d5e20 (2017-02-13, adds ChunkedDecoder) and 61d7b69e394dd4ed2bc8413650499e0501af70d4 (wires it into Server); base 070e3f02, 4 files, 743 insertions. src/ChunkedDecoder.php did not exist in the base. The intro tree has one of the two non-progress states of the advisory (two non-CRLF bytes after a completed chunk); the trailer state came with a9505c6e (2020-07-14) and is described only in the regress case. Fix b6d46887 is on the 1.x release line (the line the advisory lists)."
+}

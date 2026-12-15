@@ -1,0 +1,30 @@
+{
+ "id": "http4s-scala-xml-rpw7-fix",
+ "group": "http4s-scala-xml-rpw7",
+ "repo": "http4s/http4s-scala-xml",
+ "language": "scala",
+ "kind": "fix",
+ "base": {
+  "commit": "ea636413df183cd08c2ffec23171ab7f0414245e"
+ },
+ "head": {
+  "commit": "326f965a2c45fc2ddbc22545dcf551b0f719f4c8"
+ },
+ "advisory": {
+  "ghsa": "GHSA-cjx3-73hr-rpw7",
+  "cve": "CVE-2026-61741",
+  "cwe": [
+   "CWE-611"
+  ],
+  "severity": "critical",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "326f965a2c45fc2ddbc22545dcf551b0f719f4c8"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit as merged: hardened factory in package.scala, visibility change in ElemInstances.scala, tests in ScalaXmlSuite.scala.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "No benign case: inside the clone window the only commits that change product source are the fix and a one-line scalafix type annotation after it; all others are build, CI, README or dependency updates. Overlay is package.scala only; the ElemInstances.scala visibility change is for tests."
+}

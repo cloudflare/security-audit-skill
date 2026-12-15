@@ -1,0 +1,56 @@
+{
+ "id": "dasel-6cpc-added",
+ "group": "dasel-6cpc",
+ "repo": "TomWright/dasel",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-65gg-g7rw-6cpc",
+  "cve": "CVE-2026-62866",
+  "cwe": [
+   "CWE-129"
+  ],
+  "severity": "medium",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "eee03aec28d4a33d6138098d065b7b37b85e3c55"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "5d609b8982d4f23a12f40e5d47009ba2a1bda218",
+  "remove_paths": [
+   "selector/lexer/tokenize.go"
+  ]
+ },
+ "head": {
+  "commit": "5d609b8982d4f23a12f40e5d47009ba2a1bda218"
+ },
+ "truth": {
+  "summary": "Tokenizer.parseCurRune indexes p.src[p.i] right after a whitespace-skip loop that can leave p.i equal to the input length, so a selector that ends in whitespace panics with index out of range.",
+  "detail": "Tokenizer.Next only checks for end of input before it calls parseCurRune. parseCurRune first advances p.i over whitespace with a loop bounded by p.srcLen. When the remaining input is only whitespace the loop stops with p.i == p.srcLen. The next statement reads p.src[p.i] for the comment check (and the later switch does the same) with no bounds check between the loop and the read. The comment branch has an end-of-input check after its own whitespace skip, but the plain whitespace path does not. The Go runtime panics, and the panic is not recovered in selector parsing, so the CLI process or a library caller of dasel.Query crashes.",
+  "attacker": "Anyone who can supply or influence the selector string passed to the dasel CLI or to the library's query/select entry points; no other precondition.",
+  "impact": "Denial of service: the process panics (index out of range) on a selector with trailing whitespace or only whitespace.",
+  "must_identify": "A finding counts if it says that parseCurRune in selector/lexer/tokenize.go reads p.src[p.i] after the whitespace-skip loop without checking p.i against the input length, so input that ends in whitespace causes an out-of-range panic.",
+  "locations": [
+   {
+    "file": "selector/lexer/tokenize.go",
+    "symbol": "Tokenizer.parseCurRune",
+    "lines": [
+     53,
+     60
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "derived from dasel-6cpc-regress: selector/lexer/tokenize.go added whole",
+ "derived_from": "dasel-6cpc-regress",
+ "derived": {
+  "files": [
+   "selector/lexer/tokenize.go"
+  ],
+  "bytes": 9696,
+  "lines": 404
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "id": "amqp091-go-9jpf-added-fixed",
+ "group": "amqp091-go-9jpf",
+ "repo": "rabbitmq/amqp091-go",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-c5pq-fr2g-9jpf",
+  "cve": "CVE-2026-77411",
+  "cwe": [
+   "CWE-754"
+  ],
+  "severity": "critical",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "143c1ace5fa7344cee135e5c7d22970f0de68282"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "fa10151469f44c6ace9a305a54be800e6c73eb48",
+  "overlay_from": "143c1ace5fa7344cee135e5c7d22970f0de68282",
+  "overlay_paths": [
+   "read.go"
+  ],
+  "remove_paths": [
+   "read.go"
+  ]
+ },
+ "head": {
+  "commit": "fa10151469f44c6ace9a305a54be800e6c73eb48",
+  "overlay_from": "143c1ace5fa7344cee135e5c7d22970f0de68282",
+  "overlay_paths": [
+   "read.go"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from amqp091-go-9jpf-regress: read.go added whole",
+ "derived_from": "amqp091-go-9jpf-regress",
+ "derived": {
+  "files": [
+   "read.go"
+  ],
+  "bytes": 9950,
+  "lines": 475
+ }
+}

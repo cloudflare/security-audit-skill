@@ -1,0 +1,50 @@
+{
+ "id": "podman-8p68-added-fixed",
+ "group": "podman-8p68",
+ "repo": "podman-container-tools/podman",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-4hq8-gpf5-8p68",
+  "cve": "CVE-2026-57231",
+  "cwe": [
+   "CWE-200"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "6c431b73dbf8e4b20b778644d7a80caebdb75050"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "1fecb62b349e1c531ec2429da9d612ca4492962b",
+  "overlay_from": "6c431b73dbf8e4b20b778644d7a80caebdb75050",
+  "overlay_paths": [
+   "pkg/specgen/generate/container.go",
+   "pkg/specgen/generate/kube/kube.go"
+  ],
+  "remove_paths": [
+   "pkg/specgen/generate/container.go"
+  ]
+ },
+ "head": {
+  "commit": "1fecb62b349e1c531ec2429da9d612ca4492962b",
+  "overlay_from": "6c431b73dbf8e4b20b778644d7a80caebdb75050",
+  "overlay_paths": [
+   "pkg/specgen/generate/container.go",
+   "pkg/specgen/generate/kube/kube.go"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from podman-8p68-regress: pkg/specgen/generate/container.go added whole",
+ "derived_from": "podman-8p68-regress",
+ "derived": {
+  "files": [
+   "pkg/specgen/generate/container.go"
+  ],
+  "bytes": 18654,
+  "lines": 653
+ }
+}

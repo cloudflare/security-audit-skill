@@ -1,0 +1,50 @@
+{
+ "id": "fhir-core-fprr-added-fixed",
+ "group": "fhir-core-fprr",
+ "repo": "hapifhir/org.hl7.fhir.core",
+ "language": "java",
+ "advisory": {
+  "ghsa": "GHSA-3w98-rrpr-fprr",
+  "cve": "CVE-2026-81875",
+  "cwe": [
+   "CWE-20",
+   "CWE-400",
+   "CWE-409"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "fbb94216e0ad21ded75be77e5e20242ba194e83f"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "c1af8ca19122b66157bb5cfda6628010f2ab543a",
+  "overlay_from": "fbb94216e0ad21ded75be77e5e20242ba194e83f",
+  "overlay_paths": [
+   "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java"
+  ],
+  "remove_paths": [
+   "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java"
+  ]
+ },
+ "head": {
+  "commit": "c1af8ca19122b66157bb5cfda6628010f2ab543a",
+  "overlay_from": "fbb94216e0ad21ded75be77e5e20242ba194e83f",
+  "overlay_paths": [
+   "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from fhir-core-fprr-regress: org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java added whole",
+ "derived_from": "fhir-core-fprr-regress",
+ "derived": {
+  "files": [
+   "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java"
+  ],
+  "bytes": 19780,
+  "lines": 472
+ }
+}

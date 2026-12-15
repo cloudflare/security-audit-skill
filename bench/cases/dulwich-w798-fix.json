@@ -1,0 +1,31 @@
+{
+ "id": "dulwich-w798-fix",
+ "group": "dulwich-w798",
+ "repo": "jelmer/dulwich",
+ "language": "python",
+ "kind": "fix",
+ "base": {
+  "commit": "4b6ac339f169ef75994dd3a45b4b386757f9a669"
+ },
+ "head": {
+  "commit": "9571ac60b851fce228dae7ededb380c6ce9b3fb8"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5fqc-mrg8-w798",
+  "cve": null,
+  "cwe": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "9571ac60b851fce228dae7ededb380c6ce9b3fb8"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix populates the temporary index directly from tree entries with zeroed stat fields; includes NEWS and tests.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = f342662d 'Implement complete filter-branch functionality' (7 files, about 1,235 changed lines); _apply_index_filter is new in that commit. Advisory has no CVE."
+}

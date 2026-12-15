@@ -1,0 +1,55 @@
+{
+ "id": "filament-xv3c-added-fixed",
+ "group": "filament-xv3c",
+ "repo": "filamentphp/filament",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-52xp-w8hr-xv3c",
+  "cve": "CVE-2026-77567",
+  "cwe": [
+   "CWE-287"
+  ],
+  "severity": "high",
+  "published": "2026-09-01",
+  "fix_commits": [
+   "9a2484d99a2ae8abe88917dce87fcc2574727260",
+   "45534a6f87f50ac6df3b43680bb33f8da9ef207b"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "7836997766093791226f32dcc99acda10b5b7052",
+  "overlay_from": "45534a6f87f50ac6df3b43680bb33f8da9ef207b",
+  "overlay_paths": [
+   "packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php",
+   "packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php"
+  ],
+  "remove_paths": [
+   "packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php",
+   "packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php"
+  ]
+ },
+ "head": {
+  "commit": "7836997766093791226f32dcc99acda10b5b7052",
+  "overlay_from": "45534a6f87f50ac6df3b43680bb33f8da9ef207b",
+  "overlay_paths": [
+   "packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php",
+   "packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php"
+  ]
+ },
+ "truth": null,
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from filament-xv3c-regress: packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php, packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php added whole",
+ "derived_from": "filament-xv3c-regress",
+ "derived": {
+  "files": [
+   "packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php",
+   "packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php"
+  ],
+  "bytes": 19331,
+  "lines": 502
+ }
+}

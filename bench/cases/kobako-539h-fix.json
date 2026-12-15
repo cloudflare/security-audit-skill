@@ -1,0 +1,31 @@
+{
+ "id": "kobako-539h-fix",
+ "group": "kobako-539h",
+ "repo": "elct9620/kobako",
+ "language": "ruby",
+ "kind": "fix",
+ "base": {
+  "commit": "97e3e9cc18b5230327690d2dcf66f25158cc5a7f"
+ },
+ "head": {
+  "commit": "64f84700c81f44902bed9211318d5362f44987b3"
+ },
+ "advisory": {
+  "ghsa": "GHSA-7pwq-q9jf-539h",
+  "cve": "CVE-2026-55107",
+  "cwe": [
+   "CWE-94",
+   "CWE-470"
+  ],
+  "severity": "critical",
+  "published": "2026-08-18",
+  "fix_commits": [
+   "64f84700c81f44902bed9211318d5362f44987b3"
+  ]
+ },
+ "truth": null,
+ "notes": "Diff adds the method-owner check, the signature and a test file.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 1f64eadf, which adds lib/kobako/rpc_dispatcher.rb (later renamed to lib/kobako/transport/dispatcher.rb) with the unrestricted public_send and wires the previously stubbed __kobako_rpc_call import to it; the parent has no public_send call. The intro diff includes Rust glue and a binary wasm test fixture. The fix commit is titled 'Merge commit from fork' but has one parent."
+}

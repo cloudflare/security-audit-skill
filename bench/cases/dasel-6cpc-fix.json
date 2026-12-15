@@ -1,0 +1,30 @@
+{
+ "id": "dasel-6cpc-fix",
+ "group": "dasel-6cpc",
+ "repo": "TomWright/dasel",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "5d609b8982d4f23a12f40e5d47009ba2a1bda218"
+ },
+ "head": {
+  "commit": "eee03aec28d4a33d6138098d065b7b37b85e3c55"
+ },
+ "advisory": {
+  "ghsa": "GHSA-65gg-g7rw-6cpc",
+  "cve": "CVE-2026-62866",
+  "cwe": [
+   "CWE-129"
+  ],
+  "severity": "medium",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "eee03aec28d4a33d6138098d065b7b37b85e3c55"
+  ]
+ },
+ "truth": null,
+ "notes": "Fix commit has the subject 'Merge commit from fork' but has one parent. The CHANGELOG hunk names the advisory.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Single-file fix in selector/lexer/tokenize.go."
+}

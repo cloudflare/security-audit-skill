@@ -1,0 +1,31 @@
+{
+ "id": "otel-go-2fg8-fix",
+ "group": "otel-go-2fg8",
+ "repo": "open-telemetry/opentelemetry-go",
+ "language": "go",
+ "kind": "fix",
+ "base": {
+  "commit": "814a41388b9792d7389d9b631418bb28d3e0f2d3"
+ },
+ "head": {
+  "commit": "e016a78c9f5b24a1c2beeaad47686c2f2213f49a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-p9f8-wvj8-2fg8",
+  "cve": "CVE-2026-81869",
+  "cwe": [
+   "CWE-176",
+   "CWE-400"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "e016a78c9f5b24a1c2beeaad47686c2f2213f49a"
+  ]
+ },
+ "truth": null,
+ "notes": "F = e016a78c (2024-11-26, 'Fix attribute value truncation (#5997)'). Also changes the limit unit from bytes to characters.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 49a65368 (2022-09-12, 'Safely truncate over-length string attributes (#3156)', 4 files, 63+/4-; named by the advisory): replaced the byte slice in truncateAttr with safeTruncate/safeTruncateValidUTF8, which return the full input when a valid U+FFFD is decoded; I^ sliced every over-length value. Fix F = e016a78c (2024-11-26, 'Fix attribute value truncation (#5997)') replaces the helpers with truncate() and changes the limit unit to characters; the fix is older than the advisory (published 2026-09-29). Benign = 5bfa9c55 (2024-05-30, warning log for discarded span data). The clone has no release tags; `git log -S` on it is slow."
+}

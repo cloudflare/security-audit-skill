@@ -1,0 +1,33 @@
+{
+ "id": "vm2-cw3v-fix",
+ "group": "vm2-cw3v",
+ "repo": "patriksimek/vm2",
+ "language": "javascript",
+ "kind": "fix",
+ "base": {
+  "commit": "fe2fcca2a1e693548993eccc624489dc4cb586b4"
+ },
+ "head": {
+  "commit": "c7df2e21d2c74038a1f1750f40f9fe603ec69c6a"
+ },
+ "advisory": {
+  "ghsa": "GHSA-27g9-p43v-cw3v",
+  "cve": "CVE-2026-92944",
+  "cwe": [
+   "CWE-693",
+   "CWE-913"
+  ],
+  "severity": "critical",
+  "published": "2026-10-01",
+  "fix_commits": [
+   "c7df2e21d2c74038a1f1750f40f9fe603ec69c6a"
+  ]
+ },
+ "truth": null,
+ "notes": "Diff also adds CHANGELOG, docs/ATTACKS.md text and a regression test under test/ghsa/.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Ground truth is engine-dependent: the unwrapped Promise.prototype.finally and the assignment-installed then/catch are exploitable only where the native finally skips the override. A reviewer can flag the missing finally wrapper from the diff, but the regress diff reads as removal of a hardening layer; graders should accept either the missing-finally or the assignment-vs-defineProperty statement (must_identify covers both)."
+}

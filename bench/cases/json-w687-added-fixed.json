@@ -1,0 +1,52 @@
+{
+ "id": "json-w687-added-fixed",
+ "group": "json-w687",
+ "repo": "ruby/json",
+ "language": "c",
+ "advisory": {
+  "ghsa": "GHSA-x2f5-4prf-w687",
+  "cve": "CVE-2026-54696",
+  "cwe": [
+   "CWE-122",
+   "CWE-131",
+   "CWE-787"
+  ],
+  "severity": "low",
+  "published": "2026-07-23",
+  "fix_commits": [
+   "996bac686d64e4e3aaeae03b14a7f9ee9695ebdb"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "8144d4cb3473b9b48f10716a6ea7fcc83300e826",
+  "overlay_from": "996bac686d64e4e3aaeae03b14a7f9ee9695ebdb",
+  "overlay_paths": [
+   "ext/json/ext/fbuffer/fbuffer.h",
+   "ext/json/ext/generator/generator.c"
+  ],
+  "remove_paths": [
+   "ext/json/ext/fbuffer/fbuffer.h"
+  ]
+ },
+ "head": {
+  "commit": "8144d4cb3473b9b48f10716a6ea7fcc83300e826",
+  "overlay_from": "996bac686d64e4e3aaeae03b14a7f9ee9695ebdb",
+  "overlay_paths": [
+   "ext/json/ext/fbuffer/fbuffer.h",
+   "ext/json/ext/generator/generator.c"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from json-w687-regress: ext/json/ext/fbuffer/fbuffer.h added whole",
+ "derived_from": "json-w687-regress",
+ "derived": {
+  "files": [
+   "ext/json/ext/fbuffer/fbuffer.h"
+  ],
+  "bytes": 6620,
+  "lines": 260
+ }
+}

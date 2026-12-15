@@ -1,0 +1,31 @@
+{
+ "id": "codewhale-3xq4-fix",
+ "group": "codewhale-3xq4",
+ "repo": "Hmbown/CodeWhale",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "3dfd7e8efde4847e98e66e66a2181e06fdbd03e0"
+ },
+ "head": {
+  "commit": "26de44a8bd5051f8f944ea60b2c37ae1d2b7d25e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-h539-c7r8-3xq4",
+  "cve": "CVE-2026-75915",
+  "cwe": [
+   "CWE-200",
+   "CWE-526"
+  ],
+  "severity": "high",
+  "published": "2026-09-04",
+  "fix_commits": [
+   "26de44a8bd5051f8f944ea60b2c37ae1d2b7d25e"
+  ]
+ },
+ "truth": null,
+ "notes": "The fix commit bundles three separate hardenings (fetch_url DNS preflight fail-closed, js_execution env scrub, image_analyze symlink containment). The regress overlay holds only crates/tui/src/tools/js_execution.rs so that the diff carries this advisory's weakness alone; the other two files are at P in both trees. Tests are inline in the same file, so the regress diff also removes the fix's test execute_js_does_not_inherit_parent_secret_env, which names the weakness. The fix case is the full commit. The sibling Python code_execution tool has the same spawn pattern and is not part of this advisory.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Fix commit bundles three hardenings; regress overlay is only js_execution.rs (its inline test is removed by the diff and names the weakness). Intro = 2566f3c5 (adds the js_execution tool; child_env already existed in the parent). Sibling Python code_execution tool has the same pattern and is outside the advisory."
+}

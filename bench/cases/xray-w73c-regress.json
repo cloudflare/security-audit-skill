@@ -1,0 +1,78 @@
+{
+ "id": "xray-w73c-regress",
+ "group": "xray-w73c",
+ "repo": "XTLS/Xray-core",
+ "language": "go",
+ "kind": "regress",
+ "base": {
+  "commit": "0bafca94868a4ec38cd3dba0f2ba7ec6f44bbf18",
+  "overlay_from": "64fada32b5b9e6ae064a038fa0e4e2b766499bd5",
+  "overlay_paths": [
+   "transport/internet/grpc/dial.go",
+   "transport/internet/hysteria/dialer.go",
+   "transport/internet/tls/config.go"
+  ]
+ },
+ "head": {
+  "commit": "0bafca94868a4ec38cd3dba0f2ba7ec6f44bbf18"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5wf9-h793-w73c",
+  "cve": null,
+  "cwe": [
+   "CWE-297"
+  ],
+  "severity": "high",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "64fada32b5b9e6ae064a038fa0e4e2b766499bd5"
+  ]
+ },
+ "truth": {
+  "summary": "With a CA pinned through pinnedPeerCertSha256, RandCarrier.verifyPeerCert verifies the leaf with DNSName = Config.ServerName without requiring it to be non-empty, and the gRPC and Hysteria dialers build the TLS config without the destination, so the name can be empty and the host-name check is skipped.",
+  "detail": "GetTLSConfig sets InsecureSkipVerify = true when PinnedPeerCertSha256 is configured, so crypto/tls does no chain or host-name verification and does not refuse an empty ServerName. verifyPeerCert is the only check: in the foundCA branch it verifies the leaf against the pinned CA with DNSName = r.Config.ServerName. An empty DNSName makes x509 Verify skip the host-name comparison. The Hysteria dialer calls tlsConfig.GetTLSConfig() without tls.WithDestination(dest), and the gRPC dialer does the same and fills ServerName only for domain addresses, so ServerName stays empty when the user sets no serverName. The missing controls are the destination option in these two dialers and a rejection of an empty ServerName in the pinned-CA branch.",
+  "attacker": "Network attacker on the path between the Xray client and its server who holds any valid leaf certificate and key issued by the pinned CA (for example a certificate for another host name under a public or shared CA).",
+  "impact": "Server impersonation: the client completes the TLS handshake with the attacker, so proxied traffic and proxy credentials can be read and modified.",
+  "must_identify": "A finding counts if it says that with a pinned CA the peer certificate's host name is not verified when ServerName is empty (verifyPeerCert in transport/internet/tls/config.go passes an empty DNSName to x509 Verify while InsecureSkipVerify is forced), or that the gRPC or Hysteria dialer calls GetTLSConfig without the destination so that ServerName can stay empty under CA pinning.",
+  "locations": [
+   {
+    "file": "transport/internet/tls/config.go",
+    "symbol": "RandCarrier.verifyPeerCert",
+    "lines": [
+     333,
+     347
+    ]
+   },
+   {
+    "file": "transport/internet/tls/config.go",
+    "symbol": "Config.GetTLSConfig",
+    "lines": [
+     397,
+     401
+    ]
+   },
+   {
+    "file": "transport/internet/grpc/dial.go",
+    "symbol": "getGrpcClient",
+    "lines": [
+     138,
+     142
+    ]
+   },
+   {
+    "file": "transport/internet/hysteria/dialer.go",
+    "symbol": "Dial",
+    "lines": [
+     345,
+     352
+    ]
+   }
+  ]
+ },
+ "notes": "Fix reverted on 3 source files; the fix has no tests. The fix adds tls.WithDestination(dest) to the gRPC and Hysteria dialers and an explicit error for an empty ServerName in the pinned-CA branch of verifyPeerCert.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro 760223ad70f8 (2026-01-16), 1 file, +33/-15: forces InsecureSkipVerify when a pin is set and makes the pinned-CA branch of verifyPeerCert the only verification. The advisory's lower bound is v26.1.13. That tag contains 4bdf6e5c92fa, which added the 'DNSName: r.Config.ServerName' verification code, but there the branch ran only when crypto/tls had produced no verified chain (allowInsecure) and its result was ignored. 760223ad (first released in v26.1.18) is the commit that makes this branch the only verification for a pin-only configuration."
+}

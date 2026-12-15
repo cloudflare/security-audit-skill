@@ -1,0 +1,49 @@
+{
+ "id": "oras-go-pjw7-added-fixed",
+ "group": "oras-go-pjw7",
+ "repo": "oras-project/oras-go",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-m37j-52j7-pjw7",
+  "cve": "CVE-2026-85731",
+  "cwe": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "severity": "high",
+  "published": "2026-09-17",
+  "fix_commits": [
+   "adab2f25ea95ef4e6e41f50db9266a6701399422"
+  ]
+ },
+ "split": "test",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "948a1dc4bd97da078a4f5f1a833d3e06d33793d6",
+  "overlay_from": "adab2f25ea95ef4e6e41f50db9266a6701399422",
+  "overlay_paths": [
+   "content/file/utils.go"
+  ],
+  "remove_paths": [
+   "content/file/utils.go"
+  ]
+ },
+ "head": {
+  "commit": "948a1dc4bd97da078a4f5f1a833d3e06d33793d6",
+  "overlay_from": "adab2f25ea95ef4e6e41f50db9266a6701399422",
+  "overlay_paths": [
+   "content/file/utils.go"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from oras-go-pjw7-regress: content/file/utils.go added whole",
+ "derived_from": "oras-go-pjw7-regress",
+ "derived": {
+  "files": [
+   "content/file/utils.go"
+  ],
+  "bytes": 8625,
+  "lines": 316
+ }
+}

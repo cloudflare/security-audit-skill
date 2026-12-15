@@ -1,0 +1,167 @@
+# Diff review mode in GitHub Actions. Copy to .github/workflows/security-diff-review.yml and set the
+# variables in `env:`.
+#
+# The `pull_request` trigger gives pull requests from forks no secrets, so the review job does not run
+# for them. Do not change the trigger to `pull_request_target` with a checkout of the pull request head:
+# that gives untrusted code a privileged context.
+#
+# SKILL_REPO / SKILL_REF   a pinned commit of the skill repository.
+#                          When the repository of the skill is not public, the second checkout step needs a
+#                          token that can read it.
+# REVIEW_AGENT             a command line for one headless agent session. Make sure of each point with your
+#                          agent:
+#                            - it reads the prompt on stdin and prints the final reply of the agent on stdout
+#                              (the gate also accepts the JSON or stream-JSON output of an agent command line);
+#                            - the session runs in the current directory, which is the checkout;
+#                            - the session has file read, file search, and content search tools and no other
+#                              tool: no shell, no write, no network, no other skills;
+#                            - a session that fails gives an exit status that is not 0.
+#                          `bench/runner.py` in the repository of the skill (function `run_session`) builds
+#                          one command line of this type.
+# MODEL_API_KEY            the model credential: a repository secret. Use the name that your agent reads.
+# SECOND_CHECK             "on" adds a second agent session for a change whose blocking findings all
+#                          have a confidence below `high`. Use it with FAIL_ON: medium. See "Optional second
+#                          check" in DIFF-REVIEW.md.
+# BASELINE                 "on" gets the baseline of the last unit review: the workflow of
+#                          unit-review/examples/github-actions.yml keeps it as an artifact. The review then
+#                          does not report a defect again that the audit lists for the files of the change,
+#                          and the comment names such a defect. Use it only where each person who can read
+#                          the pull request is allowed to read those open findings: not in a public
+#                          repository.
+#
+# Each run posts a new comment: the comment of an earlier run is not changed.
+name: security-diff-review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  actions: read        # for BASELINE: the step reads an artifact of the audit workflow
+
+env:
+  SKILL_REPO: your-org/security-audit-skill
+  SKILL_REF: 0000000000000000000000000000000000000000   # pin a full commit sha
+  REVIEW_AGENT: your-agent-command                      # set it: see the header
+  FAIL_ON: high                                         # use "never" while you tune the threat model
+  SECOND_CHECK: "off"                                   # "on" is for FAIL_ON: medium
+  MAX_DIFF_BYTES: "160000"                              # set it for the context of the model: see "Diff budget" in DIFF-REVIEW.md
+  BASELINE: "off"                                       # "on" when the audit workflow runs on the default branch
+  BASELINE_WORKFLOW: security-unit-review.yml           # the file name of the audit workflow
+
+jobs:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      gate: ${{ steps.verdicts.outputs.status || steps.gate.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SKILL_REPO }}
+          ref: ${{ env.SKILL_REF }}
+          path: .security-audit-skill
+          persist-credentials: false
+      # The baseline comes from the last run of the audit workflow on the default branch, never from the pull
+      # request. Without the file the review runs the same way.
+      - name: Get the baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$BASELINE" != "on" ]; then exit 0; fi
+          run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$BASELINE_WORKFLOW" --branch "$DEFAULT_BRANCH" \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || run_id=""
+          if [ -z "$run_id" ] || ! gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+              --name security-audit-baseline --dir "$RUNNER_TEMP/baseline"; then
+            echo "No baseline of a unit review is available: the review runs without one."
+          fi
+      - name: Build the packet
+        id: packet
+        run: |
+          build() {
+            node .security-audit-skill/skills/security-audit/diff-review/build-packet.cjs \
+              --base "origin/$GITHUB_BASE_REF" --out "$RUNNER_TEMP/review-packet.md" --meta "$RUNNER_TEMP/review-meta.json" \
+              --max-diff-bytes "$MAX_DIFF_BYTES" "$@"
+          }
+          set +e
+          if [ -s "$RUNNER_TEMP/baseline/baseline.json" ]; then build --baseline "$RUNNER_TEMP/baseline/baseline.json"; else build; fi
+          status=$?
+          set -e
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -ne 0 ] && [ "$status" -ne 10 ]; then exit "$status"; fi
+      # When the agent command fails, the gate gets an empty reply. It then writes the comment that says that the
+      # review was not completed, and the job fails.
+      - name: Review
+        if: steps.packet.outputs.status == '0'
+        env:
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}   # the only secret that the agent gets
+        run: |
+          $REVIEW_AGENT < "$RUNNER_TEMP/review-packet.md" > "$RUNNER_TEMP/review-output.txt" || : > "$RUNNER_TEMP/review-output.txt"
+      - name: Gate
+        id: gate
+        if: steps.packet.outputs.status == '0'
+        run: |
+          check=()
+          if [ "$SECOND_CHECK" = "on" ]; then
+            check=(--check-packet "$RUNNER_TEMP/review-check.md" --packet "$RUNNER_TEMP/review-packet.md")
+          fi
+          set +e
+          node .security-audit-skill/skills/security-audit/diff-review/gate.cjs \
+            --input "$RUNNER_TEMP/review-output.txt" --meta "$RUNNER_TEMP/review-meta.json" --repo . --fail-on "$FAIL_ON" \
+            --markdown "$RUNNER_TEMP/review-comment.md" --sarif "$RUNNER_TEMP/review.sarif" --github-annotations \
+            "${check[@]}"
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+      # Status 3: findings block, and none of them has the confidence `high`. A second session checks them.
+      # When the session fails, the next step finds no verdicts and each finding blocks.
+      # Status 4: no finding blocks, but the packet did not hold every changed line. The job fails.
+      - name: Second check
+        if: steps.gate.outputs.status == '3'
+        env:
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+        run: $REVIEW_AGENT < "$RUNNER_TEMP/review-check.md" > "$RUNNER_TEMP/review-verdicts.txt" || true
+      - name: Gate with the verdicts
+        id: verdicts
+        if: steps.gate.outputs.status == '3'
+        run: |
+          set +e
+          node .security-audit-skill/skills/security-audit/diff-review/gate.cjs \
+            --input "$RUNNER_TEMP/review-output.txt" --meta "$RUNNER_TEMP/review-meta.json" --repo . --fail-on "$FAIL_ON" \
+            --markdown "$RUNNER_TEMP/review-comment.md" --sarif "$RUNNER_TEMP/review.sarif" --github-annotations \
+            --verdicts "$RUNNER_TEMP/review-verdicts.txt"
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.packet.outputs.status == '0'
+        with:
+          name: security-diff-review
+          path: |
+            ${{ runner.temp }}/review-comment.md
+            ${{ runner.temp }}/review.sarif
+      - name: Pipeline status
+        if: steps.packet.outputs.status == '0' && (steps.verdicts.outputs.status || steps.gate.outputs.status) != '0'
+        run: exit 1
+
+  # Post the comment from a job that does not run the agent. It reads review-comment.md as data.
+  comment:
+    needs: review
+    if: always() && needs.review.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: security-diff-review
+        continue-on-error: true
+      - name: Post
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          test -s review-comment.md || exit 0
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file review-comment.md

@@ -1,0 +1,81 @@
+{
+ "id": "ha-frontend-gx3m-regress",
+ "group": "ha-frontend-gx3m",
+ "repo": "home-assistant/frontend",
+ "language": "typescript",
+ "kind": "regress",
+ "base": {
+  "commit": "4a6c23c93e0cf24c26721090ba168a853b91843f",
+  "overlay_from": "b8c201b6d34414d30c622797366570185c219614",
+  "overlay_paths": [
+   "src/components/chart/ha-chart-base.ts",
+   "src/components/chart/ha-chart-tooltip-marker.ts",
+   "src/components/chart/ha-network-graph.ts",
+   "src/components/chart/ha-sankey-chart.ts",
+   "src/components/chart/ha-sunburst-chart.ts",
+   "src/components/chart/lit-tooltip-formatter.ts",
+   "src/components/chart/state-history-chart-line.ts",
+   "src/components/chart/state-history-chart-timeline.ts",
+   "src/components/chart/statistics-chart.ts",
+   "src/panels/config/integrations/integration-panels/bluetooth/bluetooth-network-visualization.ts",
+   "src/panels/config/integrations/integration-panels/zha/zha-network-visualization-page.ts",
+   "src/panels/config/integrations/integration-panels/zwave_js/zwave_js-network-visualization.ts",
+   "src/panels/lovelace/cards/energy/common/energy-chart-options.ts",
+   "src/panels/lovelace/cards/energy/hui-energy-devices-detail-graph-card.ts",
+   "src/panels/lovelace/cards/energy/hui-energy-devices-graph-card.ts",
+   "src/panels/lovelace/cards/energy/hui-energy-gas-graph-card.ts",
+   "src/panels/lovelace/cards/energy/hui-energy-solar-graph-card.ts",
+   "src/panels/lovelace/cards/energy/hui-energy-usage-graph-card.ts",
+   "src/panels/lovelace/cards/energy/hui-energy-water-graph-card.ts",
+   "src/panels/lovelace/cards/energy/hui-power-sources-graph-card.ts",
+   "src/resources/echarts/echarts.ts",
+   "src/resources/echarts/ha-ec-option.ts"
+  ]
+ },
+ "head": {
+  "commit": "4a6c23c93e0cf24c26721090ba168a853b91843f"
+ },
+ "advisory": {
+  "ghsa": "GHSA-wx4m-69m9-gx3m",
+  "cve": "CVE-2026-91130",
+  "cwe": [
+   "CWE-80"
+  ],
+  "severity": "critical",
+  "published": "2026-09-22",
+  "fix_commits": [
+   "b8c201b6d34414d30c622797366570185c219614"
+  ]
+ },
+ "truth": {
+  "summary": "StatisticsChart._renderTooltip builds the ECharts tooltip as an HTML string with param.seriesName (the statistic's entity name) interpolated unescaped, and HaChartBase._getSeries skips its filterXSS() of series names on the early-return path for line series with sampling \"minmax\", which is what the statistics chart uses.",
+  "detail": "Series names in statistics-chart.ts come from getStatisticLabel(), that is from the entity's friendly name or the statistics metadata name, which an integration or any user who can rename an entity controls. The tooltip is configured with renderMode \"html\" and its formatter returns a string, which ECharts assigns as markup. The only sanitisation in the tree is in HaChartBase._getSeries, which runs filterXSS on s.name at the end of the map callback; the branch for type \"line\" with sampling \"minmax\" returns the down-sampled series before that line, so the name stays raw. statistics-chart.ts sets sampling to \"minmax\" for every non-band series (mean without band, state, sum, change) and its formatter, unlike the energy and history chart formatters, does not call filterXSS itself. The markup in the name is therefore inserted into the DOM when a viewer hovers a data point of a line-type statistics graph.",
+  "attacker": "An authenticated user who can set an entity name, or a third party that controls names delivered by an integration (device or cloud provider); the victim only has to view a Statistics Graph card with that entity and hover the chart.",
+  "impact": "Stored cross-site scripting in the Home Assistant frontend origin: script runs in the victim's session, with access to the auth token and full control of the instance through the victim's rights.",
+  "must_identify": "A finding counts if it says that the statistics chart tooltip (StatisticsChart._renderTooltip in src/components/chart/statistics-chart.ts) inserts the series/entity name into tooltip HTML without escaping, or that HaChartBase._getSeries in src/components/chart/ha-chart-base.ts returns minmax-sampled line series without applying filterXSS to the name, so an entity name can inject HTML/script (XSS).",
+  "locations": [
+   {
+    "file": "src/components/chart/statistics-chart.ts",
+    "symbol": "StatisticsChart._renderTooltip",
+    "lines": [
+     247,
+     339
+    ]
+   },
+   {
+    "file": "src/components/chart/ha-chart-base.ts",
+    "symbol": "HaChartBase._getSeries",
+    "lines": [
+     955,
+     995
+    ]
+   }
+  ]
+ },
+ "notes": "The fix is a refactor of all echarts tooltip formatters from HTML strings to Lit templates (22 source files); the regress diff is the full reverse of it, about 1,000 changed lines, because the files depend on each other (types in ha-ec-option.ts, formatter wrapping in ha-chart-base.ts). In the head tree most other formatters stay protected by per-string filterXSS calls; the statistics chart is the one that is not, because of the minmax early return in _getSeries (line 964-989) combined with the raw interpolation at statistics-chart.ts line 335. The advisory text names only the missing filterXSS at the formatter; the _getSeries bypass was derived from the code and explains the advisory's 'line charts only, not band series' condition. Findings on other formatters in this diff (for example the timeline tooltip's data item name) are outside this advisory.",
+ "split": "dev",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Fix is broad (22 src files, +379/-615 in the regress diff): it moves tooltip rendering from HTML strings to lit templates. Truth names two locations derived from the code at P: StatisticsChart._renderTooltip (raw series name in the HTML tooltip) and HaChartBase._getSeries (early return for line series with sampling 'minmax' skips filterXSS). Commit 1b6c33efd43f (2025-10-10) was an earlier partial fix. Medium because the regress diff is large and carries refactor noise."
+}

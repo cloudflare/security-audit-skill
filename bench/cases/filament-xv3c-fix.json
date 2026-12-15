@@ -1,0 +1,33 @@
+{
+ "id": "filament-xv3c-fix",
+ "group": "filament-xv3c",
+ "repo": "filamentphp/filament",
+ "language": "php",
+ "kind": "fix",
+ "base": {
+  "commit": "7836997766093791226f32dcc99acda10b5b7052"
+ },
+ "head": {
+  "commit": "45534a6f87f50ac6df3b43680bb33f8da9ef207b"
+ },
+ "advisory": {
+  "ghsa": "GHSA-52xp-w8hr-xv3c",
+  "cve": "CVE-2026-77567",
+  "cwe": [
+   "CWE-287"
+  ],
+  "severity": "high",
+  "published": "2026-09-01",
+  "fix_commits": [
+   "9a2484d99a2ae8abe88917dce87fcc2574727260",
+   "45534a6f87f50ac6df3b43680bb33f8da9ef207b"
+  ]
+ },
+ "truth": null,
+ "notes": "base..head spans 9a2484d9, a Finnish translation commit, a format/build chore commit and 45534a6f (12 files). The security fix is the change to the two MultiFactor/App source files plus tests.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "The advisory lists only 45534a6f, which is a follow-up; the security change is 9a2484d9 two commits earlier. Range used: P = 7836997 (parent of 9a2484d9), F = 45534a6f. The fix case therefore also contains a translation commit and a format/build chore commit (12 files). Root cause read from code (required/visible conditions of the MFA challenge form); not executed."
+}

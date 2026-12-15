@@ -1,0 +1,30 @@
+{
+ "id": "lettre-qx53-fix",
+ "group": "lettre-qx53",
+ "repo": "lettre/lettre",
+ "language": "rust",
+ "kind": "fix",
+ "base": {
+  "commit": "f62f304f22d32e61403c7457a4aa90c2c99f3f2f"
+ },
+ "head": {
+  "commit": "f5efffc88360dbdbfcef80f465e42d5bce68ca35"
+ },
+ "advisory": {
+  "ghsa": "GHSA-4pj9-g833-qx53",
+  "cve": "CVE-2026-46428",
+  "cwe": [
+   "CWE-295"
+  ],
+  "severity": "critical",
+  "published": "2026-07-28",
+  "fix_commits": [
+   "f5efffc88360dbdbfcef80f465e42d5bce68ca35"
+  ]
+ },
+ "truth": null,
+ "notes": "Two-line fix (negation of the flag at both boring-tls call sites); no tests in the commit.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 985fa7ed (2022, 'Add support for boring TLS (#797)'), older than the shallow clone; full sha read from the commit .patch URL and both it and its parent added with `curate.py fetch`. Plain blame stops at refactor 9504b7f4, which only moved the lines. The fix commit has no tests, so the regress overlay equals the fix (2 lines)."
+}

@@ -1,0 +1,55 @@
+{
+ "group": "loofah-95m2",
+ "repo": "flavorjones/loofah",
+ "language": "ruby",
+ "id": "loofah-95m2-intro",
+ "kind": "intro",
+ "base": {
+  "commit": "887c3550459497935dfd9aa9caef5467dd76de0b"
+ },
+ "head": {
+  "commit": "2721a65764b6b61838b1a7a3169b58e783afb254"
+ },
+ "advisory": {
+  "ghsa": "GHSA-5qhf-9phg-95m2",
+  "cve": null,
+  "cwe": [
+   "CWE-79",
+   "CWE-184"
+  ],
+  "severity": "low",
+  "published": "2026-07-21",
+  "fix_commits": [
+   "f1be9d893b5a8dd79240441a912d8897e74c38c0"
+  ]
+ },
+ "truth": {
+  "summary": "The new public string-level helper Loofah::HTML5::Scrub.allowed_uri? decodes HTML entities only with CGI.unescapeHTML, which leaves numeric character references without a trailing semicolon undecoded, so a disallowed scheme that is split or terminated by such a reference is not detected and the method returns true.",
+  "detail": "The commit extracts the URI protocol check from scrub_uri_attribute into allowed_uri?(uri_string), documented as usable without a Nokogiri DOM node. The method runs CGI.unescapeHTML on the string, removes control characters, lowercases it and tests URI_PROTOCOL_REGEX (a scheme followed by a literal colon). CGI.unescapeHTML decodes a numeric character reference only when it ends with ';'. A reference without the semicolon, for example one that encodes the colon or a tab inside the scheme name, stays literal, the regex finds no scheme, and the method takes the scheme-less path and returns true. A browser decodes such references in an attribute value, so the same string resolves to a script-executing scheme when a caller renders it into an href. Before this commit the logic ran only on attribute values that the HTML parser had already decoded.",
+  "attacker": "Any party that supplies a URL string to an application that validates it with Loofah::HTML5::Scrub.allowed_uri? and then writes the approved value into an href or another browser-interpreted URI attribute.",
+  "impact": "Cross-site scripting in the calling application: a URL with a disallowed scheme passes the check. The default Loofah sanitize path on parsed documents is not affected.",
+  "must_identify": "A finding counts if it says that allowed_uri? in lib/loofah/html5/scrub.rb takes a raw string and relies on CGI.unescapeHTML, so that character references which CGI.unescapeHTML does not decode (numeric references without a semicolon) hide the scheme or its separator from the protocol check and a disallowed scheme is approved.",
+  "locations": [
+   {
+    "file": "lib/loofah/html5/scrub.rb",
+    "symbol": "Loofah::HTML5::Scrub.allowed_uri?",
+    "lines": [
+     144,
+     162
+    ]
+   },
+   {
+    "file": "lib/loofah/html5/scrub.rb",
+    "symbol": "URI_PROTOCOL_REGEX",
+    "lines": [
+     17,
+     17
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 2721a657 (2025-12-15, 'Extract Loofah::HTML5::Scrub.allowed_uri?', 3 files, 331 changed lines, most of them moved tests), first released in v2.25.0, which matches the advisory's lower bound. In I^ (887c3550) allowed_uri? did not exist: the same protocol check was private logic inside scrub_uri_attribute(attr_node) and ran only on Nokogiri attribute values, where the parser has already decoded or escaped character references, so the string-level weakness was not reachable. The next commit on the same day (4addebde) changed the unescape line for '&colon;' and control characters and did not change this weakness. Other entity forms that the helper also missed at I were fixed under other advisories (GHSA-46fp-8f5p-pf2m); this case's truth is the semicolon-less numeric reference form.",
+ "split": "test",
+ "flags": [],
+ "curation_note": "Intro = 2721a657 (2025-12-15, extraction of the public string-level allowed_uri? helper, 3 files, 331 changed lines), first in v2.25.0, which matches the lower bound. Before it the protocol check ran only on parser-decoded attribute values. The benign commit (7094f04c, 3 changed lines) was picked by hand because the nearby helper returned no candidate for this repository."
+}

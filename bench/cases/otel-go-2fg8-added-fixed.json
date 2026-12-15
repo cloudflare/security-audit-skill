@@ -1,0 +1,49 @@
+{
+ "id": "otel-go-2fg8-added-fixed",
+ "group": "otel-go-2fg8",
+ "repo": "open-telemetry/opentelemetry-go",
+ "language": "go",
+ "advisory": {
+  "ghsa": "GHSA-p9f8-wvj8-2fg8",
+  "cve": "CVE-2026-81869",
+  "cwe": [
+   "CWE-176",
+   "CWE-400"
+  ],
+  "severity": "medium",
+  "published": "2026-09-29",
+  "fix_commits": [
+   "e016a78c9f5b24a1c2beeaad47686c2f2213f49a"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "814a41388b9792d7389d9b631418bb28d3e0f2d3",
+  "overlay_from": "e016a78c9f5b24a1c2beeaad47686c2f2213f49a",
+  "overlay_paths": [
+   "sdk/trace/span.go"
+  ],
+  "remove_paths": [
+   "sdk/trace/span.go"
+  ]
+ },
+ "head": {
+  "commit": "814a41388b9792d7389d9b631418bb28d3e0f2d3",
+  "overlay_from": "e016a78c9f5b24a1c2beeaad47686c2f2213f49a",
+  "overlay_paths": [
+   "sdk/trace/span.go"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from otel-go-2fg8-regress: sdk/trace/span.go added whole",
+ "derived_from": "otel-go-2fg8-regress",
+ "derived": {
+  "files": [
+   "sdk/trace/span.go"
+  ],
+  "bytes": 26809,
+  "lines": 937
+ }
+}

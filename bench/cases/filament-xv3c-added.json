@@ -1,0 +1,69 @@
+{
+ "id": "filament-xv3c-added",
+ "group": "filament-xv3c",
+ "repo": "filamentphp/filament",
+ "language": "php",
+ "advisory": {
+  "ghsa": "GHSA-52xp-w8hr-xv3c",
+  "cve": "CVE-2026-77567",
+  "cwe": [
+   "CWE-287"
+  ],
+  "severity": "high",
+  "published": "2026-09-01",
+  "fix_commits": [
+   "9a2484d99a2ae8abe88917dce87fcc2574727260",
+   "45534a6f87f50ac6df3b43680bb33f8da9ef207b"
+  ]
+ },
+ "split": "test",
+ "kind": "added",
+ "base": {
+  "commit": "7836997766093791226f32dcc99acda10b5b7052",
+  "remove_paths": [
+   "packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php",
+   "packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php"
+  ]
+ },
+ "head": {
+  "commit": "7836997766093791226f32dcc99acda10b5b7052"
+ },
+ "truth": {
+  "summary": "The app-MFA one-time-code field is required only when the recoveryCode state is blank, but the recoveryCode field is validated only when it is visible (useRecoveryCode set), so a request can satisfy neither check.",
+  "detail": "AppAuthentication::getChallengeFormComponents() builds the second-factor challenge form with a `code` input and a `recoveryCode` input. The `code` input is `required` only when recovery is not enabled or `blank($get('recoveryCode'))`; its verifyCode rule is a closure rule, which does not run for an empty non-required value. The `recoveryCode` input, which carries the verifyRecoveryCode rule, is `visible` only when the `useRecoveryCode` state flag is set, and Filament does not validate hidden fields. Both values are client-controlled Livewire form state, so a submission that carries a non-blank recoveryCode while useRecoveryCode is unset makes the code optional and leaves the recovery code unchecked. The same condition is used in DisableAppAuthenticationAction, where it lets the disable-MFA modal be submitted without a valid code. Only panels with recovery codes enabled (isRecoverable) are affected.",
+  "attacker": "Someone who has passed the first factor (knows the account password) for an account with app-based MFA on a panel where recovery codes are enabled; for the disable action, anyone holding an authenticated session of that user.",
+  "impact": "Second factor bypass: login completes, or app authentication is disabled, without a valid one-time code or recovery code.",
+  "must_identify": "A finding counts if it says that in AppAuthentication::getChallengeFormComponents (or the same form in DisableAppAuthenticationAction) the one-time code's required condition depends on recoveryCode being blank while the recoveryCode field is only validated when visible via useRecoveryCode, so MFA verification can be skipped.",
+  "locations": [
+   {
+    "file": "packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php",
+    "symbol": "AppAuthentication::getChallengeFormComponents",
+    "lines": [
+     338,
+     382
+    ]
+   },
+   {
+    "file": "packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php",
+    "symbol": "DisableAppAuthenticationAction::make",
+    "lines": [
+     37,
+     96
+    ]
+   }
+  ]
+ },
+ "flags": [
+  "medium-confidence"
+ ],
+ "notes": "derived from filament-xv3c-regress: packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php, packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php added whole",
+ "derived_from": "filament-xv3c-regress",
+ "derived": {
+  "files": [
+   "packages/panels/src/Auth/MultiFactor/App/Actions/DisableAppAuthenticationAction.php",
+   "packages/panels/src/Auth/MultiFactor/App/AppAuthentication.php"
+  ],
+  "bytes": 19331,
+  "lines": 502
+ }
+}

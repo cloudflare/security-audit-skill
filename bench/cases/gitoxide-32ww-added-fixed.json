@@ -1,0 +1,52 @@
+{
+ "id": "gitoxide-32ww-added-fixed",
+ "group": "gitoxide-32ww",
+ "repo": "GitoxideLabs/gitoxide",
+ "language": "rust",
+ "advisory": {
+  "ghsa": "GHSA-2vh6-hw4j-32ww",
+  "cve": null,
+  "cwe": [
+   "CWE-191"
+  ],
+  "severity": "medium",
+  "published": "2026-08-28",
+  "fix_commits": [
+   "4bef04ae8a261634200b3a6faabdd77e25aeb8c1"
+  ]
+ },
+ "split": "dev",
+ "kind": "added-fixed",
+ "base": {
+  "commit": "eac50e1207e2549b23302c9faf595a420b9919fc",
+  "overlay_from": "4bef04ae8a261634200b3a6faabdd77e25aeb8c1",
+  "overlay_paths": [
+   "gix-packetline/src/lib.rs",
+   "gix-packetline/src/async_io/read.rs",
+   "gix-packetline/src/blocking_io/read.rs"
+  ],
+  "remove_paths": [
+   "gix-packetline/src/lib.rs"
+  ]
+ },
+ "head": {
+  "commit": "eac50e1207e2549b23302c9faf595a420b9919fc",
+  "overlay_from": "4bef04ae8a261634200b3a6faabdd77e25aeb8c1",
+  "overlay_paths": [
+   "gix-packetline/src/lib.rs",
+   "gix-packetline/src/async_io/read.rs",
+   "gix-packetline/src/blocking_io/read.rs"
+  ]
+ },
+ "truth": null,
+ "flags": [],
+ "notes": "derived from gitoxide-32ww-regress: gix-packetline/src/lib.rs added whole",
+ "derived_from": "gitoxide-32ww-regress",
+ "derived": {
+  "files": [
+   "gix-packetline/src/lib.rs"
+  ],
+  "bytes": 7623,
+  "lines": 223
+ }
+}

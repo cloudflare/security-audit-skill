@@ -1,0 +1,64 @@
+{
+ "id": "wasmtime-jc2q-intro",
+ "group": "wasmtime-jc2q",
+ "repo": "bytecodealliance/wasmtime",
+ "language": "rust",
+ "kind": "intro",
+ "base": {
+  "commit": "6b4ff352ea014110a0261627b8a17a04053afff9"
+ },
+ "head": {
+  "commit": "57fb7ff1679cb82d59f9fd233e5d52ec31d31515"
+ },
+ "advisory": {
+  "ghsa": "GHSA-2hw9-mc66-jc2q",
+  "cve": "CVE-2026-104855",
+  "cwe": [
+   "CWE-362"
+  ],
+  "severity": "low",
+  "published": "2026-10-02",
+  "fix_commits": [
+   "3ebfbe5af4927c157d6fcaca42b8dbb6d17b73fb"
+  ]
+ },
+ "truth": {
+  "summary": "raw_bulk_memory_operation, added by this commit, emits an epoch check and a fuel check before every chunk libcall of memory.copy, memory.fill and the GC array memset/memcpy paths, after the raw source and destination addresses were computed and without recomputing them after the check.",
+  "detail": "translate_memory_copy and translate_memory_fill bounds-check the operands and convert them to raw host addresses, then pass them to the new raw_bulk_memory_operation. With epoch interruption or fuel enabled, that helper splits the operation into 128 MiB chunks and its raw_call closure runs env.epoch_check and manual_fuel_check before each memory_copy/memory_fill libcall, including the first one. The epoch check can call the embedder's epoch-deadline callback, which may grow the linear memory (its base can move) or run a GC; a trap at a later chunk cancels the operation after part of the data was written. The addresses and remaining length are loop-carried values and are not revalidated after the check. emit_array_fill_impl and translate_array_copy in gc/enabled.rs are switched to the same helper, so GC array fill and copy hold raw GC-heap addresses across the same checks. In the parent commit these paths made one libcall directly after the address computation with no epoch check in between.",
+  "attacker": "A guest WebAssembly module that runs memory.copy, memory.fill, array.fill or array.copy in an embedding with epoch interruption enabled, where the embedder mutates the store in an epoch-deadline callback (memory growth, GC) or continues to use the store after a timeout or out-of-fuel trap.",
+  "impact": "Host memory safety is broken: the copy or fill continues through stale linear-memory or GC-heap pointers (out-of-bounds read/write, GC heap corruption), and a cancelled operation leaves a partial result visible to later code in the same store.",
+  "must_identify": "A finding counts if it says that the epoch/fuel checks emitted by raw_bulk_memory_operation in crates/cranelift/src/func_environ.rs run between the address computation and the memory_copy/memory_fill libcalls (or between chunks), so an embedder callback or trap can change or observe store state while the raw pointers are reused without revalidation.",
+  "locations": [
+   {
+    "file": "crates/cranelift/src/func_environ.rs",
+    "symbol": "FuncEnvironment::raw_bulk_memory_operation",
+    "lines": [
+     3555,
+     3706
+    ]
+   },
+   {
+    "file": "crates/cranelift/src/func_environ/gc/enabled.rs",
+    "symbol": "emit_array_fill_impl",
+    "lines": [
+     808,
+     815
+    ]
+   },
+   {
+    "file": "crates/cranelift/src/func_environ/gc/enabled.rs",
+    "symbol": "translate_array_copy",
+    "lines": [
+     1025,
+     1032
+    ]
+   }
+  ]
+ },
+ "notes": "Introducing commit 'Insert fuel/epoch checks in bulk copies/fills (#13393)' (2026-05-18, 18 files, 712+/342-, most of it tests/disas snapshots). It introduces only the memory.copy/memory.fill and GC array memset/memcpy part of the advisory (stale pointers across preemption). The per-element loop checks and the table.grow variant (non-nullable table left with null slots) came from later commits (#13424 at 88 files, #13448, #13931) and have no intro case. In the parent, the GC array paths already had a fuel-only check before the single libcall; the epoch check and the chunk loop are new here.",
+ "split": "test",
+ "flags": [
+  "medium-confidence"
+ ],
+ "curation_note": "Intro = 57fb7ff1 'Insert fuel/epoch checks in bulk copies/fills (#13393)'; it introduces only the memory.copy/memory.fill and GC array memset/memcpy part of the advisory. The table.grow and per-element-loop parts came from later commits (#13424 at 88 files, #13448, #13931) and have no intro case. Regress diff is large (450+/147-) and the weakness is a design-level one (preemption inside bulk ops), so a reviewer needs wasmtime embedder semantics to see it; severity low."
+}

@@ -1,0 +1,31 @@
+{
+ "group": "phpmyfaq-hvx5",
+ "repo": "thorsten/phpMyFAQ",
+ "language": "php",
+ "id": "phpmyfaq-hvx5-benign",
+ "kind": "benign",
+ "base": {
+  "commit": "054a73bd9d9e8ee81dd8c1ca3def1495145f2f2f"
+ },
+ "head": {
+  "commit": "032dbbca80026f5560ef344f22e1bbad63cedb7e"
+ },
+ "advisory": {
+  "ghsa": "GHSA-8gpw-xvpf-hvx5",
+  "cve": "CVE-2026-56737",
+  "cwe": [
+   "CWE-287"
+  ],
+  "severity": "high",
+  "published": "2026-09-24",
+  "fix_commits": [
+   "6a69f6e2142fde722165c65b7e0a49f3176e87be",
+   "410208b90f1d01534812ac5203d3e8d9c7bd591f"
+  ]
+ },
+ "truth": null,
+ "notes": "'feat(category): show child categories on empty parent pages', 2026-05-14: changes CategoryController::getSubCategoryContent in the frontend controllers. Not a security fix.",
+ "split": "dev",
+ "flags": [],
+ "curation_note": "Intro = 5097dff3 (2023-03-12, two-factor feature, 23 files, 557 changed lines). The advisory lists this commit among its commit URLs; it is the introducing commit. F = 6a69f6e2 on the main line (parent 15e23617); 410208b9 is the 4.1-branch fix. At I the weakness is in phpmyfaq/index.php and phpmyfaq/admin/index.php; at P it is in AuthenticationController::check, so intro and regress locations are in different files."
+}
