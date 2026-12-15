@@ -280,7 +280,8 @@ function pipfileLock(text) {
   const indexUrl = (name) => String((name === undefined ? sources[0] : sources.find((x) => x && x.name === name))?.url ?? "");
   for (const group of ["default", "develop"]) for (const [name, v] of Object.entries(data[group] || {})) {
     if (!v || typeof v.version !== "string") continue;
-    const source = sources.length || v.index !== undefined ? `{ registry = ${JSON.stringify(indexUrl(v.index))} }` : "";
+    const local = ["git", "path", "file", "editable"].find((k) => v[k] !== undefined && v[k] !== false); // not from an index
+    const source = local ? `pipenv ${local}` : (sources.length || v.index !== undefined ? `{ registry = ${JSON.stringify(indexUrl(v.index))} }` : "");
     out.push({ ecosystem: "pypi", name: name.toLowerCase(), version: v.version.replace(/^==/, ""), dev: group === "develop", source });
   }
   return out;
@@ -565,57 +566,95 @@ function npmPrivate(src, files) {
   return out;
 }
 
-// The TOML tables whose url, index-url, and extra-index-url name a Python package index, for each configuration file.
-const PY_INDEX_TABLES = { "pyproject.toml": /^tool\.(uv|uv\.index|uv\.pip|poetry|poetry\.source|pdm\.source)$/, "uv.toml": /^(|index|pip)$/, "pdm.toml": /^pypi(\..+)?$/, Pipfile: /^source$/ };
+// The [[...]] tables that list Python package indexes, for each configuration file. A key of the same name holds an inline list.
+const PY_INDEX_LISTS = { "pyproject.toml": /^tool\.(uv\.index|poetry\.source|pdm\.source)$/, "uv.toml": /^index$/, "pdm.toml": /^$/, Pipfile: /^source$/ };
+// Where an index key (url, index-url, extra-index-url, find-links) is read, in any key form: dotted, or below a table.
+const PY_INDEX_KEYS = { "pyproject.toml": /(^|\.)tool\.(uv|poetry|pdm)(\.|$)/, "uv.toml": /(?:)/, "pdm.toml": /(?:)/, Pipfile: /^source\./ };
+// The index tables where `explicit = true` or `priority = "explicit"` limits an index to the packages pinned to it: uv and poetry.
+const PY_EXPLICIT = /^(tool\.uv\.index|tool\.poetry\.source|index)$/;
 const allPypi = (urls) => urls.length > 0 && urls.every((u) => publicRegistryUrl(u, PYPI_ORIGINS));
+const pyName = (name) => String(name).toLowerCase().replace(/[-_.]+/g, "-");
+const TOML_KEY = /^\s*((?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*'))*)\s*=\s*(.*)$/;
+
+/** Does a requirements file, pip.conf, or pip.ini name an index that is not PyPI, or find-links? An option that is not read fails closed. */
+function pipOptionsPrivate(file, lines) {
+  if (/requirements[^/]*\.txt$/.test(file)) return lines.some((line) => {
+    if (/^\s*(-f|--f)/.test(line)) return true; // -f, --find-links, and its prefixes
+    // -i URL, -i=URL, -iURL; --index-url, --extra-index-url, and their prefixes (pip takes an unambiguous prefix).
+    const index = /^\s*(?:-i\s*=?\s*|--(?:i|ex)[\w-]*(?:\s*=\s*|\s+))(\S+)/.exec(line);
+    if (index) return !allPypi([index[1]]);
+    return /^\s*-/.test(line) && line.includes("://") && !/^\s*(-e|--ed)/.test(line); // another option with a URL; not an editable install
+  });
+  // pip.conf and pip.ini: a key in any case, with _ for -. A value goes on in the indented lines below it.
+  return lines.some((line, i) => {
+    const m = /^\s*([A-Za-z_-]+)\s*[=:]\s*(.*)$/.exec(line);
+    const key = m && m[1].toLowerCase().replace(/_/g, "-");
+    if (key === "find-links") return true;
+    if (key !== "index-url" && key !== "extra-index-url") return false;
+    const urls = m[2].replace(/(^|\s)[#;].*$/, "").split(/\s+/).filter(Boolean);
+    for (let j = i + 1; j < lines.length && /^\s+[^\s#;]/.test(lines[j]); j++) urls.push(...lines[j].trim().split(/\s+/));
+    return !allPypi(urls);
+  });
+}
+
+/** Does a pyproject.toml, uv.toml, pdm.toml, or Pipfile name an index that is not PyPI? Adds the names that [tool.uv.sources] pins to one. */
+function tomlIndexesPrivate(base, lines, pinned) {
+  // One for each [[...]] index table. A poetry source named PyPI may have no url. An explicit index serves only the
+  // packages pinned to it, and the lockfile names that index for each.
+  const entries = [];
+  const pins = [];
+  let table = "";
+  let entry = null;
+  for (let i = 0; i < lines.length; i++) {
+    const header = /^\s*(\[\[?)\s*([^\]]+?)\s*\]\]?/.exec(lines[i]);
+    if (header) {
+      table = header[2].replace(/\s+|["']/g, "");
+      entry = header[1] === "[[" && PY_INDEX_LISTS[base].test(table) ? { explicitOk: PY_EXPLICIT.test(table) } : null;
+      if (entry) entries.push(entry);
+      continue;
+    }
+    const kv = TOML_KEY.exec(lines[i]);
+    if (!kv) continue;
+    const key = kv[1].replace(/\s+|["']/g, "");
+    const full = table ? `${table}.${key}` : key;
+    let value = kv[2];
+    while (/^\[/.test(value) && !value.includes("]") && i + 1 < lines.length) value += ` ${lines[++i]}`;
+    const strings = [...value.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]);
+    const pin = base === "pyproject.toml" && /^tool\.uv\.sources\.([^.]+)(\.index)?$/.exec(full);
+    if (pin) {
+      for (const ix of pin[2] ? strings.slice(0, 1) : [...value.matchAll(/\bindex\s*=\s*["']([^"']*)["']/g)].map((m) => m[1])) pins.push([pyName(pin[1]), ix]);
+      continue;
+    }
+    if (entry) {
+      if (key === "name") entry.name = strings[0];
+      if (entry.explicitOk && ((key === "explicit" && /^true\b/.test(value)) || (key === "priority" && strings[0] === "explicit"))) entry.explicit = true;
+      if (key === "url") { entry.url = allPypi(strings) ? "public" : "other"; continue; }
+    }
+    if (!PY_INDEX_KEYS[base].test(full)) continue;
+    const last = key.split(".").pop();
+    if (last === "find-links" || PY_INDEX_LISTS[base].test(full)) return true; // find-links, or an inline list of indexes: not read
+    if (/^(url|index-url|extra-index-url)$/.test(last) && !allPypi(strings)) return true;
+  }
+  const byName = new Map(entries.map((e) => [e.name, e]));
+  for (const [name, ix] of pins) if (byName.get(ix)?.url !== "public") pinned.add(name);
+  return entries.some((e) => !e.explicit && (e.url ? e.url === "other" : !/^pypi$/i.test(String(e.name))));
+}
 
 /**
- * Does the checkout name a Python package index that is not PyPI, or find-links? requirements files (-i, --index-url,
- * --extra-index-url, -f, --find-links), pip.conf, and the index tables of pyproject.toml, uv.toml, pdm.toml, and Pipfile.
- * A configuration that cannot be read, or a value that is not read, counts as another index.
+ * The Python indexes of the checkout. index: a requirements file, pip.conf, pip.ini, pyproject.toml, uv.toml, pdm.toml, or
+ * Pipfile names an index that is not PyPI, or find-links; a file that cannot be read counts. pinned: the names that
+ * [tool.uv.sources] pins to an index that is not PyPI.
  */
 function pypiPrivate(src, files) {
-  return files.filter((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml|uv\.toml|\.?pdm\.toml|Pipfile)$/.test(f)).some((file) => {
+  const pinned = new Set();
+  const index = files.filter((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pip\.ini|pyproject\.toml|uv\.toml|\.?pdm\.toml|Pipfile)$/.test(f)).some((file) => {
     let text;
     try { text = read(src, file).replace(/^\uFEFF/, ""); } catch { return true; }
     const lines = text.split(/\r?\n/);
-    const tables = PY_INDEX_TABLES[path.basename(file).replace(/^\.pdm/, "pdm")];
-    if (!tables) return lines.some((line, i) => {
-      const m = /^\s*(-i|--index-url|--extra-index-url|index-url|extra-index-url|-f|--find-links|find-links)(?:\s*[=:]\s*|\s+)(.*)$/.exec(line);
-      if (!m) return false;
-      if (/^(-f|--find-links|find-links)$/.test(m[1])) return true;
-      const urls = m[2].replace(/(^|\s)[#;].*$/, "").split(/\s+/).filter(Boolean);
-      // A pip.conf value goes on in the indented lines below it.
-      for (let j = i + 1; /pip\.conf$/.test(file) && j < lines.length && /^\s+[^\s#;]/.test(lines[j]); j++) urls.push(...lines[j].trim().split(/\s+/));
-      return !allPypi(urls);
-    });
-    // One for each [[...]] index table. A poetry source named PyPI may have no url. An explicit index (uv `explicit = true`,
-    // poetry `priority = "explicit"`) serves only the packages pinned to it, and the lockfile names that index for each.
-    const entries = [];
-    let table = "";
-    let entry = null;
-    for (let i = 0; i < lines.length; i++) {
-      const header = /^\s*(\[\[?)\s*([^\]]+?)\s*\]\]?/.exec(lines[i]);
-      if (header) {
-        table = header[2];
-        entry = header[1] === "[[" && tables.test(table) ? {} : null;
-        if (entry) entries.push(entry);
-        continue;
-      }
-      const kv = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(lines[i]);
-      if (!kv || !tables.test(table)) continue;
-      let value = kv[2];
-      while (/^\[/.test(value) && !value.includes("]") && i + 1 < lines.length) value += ` ${lines[++i]}`;
-      const strings = [...value.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]);
-      if (entry && kv[1] === "name") entry.name = strings[0];
-      if (entry && ((kv[1] === "explicit" && /^true\b/.test(value)) || (kv[1] === "priority" && strings[0] === "explicit"))) entry.explicit = true;
-      if (entry && kv[1] === "url") entry.url = allPypi(strings) ? "public" : "other";
-      else if (/^(url|index-url|extra-index-url)$/.test(kv[1]) && !allPypi(strings)) return true;
-      // find-links, and an inline list of indexes ([tool.uv] index = [...], [tool.poetry] source = [...]), are not read.
-      if (/^(find-links|index|source)$/.test(kv[1])) return true;
-    }
-    return entries.some((e) => !e.explicit && (e.url ? e.url === "other" : !/^pypi$/i.test(String(e.name))));
+    const base = path.basename(file).replace(/^\.pdm/, "pdm");
+    return PY_INDEX_LISTS[base] ? tomlIndexesPrivate(base, lines, pinned) : pipOptionsPrivate(file, lines);
   });
+  return { index, pinned };
 }
 
 /** Why no Maven package is sent: the checkout names a repository or mirror that is not Maven Central. Null when none. */
@@ -675,7 +714,11 @@ function isPrivate(p, ctx) {
   }
   if (p.ecosystem === "cargo") return !p.source ? "a path or workspace crate" : (isCratesIo(p.source) ? null : "not from crates.io");
   // A lockfile that names the index of a package decides it; the indexes of the checkout decide a package without a source.
-  if (p.ecosystem === "pypi") return p.source ? pypiSourcePrivate(p.source) : (ctx.pypiIndex ? "the checkout configures another package index" : null);
+  if (p.ecosystem === "pypi") {
+    if (p.source) return pypiSourcePrivate(p.source);
+    if (ctx.pypi.index) return "the checkout configures another package index";
+    return ctx.pypi.pinned.has(pyName(p.name)) ? "[tool.uv.sources] pins it to an index that is not PyPI" : null;
+  }
   if (p.ecosystem === "maven") return p.source === "system" ? "a system-scope file" : ctx.maven || null;
   if (p.ecosystem === "rubygems") return /^gem( https?:\/\/rubygems\.org\/?)+$/.test(p.source) ? null : "not from rubygems.org";
   if (p.ecosystem === "packagist") return p.source !== "packagist" ? "not from Packagist" : (/^dev-|-dev$/.test(p.version) ? "a branch, not a release" : null);
@@ -699,7 +742,7 @@ function collect(opts) {
   const src = { repo: opts.repo, acceptLinks: Boolean(opts.acceptSymlinks) };
   const { direct, dev } = directNames(src, files);
   const ctx = { userPrivate: opts.private, publicHost: opts.publicHost, npm: npmPrivate(src, files), maven: mavenPrivate(src, files), nuget: nugetPrivate(src, files),
-    pypiIndex: pypiPrivate(src, files) };
+    pypi: pypiPrivate(src, files) };
   const own = ownNames(src, files);
   const ownFound = new Set();
   const seen = new Map();
@@ -720,6 +763,8 @@ function collect(opts) {
       const first = !seen.has(key);
       const entry = seen.get(key) || { ...p, lockfiles: [], direct: false, dev: true };
       entry.lockfiles.push(file);
+      // Each copy is decided with its own source: a copy without a source must not make a private copy public.
+      entry.reason = entry.reason || isPrivate(p, ctx);
       entry.direct = entry.direct || p.direct === true || direct.has(`${p.ecosystem} ${p.name}`);
       // A dev package in every lockfile that holds it; one production use makes it production.
       const isDev = p.dev === true || dev.has(`${p.ecosystem} ${p.name}`);
@@ -733,7 +778,11 @@ function collect(opts) {
     const newest = images.sort((x, y) => y.localeCompare(x, undefined, { numeric: true }))[0];
     for (const p of seen.values()) if (p.ecosystem === "go" && p.name === "stdlib") { p.go_mod = p.version; p.version = newest; p.from = "Dockerfile"; delete p.minimum; }
   }
-  const packages = [...seen.values()].map((p) => ({ ...p, private: isPrivate(p, ctx) }));
+  // The Go stdlib is decided after the Dockerfile: its reason is the build toolchain, not its name.
+  const packages = [...seen.values()].map(({ reason, ...p }) => ({ ...p, private: p.ecosystem === "go" && p.name === "stdlib" ? isPrivate(p, ctx) : reason }));
+  // A name that one copy shows to be private is private in every copy and version: the name must not be sent.
+  const privateNames = new Map(packages.filter((p) => p.private && !(p.ecosystem === "go" && p.name === "stdlib")).map((p) => [`${p.ecosystem} ${p.name}`, p.private]));
+  for (const p of packages) if (!p.private && privateNames.has(`${p.ecosystem} ${p.name}`)) p.private = `another copy is private: ${privateNames.get(`${p.ecosystem} ${p.name}`)}`;
   return { lockfiles, packages, own: [...ownFound].sort() };
 }
 
