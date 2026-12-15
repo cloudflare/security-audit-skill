@@ -724,16 +724,27 @@ function writeEntry(opts) {
   return 0;
 }
 
+// The severity of a finding for the variant search: the severity of the second check when it gives one.
+const variantSeverityOf = (f) => gate.SEVERITIES.indexOf(f.check && gate.SEVERITIES.includes(f.check.severity) ? f.check.severity : f.severity);
+
+/**
+ * The findings that need a variant search (UNIT-REVIEW.md, `Variant search`): a confirmed finding of severity `floor` or
+ * above, or a high or critical one that the second check did not read; the severity of the check counts. The final
+ * report uses the same rule to name a variant search that did not run as a gap.
+ */
+function variantFindings(findings, floor = VARIANTS.severity) {
+  const min = gate.SEVERITIES.indexOf(floor);
+  if (min < 0) throw new Error("--variant-severity: critical, high, medium, or low");
+  return findings.filter((f) => variantSeverityOf(f) >= min
+    && (f.check ? f.check.verdict === "confirmed" : variantSeverityOf(f) >= gate.SEVERITIES.indexOf("high")));
+}
+
 function writeVariants(opts) {
   const report = readJson(opts.report, "report");
   const plan = opts.plan ? readJson(opts.plan, "plan") : { units: [] };
-  const floor = gate.SEVERITIES.indexOf(opts.variantSeverity);
-  if (floor < 0) throw new Error("--variant-severity: critical, high, medium, or low");
   const all = [...(report.findings || []), ...knownFindings(opts)];
-  // A confirmed finding, or a high or critical one that the second check did not read; the severity of the check counts.
-  const severity = (f) => gate.SEVERITIES.indexOf(f.check && gate.SEVERITIES.includes(f.check.severity) ? f.check.severity : f.severity);
-  const eligible = all.filter((f) => severity(f) >= floor
-    && (f.check ? f.check.verdict === "confirmed" : severity(f) >= gate.SEVERITIES.indexOf("high")));
+  const severity = variantSeverityOf;
+  const eligible = variantFindings(all, opts.variantSeverity);
   const chosen = eligible.map((f, order) => ({ f, order }))
     .sort((a, b) => severity(b.f) - severity(a.f) || gate.CONFIDENCES.indexOf(b.f.confidence) - gate.CONFIDENCES.indexOf(a.f.confidence) || a.order - b.order)
     .slice(0, opts.maxVariants).map((x) => x.f);
@@ -749,7 +760,7 @@ function writeVariants(opts) {
     index.push({ name, items: [], source: f.id });
   });
   const reason = chosen.length ? null : `no confirmed finding of severity ${opts.variantSeverity} or above and no unchecked high or critical finding`;
-  fs.writeFileSync(path.join(opts.out, "items.json"), `${JSON.stringify({ version: 1, kind: "variants", ...(reason ? { reason } : {}), known: opts.known.map((x) => path.resolve(x)), report: path.resolve(opts.report), context: opts.context.map((d) => ({ name: contextName(d), dir: path.resolve(d) })), packets: index }, null, 2)}\n`);
+  fs.writeFileSync(path.join(opts.out, "items.json"), `${JSON.stringify({ version: 1, kind: "variants", severity: opts.variantSeverity, ...(reason ? { reason } : {}), known: opts.known.map((x) => path.resolve(x)), report: path.resolve(opts.report), context: opts.context.map((d) => ({ name: contextName(d), dir: path.resolve(d) })), packets: index }, null, 2)}\n`);
   process.stderr.write(`cross-unit: ${index.length} variant prompt${index.length === 1 ? "" : "s"}, one for each confirmed finding of severity ${opts.variantSeverity} or above and each unchecked high or critical finding${eligible.length > chosen.length ? `; ${eligible.length - chosen.length} more over the limit of ${opts.maxVariants} (--max-variants)` : ""} (${opts.out})\n`);
   return 0;
 }
@@ -1404,4 +1415,4 @@ function main(argv) {
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
 module.exports = { ADVISORIES, CHAINS, advisorySeverity, chosenAdvisories, writeChains, DEP_PARSERS, DEP_SOURCES, dependencySources, fetchablePackages, depSourceCommands, depSourceLines, formOutliers, sourceDirs, namedPackages, packageIndex, parserCandidates, replyFiles, writeDepParsers, writeDepSources,
-  ENTRY_GROUPS, ENTRY_UNITS, HISTORY, INVARIANTS, VARIANTS, advisoryItems, historySeeds, statedInvariants, spreadItems, writeHistory, ENTRY_MARKER, entryGroups, writeEntry, writeVariants, DATA_MARKER, LIFECYCLE_CLASSES, LIFECYCLE_MARKER, classBlock, lifecycleClasses, writeLifecycle, EXIT_MISSING, LINE, chunk, collectItems, itemBlocks, mergeReplies, parseArgs, renderPacket, unresolvedItems, writePackets };
+  ENTRY_GROUPS, ENTRY_UNITS, HISTORY, INVARIANTS, VARIANTS, variantFindings, advisoryItems, historySeeds, statedInvariants, spreadItems, writeHistory, ENTRY_MARKER, entryGroups, writeEntry, writeVariants, DATA_MARKER, LIFECYCLE_CLASSES, LIFECYCLE_MARKER, classBlock, lifecycleClasses, writeLifecycle, EXIT_MISSING, LINE, chunk, collectItems, itemBlocks, mergeReplies, parseArgs, renderPacket, unresolvedItems, writePackets };
