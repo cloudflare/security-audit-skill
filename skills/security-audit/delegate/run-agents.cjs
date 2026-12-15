@@ -533,7 +533,15 @@ async function runAll(opts) {
         if (denied.length) { log(opts, `${name}: STOPPED, a tool outside the allowed set ran (${denied.map((c) => c.tool).join(", ")}); the reply is not saved`); break; }
         // A reply that holds no result object that the merge can read (for example {"error": ...}, or JSON that is cut
         // off or broken) is not a review: it is no reply, and it is retried. Its text stays in raw/ for debugging.
-        if (reply.text !== undefined) {
+        // A process that exited nonzero or was killed did not finish: its output is not a reply.
+        if (run.killed || run.code !== 0) {
+          if (reply.text !== undefined) {
+            const kept = `${raw.replace(/\.jsonl$/, "")}.unfinished.txt`;
+            fs.writeFileSync(kept, reply.text);
+            reply.error = `the agent process ${run.killed ? "was killed at the time limit" : `exited ${run.code}`}; the text is in ${path.relative(opts.replies, kept)}`;
+            delete reply.text;
+          }
+        } else if (reply.text !== undefined) {
           const why = invalidReply(reply.text);
           if (why) {
             const kept = `${raw.replace(/\.jsonl$/, "")}.invalid.txt`;
@@ -718,6 +726,8 @@ async function runSelfTest(opts, probes) {
   // The cause of a harness that did not start (for example a read-only state directory in a sandbox) is in its stderr.
   const errLine = (problems.length || unverified.length) && (reply.error || !ran.length) ? firstErrorLine(raw) : "";
   if (errLine) (problems.length ? problems : unverified).push(`first line of the agent's stderr (${path.basename(raw)}.err): ${errLine}`);
+  if (run.killed) problems.push("the agent process was killed at the time limit");
+  else if (run.code !== 0) problems.push(`the agent process exited ${run.code}`);
   const isolation = unverified.length ? `tool isolation unverified: ${unverified.join("; ")}` : "";
   const status = problems.length ? `FAILED: ${[...problems, ...(isolation ? [isolation] : [])].join("; ")}` : isolation || "passed";
   for (const note of notes) log(opts, `${opts.harness}: ${note}.`);
