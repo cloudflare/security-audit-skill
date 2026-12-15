@@ -560,6 +560,25 @@ test("an unpacked archive keeps no symbolic link, FIFO, or other special file", 
   assert.equal(fs.existsSync(path.join(work, "outside")), false);
 });
 
+test("--outdated: a change of the left-most non-zero part is major for Cargo, npm, and Composer; PyPI and the others keep major.minor", async () => {
+  const { behindOf } = require("./scan-deps.cjs");
+  const cases = [
+    ["cargo", "0.12.0", "0.18.1", "major"], ["cargo", "0.0.3", "0.0.4", "major"], ["cargo", "0.12.0", "0.12.5", "patch"], ["cargo", "1.2.0", "1.5.0", "minor"], ["cargo", "1.2.0", "2.0.0", "major"],
+    ["npm", "0.4.1", "0.5.0", "major"], ["npm", "0.0.1", "0.0.2", "major"], ["npm", "0.0.1", "0.1.0", "major"], ["npm", "1.0.0", "1.0.1", "patch"],
+    ["packagist", "0.3.0", "0.4.0", "major"], ["packagist", "0.0.3", "0.0.4", "major"],
+    ["pub", "0.1.2", "0.2.0", "major"], ["pub", "0.0.1", "0.0.2", "patch"],
+    ["pypi", "0.12.0", "0.18.0", "minor"], ["pypi", "0.0.3", "0.0.4", "patch"], ["go", "v0.12.0", "v0.18.0", "minor"], ["rubygems", "0.9.0", "1.0.0", "major"],
+    ["npm", "1.0.0/../x", "2.0.0", "major"], ["npm", "latest", "2.0.0", "unknown"],
+  ];
+  for (const [eco, from, to, want] of cases) assert.equal(behindOf(eco, from, to), want, `${eco} ${from} -> ${to}`);
+  // In the report: libgit2-sys 0.12 -> 0.18 is major.
+  const repo = repoWith({ "Cargo.toml": "[dependencies]\nlibgit2-sys = \"0.12\"\n", "Cargo.lock": "[[package]]\nname = \"libgit2-sys\"\nversion = \"0.12.26+1.3.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n" });
+  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => ({ crate: { max_stable_version: "0.18.1+1.9.0" } }) });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--outdated", "--yes"]), fakeFetch), 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).outdated.map((o) => [o.package, o.behind]), [["libgit2-sys", "major"]]);
+});
+
 test("--outdated with a strange locked version asks by name and completes (exit 0)", async () => {
   const repo = repoWith({ "package.json": JSON.stringify({ dependencies: { a: "1" } }), "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/a": { version: "1.0.0/../x" } } }) });
   const asked = [];

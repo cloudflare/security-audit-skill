@@ -23,7 +23,9 @@
  *   --out <dir>           deps.json and deps.md
  *   --advisories          ask OSV (api.osv.dev) for advisories of the locked versions
  *   --outdated            ask the public registry of each ecosystem for the latest release of each direct dependency.
- *                         Swift has no public registry: Swift packages are not checked.
+ *                         Swift has no public registry: Swift packages are not checked. "major" is a breaking update:
+ *                         for Cargo, npm, and Composer also a change of the left-most non-zero part (0.12 -> 0.18,
+ *                         0.0.3 -> 0.0.4); for Dart pub a 0.x minor change.
  *   --fetch-sources <dir> download and unpack the source of each package that has an advisory (registry archives;
  *                         no install script runs), for the agents of the reachability check. Maven: the -sources.jar
  *                         of Maven Central (some artifacts have none). PHP: the dist archive that Packagist names
@@ -742,7 +744,23 @@ async function packagistVersions(fetch, name) {
   });
 }
 
-function majorOf(v) { const m = /^v?(\d+)(?:\.(\d+))?/.exec(String(v)); return m ? [Number(m[1]), Number(m[2] || 0)] : null; }
+function majorOf(v) { const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(v)); return m ? [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)] : null; }
+
+// The ecosystems whose version ranges treat a change of the left-most non-zero part as breaking (the caret rule of
+// Cargo, npm, and Composer): 0.12 -> 0.18 and 0.0.3 -> 0.0.4 are major. Dart pub applies it to 0.x minor only
+// (^0.1.2 is <0.2.0, ^0.0.1 is <0.1.0). The other ecosystems (PyPI, Maven, RubyGems, NuGet, Go, Hex) keep major.minor.
+const CARET = Object.freeze({ cargo: 2, npm: 2, packagist: 2, pub: 1 });
+
+/** How far the locked version is behind the latest: major (a breaking update for the ecosystem), minor, patch, or unknown. */
+function behindOf(ecosystem, version, latestVersion) {
+  const [a, b] = [majorOf(version), majorOf(latestVersion)];
+  if (!a || !b) return "unknown";
+  if (b[0] > a[0]) return "major";
+  const zeros = Object.prototype.hasOwnProperty.call(CARET, ecosystem) ? CARET[ecosystem] : 0;
+  if (b[0] === a[0] && a[0] === 0 && zeros >= 1 && b[1] > a[1]) return "major";
+  if (b[0] === a[0] && a[0] === 0 && zeros >= 2 && a[1] === 0 && b[1] === 0 && b[2] > a[2]) return "major";
+  return b[0] === a[0] && b[1] > a[1] ? "minor" : "patch";
+}
 
 async function outdated(fetch, packages) {
   const out = [];
@@ -753,8 +771,7 @@ async function outdated(fetch, packages) {
       let v;
       try { v = await latest(fetch, p); } catch (error) { failed.push(`${p.name}: ${error.message.slice(0, 100)}`); continue; }
       if (!v || v === p.version || `v${v}` === p.version) continue;
-      const [a, b] = [majorOf(p.version), majorOf(v)];
-      out.push({ ecosystem: p.ecosystem, package: p.name, version: p.version, latest: v, behind: a && b ? (b[0] > a[0] ? "major" : b[1] > a[1] ? "minor" : "patch") : "unknown", dev: p.dev });
+      out.push({ ecosystem: p.ecosystem, package: p.name, version: p.version, latest: v, behind: behindOf(p.ecosystem, p.version, v), dev: p.dev });
     }
   }));
   out.sort((x, y) => ["major", "minor", "patch", "unknown"].indexOf(x.behind) - ["major", "minor", "patch", "unknown"].indexOf(y.behind) || (x.package < y.package ? -1 : 1));
@@ -989,5 +1006,5 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { EXIT, archiveSizes, archiveUrl, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, isPrivate, jsonc, latest, mixLock, npmLock, nugetLock, packageResolved, parseArgs,
+module.exports = { EXIT, archiveSizes, archiveUrl, behindOf, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, isPrivate, jsonc, latest, mixLock, npmLock, nugetLock, packageResolved, parseArgs,
   pnpmLock, pomXml, pubspecLock, render, requirements, run, sizeText, tomlPackages, yarnLock };

@@ -30,6 +30,8 @@
  * Exit status: 0 the audit is complete. 3 the report is written, and it names gaps (units not reviewed, steps not
  * run, prompts without a reply, findings without a second check, by step, a lockfile that the dependency check could
  * not read, code that the checkout does not hold: plan.json `checkout`, except a shallow clone, which is a note). 2 bad arguments, or no merged unit review in --out.
+ * The variant search is a gap when it did not run and a finding needs it (UNIT-REVIEW.md, `Variant search`: a confirmed
+ * finding of medium or above, or an unchecked high or critical one). Else a step that did not run is listed as "not run".
  * A step whose script ran and wrote no prompt (its items.json has no packets) is listed as "ran, nothing to do", with
  * the reason that items.json gives, not as "not run".
  * With a scope (findings.json `scope`), a finding of a pass at a file outside it is not in the report; the header counts them.
@@ -43,6 +45,7 @@ const gate = require("../diff-review/gate.cjs");
 const units = require("./merge-units.cjs");
 const planner = require("./plan-units.cjs");
 const targetFiles = require("../target-files.cjs");
+const crossUnit = require("./cross-unit.cjs");
 
 const EXIT_GAPS = 3;
 // The steps of a full audit, as `kind` of cross-unit.json (the dependency check also has deps.json).
@@ -243,6 +246,16 @@ function build(opts) {
   for (const d of depsFiles) for (const l of d.lockfiles || []) if (l && l.file && (l.error || l.packages === 0) && !unread.has(l.file)) unread.set(l.file, l.error || "");
   for (const [file, error] of unread) gaps.push(`The dependency check read no package from ${file}${error ? ` (${gate.cleanText(error, 200)})` : ""}.`);
   for (const [kind, label, required] of STEPS) if (required && !kinds.has(kind)) gaps.push(`The ${label} did not run.`);
+  // The variant search is required when a finding of the steps before it needs one (UNIT-REVIEW.md, `Variant search`):
+  // a confirmed finding of medium or above (or the --variant-severity of its script, items.json `severity`), or an
+  // unchecked high or critical one. Without its merged pass it is a gap, also when its script ran before the finding.
+  const floors = itemsFiles.filter((i) => i.kind === "variants").map((i) => i.severity).filter((x) => gate.SEVERITIES.includes(x));
+  const floor = floors.length ? floors.reduce((a, b) => (gate.SEVERITIES.indexOf(b) < gate.SEVERITIES.indexOf(a) ? b : a)) : crossUnit.VARIANTS.severity;
+  const needVariants = kinds.has("variants") ? [] : crossUnit.variantFindings(all.filter((x) => !["variant search", "chain step"].includes(x.step)), floor);
+  if (needVariants.length) {
+    const ids = needVariants.map((x) => x.id);
+    gaps.push(`The variant search did not run: ${ids.length} finding${ids.length === 1 ? " needs" : "s need"} it (UNIT-REVIEW.md, Variant search): ${ids.slice(0, 10).join(", ")}${ids.length > 10 ? `, and ${ids.length - 10} more` : ""}.`);
+  }
   // The code that the checkout does not hold (plan.json `checkout`, in findings.json of the merge).
   gaps.push(...planner.checkoutGaps(unit.data.checkout));
   for (const p of passes) if ((p.data.missing || []).length) gaps.push(`${p.data.missing.length} prompts of the ${p.data.kind} have no reply.`);
@@ -252,7 +265,7 @@ function build(opts) {
   const notRun = [];
   const nothingToDo = [];
   for (const [k, label, required] of STEPS) {
-    if (required || kinds.has(k)) continue;
+    if (required || kinds.has(k) || (k === "variants" && needVariants.length)) continue;
     // Nothing to do only when no run of the script for this step wrote a prompt.
     const records = itemsFiles.filter((i) => i.kind === k);
     const empty = records.length && records.every((i) => !i.packets.length) ? records[0] : null;

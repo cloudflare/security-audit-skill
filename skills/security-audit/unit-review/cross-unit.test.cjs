@@ -334,6 +334,10 @@ test("variants: confirmed findings of medium or above and unchecked high ones, b
   assert.deepEqual(run("v2", ["--max-variants", "2"]), ["F-000000000f", "F-000000000d"]);
   assert.deepEqual(run("v3", ["--variant-severity", "high"]), ["F-000000000f", "F-000000000d"]);
   assert.deepEqual(run("v4", ["--variant-severity", "low"]), ["F-000000000f", "F-000000000d", "F-000000000b", "F-000000000a", "F-0000000010"]);
+  // items.json names the floor, so that the final report applies the same rule (variantFindings).
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "v3", "items.json"), "utf8")).severity, "high");
+  const { variantFindings } = require("./cross-unit.cjs");
+  assert.deepEqual(variantFindings(findings).map((x) => x.id).sort(), ["F-000000000a", "F-000000000b", "F-000000000d", "F-000000000f"]);
 });
 
 test("a candidate id with another letter (R-1) is read as a candidate, not rejected", () => {

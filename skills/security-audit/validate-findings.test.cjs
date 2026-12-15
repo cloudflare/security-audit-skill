@@ -734,6 +734,16 @@ test("CLI rejects an argument list that is not one input path", () => {
   });
 });
 
+test("a unit-review findings.json gets a clear error; another object stays a type error; the usage names six-phase files", () => {
+  const unitReview = { commit: "abc", summary: { units: { total: 1, reviewed: 1, failed: 0 } }, findings: [] };
+  assert.deepEqual(validateDocument(unitReview, schema), ["$: this is a unit-review findings.json (an object); the validators check the files of a six-phase audit (findings.json is a top-level array)"]);
+  const result = runCli(JSON.stringify(unitReview));
+  assert.equal(result.status, 1, cliOutput(result));
+  assert.match(result.stderr, /^ERROR: \$: this is a unit-review findings\.json/m);
+  assert.deepEqual(validateDocument({ findings: [] }, schema), ["$: expected array, got object"]);
+  assert.match(runValidator([]).stderr, /six-phase audit: a top-level array\. The\nfindings\.json of a unit review is an object/);
+});
+
 test("--repo accepts locations that exist in the repository", () => {
   withRepository(sourceFiles(), (repository) => {
     assert.deepEqual(validateDocument([confirmed()], schema, repository), []);

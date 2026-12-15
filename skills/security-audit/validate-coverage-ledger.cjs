@@ -103,6 +103,7 @@ const USAGE = [
   "  SECURITY_AUDIT_UNSAFE_OPEN=1 has the same effect.",
   "  Each local check artifact must be an existing regular file. The validator",
   "  resolves artifact paths against the directory of the ledger file.",
+  "  It checks the coverage ledger of a six-phase audit. A unit review writes no coverage ledger.",
 ].join("\n");
 
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
