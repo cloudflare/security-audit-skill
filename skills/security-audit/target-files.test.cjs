@@ -224,11 +224,11 @@ test("scan-deps: a registry configuration that cannot be read makes its ecosyste
   git(repo, "init", "-q");
   git(repo, "add", "-A");
   const { packages } = collect(parseArgs(["--repo", repo, "--out", base, "--accept-symlinks"]));
-  assert.match(packages.find((p) => p.name === "left-pad").private, /an \.npmrc sets a registry/);
+  assert.match(packages.find((p) => p.name === "left-pad").private, /an \.npmrc or \.yarnrc sets a registry/);
   assert.match(packages.find((p) => p.name === "requests").private, /another package index/);
   // --skip-symlinks: the linked configurations are not read, and the ecosystems stay private.
   const skipped = collect(parseArgs(["--repo", repo, "--out", base, "--skip-symlinks"])).packages;
-  assert.match(skipped.find((p) => p.name === "left-pad").private, /an \.npmrc sets a registry/);
+  assert.match(skipped.find((p) => p.name === "left-pad").private, /an \.npmrc or \.yarnrc sets a registry/);
   assert.match(skipped.find((p) => p.name === "requests").private, /another package index/);
 });
 

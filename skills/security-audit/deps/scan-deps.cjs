@@ -47,10 +47,10 @@
  *                         ecosystem private)
  *   --help                print this text
  *
- * Only public packages are sent: npm packages outside a scope or a registry that an .npmrc maps elsewhere, Go
- * modules on a public host and not in GOPRIVATE, crates from crates.io, Python packages when no other index is
- * configured, Maven and Gradle packages when each repository and mirror that the checkout names is Maven Central
- * (google(), gradlePluginPortal(), mavenLocal() are not; a Gradle lockfile needs a visible repositories block), gems
+ * Only public packages are sent: npm packages outside a scope or a registry that an .npmrc, .yarnrc, or .yarnrc.yml
+ * maps elsewhere, Go modules on a public host and not in GOPRIVATE, crates from crates.io, Python packages from PyPI when
+ * no other index is configured, Maven and Gradle packages when each repository and mirror that the checkout names is
+ * Maven Central (google(), gradlePluginPortal(), mavenLocal() are not; a Gradle lockfile needs a visible repositories block), gems
  * of a GEM section whose only remote is rubygems.org, Composer packages that Packagist served (notification-url;
  * a path, VCS, or private repository package is not), NuGet packages when no NuGet.config names another package
  * source, Dart packages hosted on pub.dev, Swift packages at a release version on a public git host, and Hex packages
@@ -251,7 +251,10 @@ function tomlPackages(text, ecosystem) {
   const out = [];
   for (const chunk of text.split(/^\[\[package\]\]\s*$/m).slice(1)) {
     const field = (k) => { const m = new RegExp(`^${k}\\s*=\\s*"([^"]*)"`, "m").exec(chunk); return m ? m[1] : ""; };
-    if (field("name") && field("version")) out.push({ ecosystem, name: field("name"), version: field("version"), source: field("source") || (/^source\s*=\s*\{[^}]*\}/m.exec(chunk) || [""])[0] });
+    // Cargo.lock: source = "<kind>+<url>". uv.lock: source = { registry = "<index>" }. poetry.lock: a [package.source] table.
+    const table = /^\[package\.source\][ \t]*\r?\n((?:[ \t]*[^\s[].*\r?\n?)*)/m.exec(chunk);
+    const source = field("source") || (/^source\s*=\s*\{[^}]*\}/m.exec(chunk) || [""])[0] || (table ? `[package.source] ${table[1].trim().replace(/\s*\r?\n\s*/g, " ")}` : "");
+    if (field("name") && field("version")) out.push({ ecosystem, name: field("name"), version: field("version"), source });
   }
   return out;
 }
@@ -469,30 +472,116 @@ function ownNames(src, files) {
   return own;
 }
 
-/** Is an .npmrc registry value the public https://registry.npmjs.org root without credentials, query, or fragment? */
-function isPublicNpmRegistry(raw) {
+// The exact origins of the public registries. Any other origin, and a value that does not parse, is private.
+const NPM_ORIGINS = ["https://registry.npmjs.org", "https://registry.yarnpkg.com"];
+const PYPI_ORIGINS = ["https://pypi.org", "https://pypi.python.org", "https://files.pythonhosted.org"];
+const CRATES_IO = { registry: "https://github.com/rust-lang/crates.io-index", sparse: "https://index.crates.io/" };
+
+/** The parsed URL of a registry value (quotes removed) when its origin is one of `origins` and it has no credentials, else null. */
+function publicRegistryUrl(raw, origins) {
   const unquoted = String(raw || "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
   let url;
-  try { url = new URL(unquoted); } catch { return false; }
-  if (url.username || url.password) return false;
-  return url.origin === "https://registry.npmjs.org" && (url.pathname === "/" || url.pathname === "") && !url.search && !url.hash;
+  try { url = new URL(unquoted); } catch { return null; }
+  return !url.username && !url.password && origins.includes(url.origin) ? url : null;
 }
 
-/** npm scopes and registries that an .npmrc of the checkout maps away from the public registry. */
+/** Is an npm or yarn registry value the root of a public registry, without credentials, query, or fragment? */
+function isPublicNpmRegistry(raw) {
+  const url = publicRegistryUrl(raw, NPM_ORIGINS);
+  return Boolean(url) && (url.pathname === "/" || url.pathname === "") && !url.search && !url.hash;
+}
+
+/** Is a Cargo.lock source crates.io: `registry+https://github.com/rust-lang/crates.io-index` or `sparse+https://index.crates.io/`? */
+function isCratesIo(source) {
+  const m = /^(registry|sparse)\+(.*)$/.exec(source);
+  const url = m && publicRegistryUrl(m[2], [new URL(CRATES_IO[m[1]]).origin]);
+  return Boolean(url) && url.href.replace(/\/$/, "") === CRATES_IO[m[1]].replace(/\/$/, "");
+}
+
+/** Why a Python package is not public, from its lockfile source: uv.lock `source = { registry = "<index>" }`, poetry.lock `[package.source]`. */
+function pypiSourcePrivate(source) {
+  if (!source) return null; // no source in the lockfile: PyPI
+  const value = (k) => { const m = new RegExp(`(?:^|[\\s{,])${k}\\s*=\\s*"([^"]*)"`).exec(source); return m ? m[1] : undefined; };
+  // poetry.lock names an index source `type = "legacy"`; git, directory, file, and url are not an index.
+  const index = value("registry") ?? (value("type") === "legacy" ? value("url") : undefined);
+  if (index === undefined) return "not from PyPI";
+  return publicRegistryUrl(index, PYPI_ORIGINS) ? null : "from a package index that is not PyPI";
+}
+
+/** The registry settings of a .yarnrc.yml (Yarn 2+): `npmRegistryServer`, and `npmScopes.<scope>.npmRegistryServer`. */
+function yarnrcYml(text, out) {
+  let inScopes = false;
+  let scope = null;
+  let scopeIndent = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    if (/^\s*(#|$)/.test(raw)) continue;
+    const m = /^(\s*)(["']?)([^"':\s]+)\2\s*:\s*(.*?)\s*(\s#.*)?$/.exec(raw);
+    if (!m) continue;
+    const [indent, key, value] = [m[1].length, m[3], m[4]];
+    if (indent === 0) {
+      inScopes = key === "npmScopes";
+      scope = null;
+      if (key === "npmRegistryServer" && !isPublicNpmRegistry(value)) out.allPrivate = true;
+      if (inScopes && value) out.allPrivate = true; // a flow mapping is not read
+    } else if (inScopes && (scope === null || indent <= scopeIndent)) {
+      scope = `@${key.replace(/^@/, "")}`;
+      scopeIndent = indent;
+      if (value) out.scopes.add(scope); // a flow mapping is not read
+    } else if (scope && key === "npmRegistryServer" && !isPublicNpmRegistry(value)) out.scopes.add(scope);
+  }
+}
+
+/** npm scopes and registries that an .npmrc, .yarnrc, or .yarnrc.yml of the checkout maps away from the public registry. */
 function npmPrivate(src, files) {
-  const scopes = new Set();
-  let allPrivate = false;
-  for (const file of files.filter((f) => /(^|\/)\.npmrc$/.test(f))) {
+  const out = { scopes: new Set(), allPrivate: false };
+  for (const file of files.filter((f) => /(^|\/)(\.npmrc|\.yarnrc|\.yarnrc\.yml)$/.test(f))) {
     let text;
-    try { text = read(src, file); } catch { allPrivate = true; continue; } // not read: private, never public
+    try { text = read(src, file); } catch { out.allPrivate = true; continue; } // not read: private, never public
+    if (/\.yml$/.test(file)) { yarnrcYml(text, out); continue; }
+    // .npmrc: `@scope:registry=<url>`, `registry=<url>`. .yarnrc (Yarn 1): `"@scope:registry" "<url>"`, `registry "<url>"`,
+    // and the flag forms `--registry "<url>"`, `--install.registry "<url>"`.
+    const sep = /\.yarnrc$/.test(file) ? "\\s" : "\\s*=";
     for (const line of text.split(/\r?\n/)) {
-      const scope = /^\s*(@[^:\s]+):registry\s*=\s*(\S+)/.exec(line);
-      if (scope && !isPublicNpmRegistry(scope[2])) scopes.add(scope[1]);
-      const reg = /^\s*registry\s*=\s*(\S+)/.exec(line);
-      if (reg && !isPublicNpmRegistry(reg[1])) allPrivate = true;
+      const scope = new RegExp(`^\\s*(["']?)(@[^:\\s"']+):registry\\1${sep}\\s*(\\S+)`).exec(line);
+      if (scope && !isPublicNpmRegistry(scope[3])) out.scopes.add(scope[2]);
+      const reg = new RegExp(`^\\s*(["']?)(?:--(?:[\\w-]+\\.)?)?registry\\1${sep}\\s*(\\S+)`).exec(line);
+      if (reg && !isPublicNpmRegistry(reg[2])) out.allPrivate = true;
     }
   }
-  return { scopes, allPrivate };
+  return out;
+}
+
+/**
+ * Does the checkout name a Python package index that is not PyPI? A pip `--index-url` or `index-url` (requirements, pip.conf,
+ * pyproject.toml), or a `[[tool.uv.index]]`, `[[tool.poetry.source]]`, or `[[tool.pdm.source]]` of a pyproject.toml whose
+ * url is not a public PyPI origin. A configuration that cannot be read counts as one that names another index.
+ */
+function pypiPrivate(src, files) {
+  return files.filter((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml)$/.test(f)).some((file) => {
+    let text;
+    try { text = read(src, file); } catch { return true; }
+    if (/(--(extra-)?index-url|index-url\s*=)/.test(text)) return true;
+    if (!/pyproject\.toml$/.test(file)) return false;
+    const entries = [];
+    let section = "";
+    let entry = null;
+    for (const line of text.split(/\r?\n/)) {
+      const header = /^\s*(\[\[?)\s*([^\]]+?)\s*\]\]?/.exec(line);
+      if (header) {
+        section = header[2];
+        entry = header[1] === "[[" && /^tool\.(uv\.index|poetry\.source|pdm\.source)$/.test(section) ? {} : null;
+        if (entry) entries.push(entry);
+        continue;
+      }
+      const kv = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
+      if (!kv) continue;
+      if (entry && (kv[1] === "url" || kv[1] === "name")) entry[kv[1]] = kv[2].replace(/\s+#.*$/, "");
+      // An inline array of indexes ([tool.uv] index = [...], [tool.poetry] source = [...]) is not read: private.
+      if ((section === "tool.uv" && kv[1] === "index") || (section === "tool.poetry" && kv[1] === "source")) return true;
+    }
+    // A poetry source named PyPI without a url is PyPI.
+    return entries.some((e) => (e.url === undefined ? !/^["']pypi["']$/i.test(String(e.name).trim()) : !publicRegistryUrl(e.url, PYPI_ORIGINS)));
+  });
 }
 
 /** Why no Maven package is sent: the checkout names a repository or mirror that is not Maven Central. Null when none. */
@@ -537,9 +626,9 @@ function nugetPrivate(src, files) {
 function isPrivate(p, ctx) {
   if (ctx.userPrivate.some((x) => p.name === x || p.name.startsWith(x))) return "named private by --private";
   if (p.ecosystem === "npm") {
-    if (ctx.npm.allPrivate) return "an .npmrc sets a registry that is not the public one";
+    if (ctx.npm.allPrivate) return "an .npmrc or .yarnrc sets a registry that is not the public one";
     const scope = p.name.startsWith("@") ? p.name.split("/")[0] : null;
-    if (scope && ctx.npm.scopes.has(scope)) return `an .npmrc maps ${scope} to another registry`;
+    if (scope && ctx.npm.scopes.has(scope)) return `an .npmrc or .yarnrc maps ${scope} to another registry`;
     if (p.source && !/^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//.test(p.source)) return "resolved from another source";
     if (/^(git|github|gitlab|bitbucket|file|link|workspace|https?)[:+]/.test(p.version)) return "not a registry version";
     return null;
@@ -550,8 +639,8 @@ function isPrivate(p, ctx) {
     const host = p.name.split("/")[0];
     return [...PUBLIC_GO_HOSTS, ...ctx.publicHost].includes(host) ? null : `module host ${host} is not known to be public (--public-host)`;
   }
-  if (p.ecosystem === "cargo") return !p.source || /crates\.io-index|index\.crates\.io/.test(p.source) ? (p.source ? null : "a path or workspace crate") : "not from crates.io";
-  if (p.ecosystem === "pypi") return ctx.pypiIndex ? "the checkout configures another package index" : (p.source && /git|path|directory|file/.test(p.source) ? "not from PyPI" : null);
+  if (p.ecosystem === "cargo") return !p.source ? "a path or workspace crate" : (isCratesIo(p.source) ? null : "not from crates.io");
+  if (p.ecosystem === "pypi") return ctx.pypiIndex ? "the checkout configures another package index" : pypiSourcePrivate(p.source);
   if (p.ecosystem === "maven") return p.source === "system" ? "a system-scope file" : ctx.maven || null;
   if (p.ecosystem === "rubygems") return /^gem( https?:\/\/rubygems\.org\/?)+$/.test(p.source) ? null : "not from rubygems.org";
   if (p.ecosystem === "packagist") return p.source !== "packagist" ? "not from Packagist" : (/^dev-|-dev$/.test(p.version) ? "a branch, not a release" : null);
@@ -573,11 +662,9 @@ function collect(opts) {
   const links = targetFiles.trackedLinks(opts.repo);
   if (links.length && !opts.acceptSymlinks && !opts.skipSymlinks) throw new targetFiles.LinksFound(links);
   const src = { repo: opts.repo, acceptLinks: Boolean(opts.acceptSymlinks) };
-  // A Python configuration that cannot be read counts as one that names another index.
-  const pypiIndex = (f) => { try { return /(--(extra-)?index-url|\[\[tool\.(poetry|uv)\.source\]\]|index-url\s*=)/.test(read(src, f)); } catch { return true; } };
   const { direct, dev } = directNames(src, files);
   const ctx = { userPrivate: opts.private, publicHost: opts.publicHost, npm: npmPrivate(src, files), maven: mavenPrivate(src, files), nuget: nugetPrivate(src, files),
-    pypiIndex: files.some((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pyproject\.toml)$/.test(f) && pypiIndex(f)) };
+    pypiIndex: pypiPrivate(src, files) };
   const own = ownNames(src, files);
   const ownFound = new Set();
   const seen = new Map();
