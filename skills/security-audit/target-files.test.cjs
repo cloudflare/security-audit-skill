@@ -474,6 +474,8 @@ test("readTarget without O_NOFOLLOW reads a regular file, also when lstat report
     "delete constants.O_NOFOLLOW;", "delete constants.O_NONBLOCK;", "const limitedFs = Object.create(realFs);",
     'Object.defineProperty(limitedFs, "constants", { value: Object.freeze(constants), enumerable: true });',
     'if (process.env.ZERO_DEV) for (const name of ["lstatSync", "statSync"]) limitedFs[name] = (...args) => Object.assign(realFs[name](...args), { dev: 0n });',
+    // FSTAT_CHANGE: the open descriptor reports another birth time (a swap) or no file ID.
+    'if (process.env.FSTAT_CHANGE) limitedFs.fstatSync = (...args) => Object.assign(realFs.fstatSync(...args), process.env.FSTAT_CHANGE === "ino" ? { ino: 0n } : { birthtimeNs: 1n });',
     "const load = Module._load;",
     'Module._load = function (request, ...rest) { return request === "fs" || request === "node:fs" ? limitedFs : load.call(this, request, ...rest); };',
   ].join("\n"));
@@ -486,5 +488,9 @@ test("readTarget without O_NOFOLLOW reads a regular file, also when lstat report
     const [noFollow, devZero, text] = JSON.parse(result.stdout);
     assert.deepEqual([noFollow, text], ["undefined", "hello\n"], result.stderr);
     if (zeroDev) assert.equal(devZero, true);
+  }
+  for (const [change, reason] of [["birth", "changed while it was opened"], ["ino", "on a file system that reports no file ID"]]) {
+    const result = spawnSync(process.execPath, ["--require", preload, "-e", code], { encoding: "utf8", timeout: CLI_TIMEOUT_MS, env: { ...process.env, FSTAT_CHANGE: change } });
+    assert.equal(JSON.parse(result.stdout)[2], reason, result.stderr);
   }
 });

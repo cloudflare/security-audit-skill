@@ -116,7 +116,7 @@ function openTarget(repo, rel, { acceptLinks = false } = {}) {
   const after = fs.fstatSync(fd, { bigint: true });
   if (!after.isFile() || !sameFile(after, before)) {
     fs.closeSync(fd);
-    return { skip: after.isFile() ? "changed while it was opened" : "not a regular file" };
+    return { skip: !after.isFile() ? "not a regular file" : after.ino === 0n ? "on a file system that reports no file ID" : "changed while it was opened" };
   }
   return { fd, size: Number(after.size) };
 }

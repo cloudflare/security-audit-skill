@@ -8,7 +8,9 @@
  *   for a regular file.
  * - On Windows, and on another platform without those flags when the user opts
  *   in with --unsafe-open or SECURITY_AUDIT_UNSAFE_OPEN=1: an identity check.
- *   lstat, open, fstat, lstat again; all three must name the same regular file.
+ *   lstat, open, fstat, lstat again; all three must name the same regular file
+ *   (same ino and birth time; a dev of 0, which some Windows builds report from
+ *   lstat, counts as unknown).
  * - On another platform without those flags and without the opt-in: refuse.
  *
  * A symlink input is refused unless the user opts in; then the validator reads
