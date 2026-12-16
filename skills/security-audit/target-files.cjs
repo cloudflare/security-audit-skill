@@ -10,6 +10,7 @@
 const fs = require("fs");
 const path = require("path");
 const { gitTarget, rethrowRefused } = require("./safe-git.cjs");
+const { sameFile } = require("./safe-open.cjs");
 
 // The exit status of a script that stops because the repository has tracked symbolic links.
 const EXIT_SYMLINKS = 11;
@@ -113,9 +114,9 @@ function openTarget(repo, rel, { acceptLinks = false } = {}) {
   }
   // The file that is open is the file that was checked: no swap between the lstat and the open.
   const after = fs.fstatSync(fd, { bigint: true });
-  if (!after.isFile() || after.dev !== before.dev || after.ino !== before.ino) {
+  if (!after.isFile() || !sameFile(after, before)) {
     fs.closeSync(fd);
-    return { skip: after.isFile() ? "changed while it was opened" : "not a regular file" };
+    return { skip: !after.isFile() ? "not a regular file" : after.ino === 0n ? "on a file system that reports no file ID" : "changed while it was opened" };
   }
   return { fd, size: Number(after.size) };
 }

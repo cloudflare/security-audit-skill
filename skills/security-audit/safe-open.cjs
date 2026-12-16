@@ -8,7 +8,9 @@
  *   for a regular file.
  * - On Windows, and on another platform without those flags when the user opts
  *   in with --unsafe-open or SECURITY_AUDIT_UNSAFE_OPEN=1: an identity check.
- *   lstat, open, fstat, lstat again; all three must name the same regular file.
+ *   lstat, open, fstat, lstat again; all three must name the same regular file
+ *   (same ino and birth time; a dev of 0, which some Windows builds report from
+ *   lstat, counts as unknown).
  * - On another platform without those flags and without the opt-in: refuse.
  *
  * A symlink input is refused unless the user opts in; then the validator reads
@@ -26,6 +28,12 @@ const UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Co
 const NO_LOCAL_PATH_HINT = "copy the file to a local drive, or run in WSL2 or Docker";
 
 class SafeOpenError extends Error {}
+
+// Whether two bigint stats name the same file. A file ID (ino) of 0n names no file. A dev of 0n is unknown: on Windows,
+// Node can report dev 0n from lstat and the volume serial from fstat for the same file (#240).
+function sameFile(a, b) {
+  return a.ino !== 0n && a.ino === b.ino && a.birthtimeNs === b.birthtimeNs && (a.dev === b.dev || a.dev === 0n || b.dev === 0n);
+}
 
 function quote(value) {
   return JSON.stringify(String(value)).replace(UNSAFE_CHARACTER, (character) => {
@@ -118,9 +126,9 @@ function createOpener(deps = {}) {
     } catch (error) {
       closeAndThrow(descriptor, error);
     }
-    const same = (stat) => stat.dev === before.dev && stat.ino === before.ino && stat.birthtimeNs === before.birthtimeNs;
-    // lstat reports a link as not a regular file, so !again.isFile() also refuses a link.
-    if (!after.isFile() || !again.isFile() || !same(after) || !same(again)) {
+    // lstat reports a link as not a regular file, so !again.isFile() also refuses a link. The two lstat calls must
+    // also agree on dev.
+    if (!after.isFile() || !again.isFile() || !sameFile(after, before) || !sameFile(again, before) || again.dev !== before.dev) {
       closeAndThrow(descriptor, new SafeOpenError(`${label} changed while it was opened`));
     }
     return descriptor;
@@ -159,4 +167,5 @@ module.exports = {
   UNSAFE_OPEN_ENV,
   createOpener,
   openWithoutFollowing: defaultOpener.openWithoutFollowing,
+  sameFile,
 };
