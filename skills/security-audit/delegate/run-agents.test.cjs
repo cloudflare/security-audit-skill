@@ -230,6 +230,18 @@ test("--self-test: an agent process that exited nonzero fails the self-test, eve
   assert.match(r.stderr, /self-test: FAILED: the agent process exited 3/);
 });
 
+test("an agent ended by a signal other than the time limit is named by the signal, not as exit null", { skip: process.platform === "win32" }, () => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-signal-"));
+  const agent = path.join(dir, "agent.sh");
+  fs.writeFileSync(agent, "#!/bin/sh\nprintf '1 failed\\n2 failed\\n3 failed\\n4 ok\\n5 read_file\\n6 failed\\n'\nkill -TERM $$\n", { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `exec ${agent} {prompt_file}`, "--self-test", "--yes",
+    "--replies", path.join(dir, "r"), "--repo", dir], { encoding: "utf8" });
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /the agent process was ended by SIGTERM/);
+  assert.doesNotMatch(r.stderr, /exited null/);
+});
+
 test("--self-test: an agent that reads through its shell must report step 4 (the read in the repository) as ok", () => {
   const { spawnSync } = require("node:child_process");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-read-"));

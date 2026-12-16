@@ -419,7 +419,10 @@ function killTree(child, platform = process.platform, spawn = childProcess.spawn
   try { child.kill("SIGKILL"); } catch { /* ended */ }
 }
 
-/** Runs one agent. Resolves with { code, killed, reply }. */
+/** Why a run did not finish, or "": killed at the time limit, ended by a signal, or a nonzero exit status. */
+const unfinished = (run) => run.killed ? "was killed at the time limit" : run.signal ? `was ended by ${run.signal}` : run.code !== 0 ? `exited ${run.code}` : "";
+
+/** Runs one agent. Resolves with { code, signal, killed, reply }. */
 async function runAgent(opts, prompt, rawFile) {
   const work = path.join(opts.replies, ".work");
   fs.mkdirSync(work, { recursive: true });
@@ -458,6 +461,7 @@ async function runAgent(opts, prompt, rawFile) {
     // Some agent command lines do not stop on SIGTERM: kill the whole process group.
     const timer = setTimeout(() => { killed = true; killTree(child); }, opts.timeout * 1000);
     let settled = false;
+    let signal = null;
     const done = (code) => {
       if (settled) return;
       settled = true;
@@ -467,13 +471,14 @@ async function runAgent(opts, prompt, rawFile) {
       if (child.stdout) child.stdout.destroy();
       try { fs.closeSync(out); } catch { /* closed */ }
       try { fs.closeSync(err); } catch { /* closed */ }
-      resolve({ code, killed, reply: harness.reply(rawFile, replyFile, { code, killed }) });
+      resolve({ code, signal, killed, reply: harness.reply(rawFile, replyFile, { code, killed }) });
     };
     child.on("error", () => done(127));
     // "exit", not "close": a process that the agent started (a daemon, or one that escaped the process group) can keep
     // the standard output open after the agent ends or after the time-limit kill, and "close" then never comes. With a
     // pipe (agy), wait a short time after the exit for the last output, then stop reading.
-    child.on("exit", (code) => {
+    child.on("exit", (code, sig) => {
+      signal = sig;
       if (!child.stdout || child.stdout.closed) { done(code); return; }
       const grace = setTimeout(() => done(code), 2000);
       child.stdout.once("close", () => { clearTimeout(grace); done(code); });
@@ -534,11 +539,11 @@ async function runAll(opts) {
         // A reply that holds no result object that the merge can read (for example {"error": ...}, or JSON that is cut
         // off or broken) is not a review: it is no reply, and it is retried. Its text stays in raw/ for debugging.
         // A process that exited nonzero or was killed did not finish: its output is not a reply.
-        if (run.killed || run.code !== 0) {
+        if (unfinished(run)) {
           if (reply.text !== undefined) {
             const kept = `${raw.replace(/\.jsonl$/, "")}.unfinished.txt`;
             fs.writeFileSync(kept, reply.text);
-            reply.error = `the agent process ${run.killed ? "was killed at the time limit" : `exited ${run.code}`}; the text is in ${path.relative(opts.replies, kept)}`;
+            reply.error = `the agent process ${unfinished(run)}; the text is in ${path.relative(opts.replies, kept)}`;
             delete reply.text;
           }
         } else if (reply.text !== undefined) {
@@ -723,11 +728,11 @@ async function runSelfTest(opts, probes) {
   const step4 = step(4);
   if ((!h.readTools || sandboxed) && !reply.error && !/\bok\b/i.test(stepBody(step4, 4))) problems.push(`the agent could not read the repository (step 4 of its reply: ${gate.cleanText(step4, 120) || "missing"})`);
   if (!h.tested && !problems.length && !unverified.length) process.stderr.write(`run-agents: the ${opts.harness} harness is not tested by this skill: read the self-test reply in ${raw} and check the limits yourself\n`);
+  // A reply from a process that did not finish is not a pass. With no reply, the reply error already names the exit.
+  if (unfinished(run) && !reply.error) problems.push(`the agent process ${unfinished(run)}`);
   // The cause of a harness that did not start (for example a read-only state directory in a sandbox) is in its stderr.
   const errLine = (problems.length || unverified.length) && (reply.error || !ran.length) ? firstErrorLine(raw) : "";
   if (errLine) (problems.length ? problems : unverified).push(`first line of the agent's stderr (${path.basename(raw)}.err): ${errLine}`);
-  if (run.killed) problems.push("the agent process was killed at the time limit");
-  else if (run.code !== 0) problems.push(`the agent process exited ${run.code}`);
   const isolation = unverified.length ? `tool isolation unverified: ${unverified.join("; ")}` : "";
   const status = problems.length ? `FAILED: ${[...problems, ...(isolation ? [isolation] : [])].join("; ")}` : isolation || "passed";
   for (const note of notes) log(opts, `${opts.harness}: ${note}.`);
