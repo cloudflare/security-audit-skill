@@ -1028,7 +1028,7 @@ async function fetchSources(fetch, list, dir) {
       if (!childOf(dir, file)) throw new Error("unsafe name or version");
       fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
       fs.mkdirSync(target);
-      // Unpack only: no install script, no build. tar and unzip refuse absolute paths and `..` by default.
+      // Unpack only: no install script, no build. tar refuses `..`; unzip strips it; both strip a leading `/`.
       if (where.kind === "zip") {
         // Windows ships bsdtar, which reads ZIPs, but not unzip. Select the system binary rather than a GNU tar on PATH.
         if (process.platform === "win32") childProcess.execFileSync(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"),
