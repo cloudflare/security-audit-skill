@@ -235,10 +235,11 @@ test("a directory whose name starts with _ or . is not read: a discarded run in 
 test("gaps: errors of the dependency check (a failed advisory query) are gaps, not a run with nothing to do", () => {
   const dir = audit({ passes: [["", { kind: "round1", findings: [], resolutions: [], missing: [] }]] });
   fs.mkdirSync(path.join(dir, "deps"));
-  const errors = ["advisories: https://api.osv.dev/v1/querybatch: HTTP 503", "outdated: 2 lookups failed"];
+  const errors = ["advisories: https://api.osv.dev/v1/querybatch: HTTP 503", "outdated: 2 lookups failed."];
   fs.writeFileSync(path.join(dir, "deps", "deps.json"), JSON.stringify({ packages: [], lockfiles: [{ file: "package-lock.json", packages: 1 }], advisories: null, errors }));
   const r = build({ out: dir });
-  assert.deepEqual(r.gaps, errors.map((e) => `The dependency check is incomplete: ${e}.`));
+  // An error that ends in a full stop gets one, not two.
+  assert.deepEqual(r.gaps, errors.map((e) => `The dependency check is incomplete: ${e.replace(/\.$/, "")}.`));
   assert.match(render(r), /^# Security audit \(INCOMPLETE\)/);
 });
 
