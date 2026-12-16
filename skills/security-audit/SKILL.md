@@ -223,7 +223,7 @@ Static analysis establishes the source path. Sandboxed local tests resolve behav
 
 ### Respect source visibility
 
-Deployment controls, proxy behavior, provider settings, browser headers, identity policy, broker ACLs, packaging, and topology are real controls. If they are required and absent from the repository, do not assume either presence or absence. Use `needs_validation` with the exact missing fact and a safe owner-observed or local plan.
+Deployment controls, proxy behavior, provider settings, browser headers, identity policy, broker ACLs, packaging, and topology are real controls. If they are required and absent from the repository, do not assume either presence or absence. Use `needs_validation` with the exact missing fact and a safe owner-observed or local plan. A configuration that only leaves a defect off today is not such a control. When the defective path exists and a supported or documented option turns it on, that option is the missing fact: use `needs_validation` that names it, not a hardening note.
 
 ### Separate priority from certainty
 
