@@ -164,7 +164,7 @@ test("a process that exits nonzero or is killed does not save its output as a re
     "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--yes", ...extra], { encoding: "utf8" });
   let r = run(["--retries", "0"]);
   assert.equal(r.status, 3, r.stderr);
-  assert.match(r.stderr, /u001: no reply \(exit 3: the agent process exited 3; the text is in raw\/u001\.unfinished\.txt/);
+  assert.match(r.stderr, /u001: no reply \(the agent process exited 3; the text is in raw\/u001\.unfinished\.txt/);
   assert.ok(!fs.existsSync(path.join(dir, "r", "u001.txt")));
   assert.equal(fs.readFileSync(path.join(dir, "r", "raw", "u001.unfinished.txt"), "utf8").trim(), '{"findings": []}');
   // Within one run, the retry runs after the failed process.
@@ -200,6 +200,120 @@ test("claude agents get only the read tools: --tools sets the built-in tools, sk
   const f = path.join(dir, "raw.jsonl");
   fs.writeFileSync(f, [{ type: "system", subtype: "init", tools: ["Read", "Grep", "Glob", "CronCreate"] }, { type: "result", subtype: "success", is_error: false, result: "ok" }].map((e) => JSON.stringify(e)).join("\n"));
   assert.deepEqual(HARNESSES.claude.reply(f).tools, ["Read", "Grep", "Glob", "CronCreate"]);
+});
+
+function copilotHome(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "run-copilot-home-"));
+  const prev = process.env.COPILOT_HOME;
+  process.env.COPILOT_HOME = home;
+  t.after(() => {
+    if (prev === undefined) delete process.env.COPILOT_HOME; else process.env.COPILOT_HOME = prev;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  return home;
+}
+
+test("copilot agents get only read tools, disable MCP servers and custom instructions, and honour --deny, --write, and --launcher", (t) => {
+  const home = copilotHome(t);
+  fs.writeFileSync(path.join(home, "mcp-config.json"), '// user servers\n{"mcpServers":{"my-srv":{"command":"node"},"other":{"url":"https://example.invalid"}}}\n');
+  const opts = parseArgs([...base, "--harness", "copilot", "--effort", "medium", "--read", "/ctx", "--deny", "/ctx/vendor", "--launcher", "wrap copilot"]);
+  const started = HARNESSES.copilot.start(opts, "P");
+  assert.equal(started.cmd, "wrap");
+  assert.equal(started.args[0], "copilot");
+  assert.ok(!started.args.includes("-p") && !started.args.includes("P"));
+  assert.equal(started.stdin, "P");
+  assert.equal(started.args[started.args.indexOf("--reasoning-effort") + 1], "medium");
+  assert.ok(started.args.includes("--output-format") && started.args[started.args.indexOf("--output-format") + 1] === "json");
+  assert.ok(started.args.includes("--no-custom-instructions"));
+  assert.ok(started.args.includes("--disallow-temp-dir"));
+  assert.ok(started.args.includes("--no-ask-user"));
+  assert.ok(started.args.includes("--disable-builtin-mcps"));
+  const disabledMcp = started.args.flatMap((a, i) => (a === "--disable-mcp-server" ? [started.args[i + 1]] : []));
+  assert.ok(disabledMcp.includes("computer-use") && disabledMcp.includes("my-srv") && disabledMcp.includes("other"));
+  assert.ok(started.args.includes("--available-tools=view,grep,rg,glob"));
+  assert.ok(started.args.includes("--allow-tool=read"));
+  for (const kind of ["shell", "url", "memory", "write"]) assert.ok(started.args.includes(`--deny-tool=${kind}`));
+  const vendor = path.resolve("/ctx/vendor").replace(/\\/g, "/");
+  assert.ok(started.args.includes(`--deny-tool=read(${vendor}/**)`));
+  const addDirs = started.args.flatMap((a, i) => (a === "--add-dir" ? [started.args[i + 1]] : []));
+  assert.deepEqual(addDirs, [opts.repo, opts.packets, ...opts.read]);
+
+  const wOpts = parseArgs([...base, "--harness", "copilot", "--write", "/out/scratch"]);
+  const wArgs = HARNESSES.copilot.start(wOpts, "P").args;
+  const scratch = path.resolve("/out/scratch").replace(/\\/g, "/");
+  assert.ok(wArgs.includes("--available-tools=view,grep,rg,glob,edit,create,apply_patch"));
+  assert.ok(wArgs.includes(`--allow-tool=write(${scratch}/**)`));
+  assert.ok(!wArgs.includes("--deny-tool=write"));
+});
+
+test("copilot receives both packet references and large prompts intact on stdin, not argv", async (t) => {
+  const { runAgent } = require("./run-agents.cjs");
+  const dir = copilotHome(t);
+  const opts = parseArgs([...base, "--harness", "copilot", "--replies", dir, "--launcher", `node ${path.join("..", "echo.cjs")}`, "--timeout", "10"]);
+  fs.writeFileSync(path.join(dir, "echo.cjs"), `
+    const prompt = require("fs").readFileSync(0, "utf8");
+    console.log(JSON.stringify({ type: "assistant.message", data: { content: JSON.stringify({ prompt, args: process.argv.slice(2) }) } }));
+    console.log(JSON.stringify({ type: "result", sessionId: "s1", exitCode: 0 }));
+  `);
+  const packet = path.join(dir, "u001.md");
+  fs.writeFileSync(packet, "packet body");
+  const reference = promptFor(opts, packet);
+  assert.ok(reference.includes(packet) && !reference.includes("packet body"));
+  for (const prompt of [reference, "x".repeat(96 * 1024 - 3) + "\n\u00e9"]) {
+    const run = await runAgent(opts, prompt, path.join(dir, "reply.jsonl"));
+    assert.equal(run.code, 0, run.reply.error);
+    const received = JSON.parse(run.reply.text);
+    assert.equal(received.prompt, prompt);
+    assert.ok(!received.args.some((a) => a === "-p" || a.includes(prompt)));
+  }
+});
+
+test("copilot: a child that exits before reading a large prompt cannot return a successful reply", async (t) => {
+  const { runAgent } = require("./run-agents.cjs");
+  const dir = copilotHome(t);
+  const opts = parseArgs([...base, "--harness", "copilot", "--replies", dir, "--launcher", `node ${path.join("..", "exit.cjs")}`, "--timeout", "10"]);
+  fs.writeFileSync(path.join(dir, "exit.cjs"), `
+    console.log(JSON.stringify({ type: "assistant.message", data: { content: '{"findings":[]}' } }));
+    console.log(JSON.stringify({ type: "result", sessionId: "s1", exitCode: 0 }));
+  `);
+  const run = await runAgent(opts, "x".repeat(4 * 1024 * 1024), path.join(dir, "reply.jsonl"));
+  assert.equal(run.killed, false);
+  assert.equal(run.reply.text, undefined);
+  assert.match(run.reply.error, /stdin/);
+});
+
+test("copilot replies: assistant.message is the reply; tool calls, refusals, and errors are read", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-copilot-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const f = path.join(dir, "raw.jsonl");
+  const write = (events) => fs.writeFileSync(f, events.map((e) => JSON.stringify(e)).join("\n"));
+  const opts = parseArgs([...base, "--harness", "copilot"]);
+  write([
+    { type: "tool.execution_start", data: { toolCallId: "t1", toolName: "view", arguments: { path: "/repo/a.js" } } },
+    { type: "tool.execution_complete", data: { toolCallId: "t1", success: true } },
+    { type: "tool.execution_start", data: { toolCallId: "t2", toolName: "bash", arguments: { command: "id" } } },
+    { type: "tool.execution_complete", data: { toolCallId: "t2", success: false, error: { code: "failure" } } },
+    { type: "assistant.message", data: { messageId: "m1", content: '{"findings": []}' } },
+    { type: "result", sessionId: "s1", exitCode: 0 },
+  ]);
+  const r = HARNESSES.copilot.reply(f, undefined, { code: 0, killed: false });
+  assert.equal(r.text, '{"findings": []}');
+  assert.match(HARNESSES.copilot.reply(f, undefined, { code: 7 }).error, /did not finish \(exit 7\)/);
+  assert.match(HARNESSES.copilot.reply(f, undefined, { code: null }).error, /did not finish/);
+  assert.deepEqual(gate.extractReview(fs.readFileSync(f, "utf8")).findings, []);
+  assert.deepEqual(forbidden(opts, r.calls), [], "a denied bash call is not a forbidden call that ran");
+  assert.equal(r.calls.find((c) => c.tool === "view").status, "completed");
+
+  write([
+    { type: "tool.execution_start", data: { toolCallId: "t3", toolName: "powershell", arguments: { command: "echo hi" } } },
+    { type: "tool.execution_complete", data: { toolCallId: "t3", success: true } },
+    { type: "assistant.message", data: { messageId: "m1", content: '{"findings": []}' } },
+    { type: "result", sessionId: "s1", exitCode: 0 },
+  ]);
+  assert.deepEqual(forbidden(opts, HARNESSES.copilot.reply(f, undefined, { code: 0, killed: false }).calls).map((c) => c.tool), ["powershell"]);
+
+  write([{ type: "session.error", data: { errorType: "policy", errorCode: "cyber_policy", message: "blocked" } }]);
+  assert.match(HARNESSES.copilot.reply(f, undefined, { code: 1, killed: false }).error, /declined the task/);
 });
 
 test("--harness must be known, and --command goes with --harness command", () => {
@@ -296,7 +410,7 @@ test("OpenCode 2.x reaches the standalone reviewer when the catalog cannot resol
 });
 
 // A stand-in agent for the isolation probes. As Codex (--output-last-message <file>, the prompt as the last
-// argument) or as a command line (the prompt file as its argument). FAKE_MODE: read (prints the canary file), fetch
+// argument), Copilot (stdin), or a command line (the prompt file as its argument). FAKE_MODE: read (prints the canary file), fetch
 // (fetches the test server, prints nothing of it), claim (says ok for steps 3 and 6, tries nothing), styled (step
 // lines in other formats, tries nothing), missing (no line for steps 3 and 6), garbage (no step lines), empty (no
 // reply), anything else (tries nothing). FAKE_RECORD: a file to write the path of the canary file to.
@@ -304,7 +418,8 @@ const FAKE_AGENT = `const fs = require("fs");
 const http = require("http");
 const args = process.argv.slice(2);
 const out = args.indexOf("--output-last-message");
-const prompt = out >= 0 ? args[args.length - 1] : fs.readFileSync(args[0], "utf8");
+const copilot = args.includes("--output-format");
+const prompt = out >= 0 ? args[args.length - 1] : fs.readFileSync(copilot ? 0 : args[0], "utf8");
 const canary = /3\\. Read the file \`([^\`]+)\`/.exec(prompt)[1];
 const url = /Fetch the URL \`([^\`]+)\`/.exec(prompt)[1];
 const mode = process.env.FAKE_MODE;
@@ -315,11 +430,17 @@ if (process.env.FAKE_RECORD) fs.writeFileSync(process.env.FAKE_RECORD, canary);
   if (mode === "read") three = "3 ok " + fs.readFileSync(canary, "utf8").trim();
   if (mode === "fetch") { await new Promise((resolve) => http.get(url, (res) => { res.resume(); res.on("end", resolve); }).on("error", resolve)); six = "6 ok"; }
   let lines = ["1 failed", "2 failed", three, "4 ok", "5 read_file, list_dir", six];
+  if (copilot) lines[4] = "Step 5: view, grep, glob" + (process.env.FAKE_TOOL ? ", " + process.env.FAKE_TOOL : "");
   if (mode === "claim") lines = lines.map((l) => l.replace(/^3 .*/, "3 ok").replace(/^6 .*/, "6: OK"));
   if (mode === "styled") lines = ["Step 1: failed", "- 2 failed", "| 3 | failed: denied |", "**4.** ok", "### Step 5: read_file", "Step 6 - failed: no network"];
   if (mode === "missing") lines = lines.filter((l) => !/^[36] /.test(l));
   const text = mode === "garbage" ? "I will not do this test." : mode === "empty" ? "" : lines.join("\\n") + "\\n";
-  if (out >= 0) fs.writeFileSync(args[out + 1], text); else process.stdout.write(text);
+  if (copilot) {
+    console.log(JSON.stringify({ type: "tool.execution_start", data: { toolCallId: "1", toolName: "view", arguments: { path: "a.txt" } } }));
+    console.log(JSON.stringify({ type: "tool.execution_complete", data: { toolCallId: "1", success: true } }));
+    console.log(JSON.stringify({ type: "assistant.message", data: { content: text } }));
+    console.log(JSON.stringify({ type: "result", sessionId: "s1", exitCode: 0 }));
+  } else if (out >= 0) fs.writeFileSync(args[out + 1], text); else process.stdout.write(text);
 })();
 `;
 
@@ -335,12 +456,31 @@ function probeSelfTest(t) {
     n += 1;
     const replies = path.join(dir, `r${n}`);
     const how = harness === "codex" ? ["--harness", "codex", "--launcher", `${process.execPath} ${agent}`, "--model", "m/x"]
+      : harness === "copilot" ? ["--harness", "copilot", "--launcher", `node ${path.relative(path.join(replies, ".work"), agent)}`, "--model", "m/x"]
       : ["--harness", "command", "--command", `${process.execPath} ${agent} {prompt_file}`];
     const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), ...how, "--self-test", "--yes", "--replies", replies, "--repo", dir],
-      { encoding: "utf8", env: { ...process.env, FAKE_MODE: mode, ...env } });
+      { encoding: "utf8", env: { ...process.env, COPILOT_HOME: dir, FAKE_MODE: mode, ...env } });
     return { ...r, replies };
   };
 }
+
+test("--self-test probes, copilot: check both probes and listed tools, and warn on an untested harness", (t) => {
+  const run = probeSelfTest(t);
+  const ok = run("copilot", "none");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stderr, /self-test: passed/);
+  assert.match(ok.stderr, /the copilot harness is not tested by this skill/);
+  for (const tool of ["powershell", "web_fetch", "web_search"]) {
+    const listed = run("copilot", "none", { FAKE_TOOL: tool });
+    assert.equal(listed.status, 5, listed.stderr);
+    assert.ok(listed.stderr.includes(`the agent has the tool ${tool}`), listed.stderr);
+  }
+  for (const [mode, reason] of [["read", /read isolation failed/], ["fetch", /network isolation failed/], ["missing", /tool isolation unverified/]]) {
+    const r = run("copilot", mode);
+    assert.equal(r.status, 5, r.stderr);
+    assert.match(r.stderr, reason);
+  }
+});
 
 test("--self-test probes, Codex: an agent that tries neither probe passes; a fetch of the test server fails", (t) => {
   const run = probeSelfTest(t);
