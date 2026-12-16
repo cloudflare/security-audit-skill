@@ -1029,7 +1029,12 @@ async function fetchSources(fetch, list, dir) {
       fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
       fs.mkdirSync(target);
       // Unpack only: no install script, no build. tar and unzip refuse absolute paths and `..` by default.
-      if (where.kind === "zip") childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
+      if (where.kind === "zip") {
+        // Windows ships bsdtar, which reads ZIPs, but not unzip. Select the system binary rather than a GNU tar on PATH.
+        if (process.platform === "win32") childProcess.execFileSync(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"),
+          ["-xf", path.basename(file), "-C", name, "--no-same-owner", "--no-same-permissions"], { cwd: dir });
+        else childProcess.execFileSync("unzip", ["-q", file, "-d", target]);
+      }
       else if (where.kind === "tar") {
         // A .gem or a Hex tarball is a plain tar that holds the source as one inner .tar.gz.
         // Run tar from `dir` with relative names (one path segment each, from sourceDirName): GNU tar on Windows reads
