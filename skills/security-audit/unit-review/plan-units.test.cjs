@@ -182,6 +182,12 @@ test("a large data file is not reviewed and a large code file is a unit that the
   const big = p.units.find((u) => u.files.includes("src/big.c"));
   assert.deepEqual(big.files, ["src/big.c"]);
   assert.match(packet(big.id), /--- file: src\/big\.c \(8000 lines, not shown\) ---\nThis file is too large/);
+  // Naming the file with --scope reviews it, as advise.cjs recommends; scoping its directory does not.
+  const named = plan(repo, { scope: ["conf/big.json"] }).plan;
+  assert.deepEqual(Object.keys(named.files), ["conf/big.json"]);
+  assert.equal(named.skipped["large data file"], undefined);
+  const byDirectory = plan(repo, { scope: ["conf"] }).plan;
+  assert.equal(byDirectory.skipped["large data file"].count, 1);
 });
 
 test("a baseline marks the units whose files did not change", () => {
