@@ -8,13 +8,15 @@ The first part is for the people who use the skill. The second part is for the a
 
 ## For humans
 
-Ask your coding agent, in the repository you want to check:
+Ask your coding agent, and give it the path of the repository you want to check. Start the agent outside that repository: an agent that starts inside it loads the repository's own agent instructions and settings.
 
 ```
 security audit this codebase
 security review of this branch against main
 write a threat model file for this repository
 ```
+
+**Run it in a container.** The skill reads code that you may not trust, with an agent that can run commands as you. It works in a normal harness session on your machine, but we expect you to run the agent in a disposable container or VM, for example Docker or Podman (Docker in WSL2 on Windows). This is trivial to port to [Cloudflare Containers](https://developers.cloudflare.com/containers/). Mount the repository read-only, give the agent one writable output directory, allow network access only to your model provider (the kit does not do this by default; see `Network` in [Running in a container](containers/README.md#network)), and do not mount your home directory. See [Running in a container](containers/README.md).
 
 The agent picks the workflow, reads the repository, and tells you what it plans to run, how many agents, how long, and what it will cost. It asks before it starts agents, before it sends public package names to an advisory database, and before it fetches dependency source. Your code goes only to the model provider of your harness.
 
@@ -31,6 +33,8 @@ Needs: a coding agent with sub-agents (OpenCode, Claude Code, Codex, GitHub Copi
 To install it, give your agent this README and ask it to install the skill (`For agents`, `Install`).
 
 Questions and feedback: security-ai-research@cloudflare.com
+
+To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability in the skill, read [SECURITY.md](SECURITY.md).
 
 ## For agents
 
@@ -49,6 +53,7 @@ Copy the skill directory into the skills directory of your harness. Copy it, wit
 | OpenCode | `~/.config/opencode/skills/` |
 | Claude Code | `~/.claude/skills/` |
 | Codex | `~/.codex/skills/` |
+| Antigravity (`agy`) | `~/.gemini/config/skills/` |
 | GitHub Copilot | `~/.copilot/skills/` (or `.github/skills/` per repository) |
 | Pi / oh-my-pi (`omp`) | `~/.omp/agent/skills/` |
 
@@ -59,6 +64,8 @@ rm -rf "${SKILLS:?}/security-audit" && cp -rL ~/src/security-audit-skill/skills/
 ls "$SKILLS/security-audit/SKILL.md"   # check: the harness reads this file
 ```
 
+In a container, copy the skill files into the image in the same way: `containers/Dockerfile` copies them.
+
 If your harness version uses another directory, check its documentation; then start a new session and ask the agent which skills it has: `security-audit` must be in the list. To update, pull and copy again. The scripts need Node 18 or later and git; they have no other dependencies.
 
 Tested on one small repository (5 units), with `gpt-6.1-sol` and `claude-opus-5-5` at effort `medium`, every step from the unit review to the final report, reviewers started by `delegate/run-agents.cjs`:
@@ -67,8 +74,9 @@ Tested on one small repository (5 units), with `gpt-6.1-sol` and `claude-opus-5-
 |---------|---------|-------------|-----------------|-------|
 | OpenCode | 1.18.34 | done, 40 min | done, 36 min | none |
 | Claude Code | 2.1.318 | done, 19 min | done, 18 min | none |
-| Codex | 0.166.0 | done, 26 min | not tested yet | driver with `--sandbox danger-full-access`; see `DELEGATION.md` |
-| GitHub Copilot | 1.0.124-3 | not tested yet | not tested yet | `run-agents.cjs --harness copilot` (self-test passed); see `DELEGATION.md` |
+| Codex | 0.166.0 | done, 26 min | not tested yet | driver with `--sandbox danger-full-access`, only inside a container or VM; see `DELEGATION.md`. In this container kit, Codex reviewers cannot start their own sandbox (Docker blocks user namespaces), so the Codex harness does not work here yet. Use OpenCode or Claude Code in the container. |
+| Antigravity (`agy`) | - | not tested by the maintainers | not tested by the maintainers | `run-agents.cjs --harness agy`; run its self-test first and read the reply (`DELEGATION.md`) |
+| GitHub Copilot | - | not tested by the maintainers | not tested by the maintainers | `run-agents.cjs --harness copilot`; run its self-test first and read the reply (`DELEGATION.md`) |
 | Pi / oh-my-pi (`omp`) | 18.16.0 | done, 37 min | not tested yet | this run started the reviewers with `run-agents.cjs --harness opencode`; use the native OMP reviewers of `DELEGATION.md` instead |
 
 All finished runs found the same core defects. Run time and findings vary between runs.
@@ -125,7 +133,7 @@ Measured full audits (all steps that `advise.cjs` listed, one model at effort `m
 
 ### Usage
 
-Start your coding agent in (or pointed at) the codebase you want to audit, then ask it to do a security audit:
+Start your coding agent outside the codebase you want to audit, give it the path, then ask it to do a security audit:
 
 ```
 security audit this codebase
@@ -180,6 +188,7 @@ Every finding is a model's claim from reading the source, checked by a second mo
 
 ### Requirements and dependencies
 
+- Recommended for every mode: a disposable container or VM for the agent session (see `containers/`). The six-phase audit also needs a sandbox for target code, described below. A container reduces the risk but is not a hard boundary; a VM is stronger.
 - A coding agent with a model that supports tool use and parallel sub-agents (diff review mode needs tool use only, and one agent; unit review needs one read-only agent for each unit)
 - Node.js for the zero-dependency validators, the packet builder, and the gate
 - For diff review mode in CI: git history back to the merge base, and a headless agent command that can run with read-only tools
@@ -257,6 +266,8 @@ Multiple runs against the same repo are additive. The skill uses prior ledgers a
 | `validate-findings.test.cjs` | Findings-validator tests and producer-compatible fixture checks |
 | `validate-coverage-ledger.cjs` | Zero-dependency validator for `coverage-ledger.json` in Phases 1–5 |
 | `validate-coverage-ledger.test.cjs` | Coverage-ledger validator tests |
+| `safe-open.cjs` | Zero-dependency helper that both validators use to open an input file without following a link |
+| `safe-open.test.cjs` | Safe-open helper tests, with simulated Windows and other platforms |
 | `UNIT-REVIEW.md` | Unit review mode: steps, reviewer settings, incremental audit, use of the baseline in diff review, optional second check, limits |
 | `unit-review/instructions.md` | The unit reviewer's rules, two-pass method, severity scale, and output contract |
 | `unit-review/plan-units.cjs` | Zero-dependency planner: divides the files into units and writes one packet for each |

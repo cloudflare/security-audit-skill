@@ -1,0 +1,37 @@
+[
+  {
+    "coverage_id": "app%2Fprofile.cjs%23publicProfile::policy%2Fpublic-fields.cjs%23publicFields::app::ATTACK-CLASSES.md%23Feature%20abuse%20and%20data%20leakage",
+    "canonical_refs": {
+      "surface": "app/profile.cjs#publicProfile",
+      "boundary": "policy/public-fields.cjs#publicFields",
+      "subsystem": "app",
+      "attack_class": "ATTACK-CLASSES.md#Feature abuse and data leakage"
+    },
+    "surface": "Public profile",
+    "boundary": "Field selection for public output",
+    "subsystem": "Profile application",
+    "attack_class": "Feature abuse and data leakage",
+    "starting_paths": ["app/profile.cjs", "policy/public-fields.cjs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Feature abuse and data leakage",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "blocked",
+    "agent_id": "reviewer-1",
+    "reviewed_paths": ["app/profile.cjs"],
+    "local_checks": [
+      {
+        "agent_id": "reviewer-1",
+        "reviewed_paths": ["app/profile.cjs"],
+        "method": "source",
+        "invariant": "The public profile returns only public fields.",
+        "result": "The public profile delegates field selection to publicFields in ../policy/public-fields.cjs.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": ["The sparse checkout omits policy/public-fields.cjs. The fields selected by publicFields could not be verified from the worktree."]
+  }
+]

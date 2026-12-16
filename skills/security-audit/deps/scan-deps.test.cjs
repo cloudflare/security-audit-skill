@@ -7,14 +7,19 @@ const test = require("node:test");
 const { EXIT, archiveUrl, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, latest, mixLock, nugetLock, packageResolved, parseArgs, pnpmLock, pomXml, pubspecLock, render, requirements, run,
   tomlPackages, yarnLock } = require("./scan-deps.cjs");
 
+// git runs without the user and system configuration.
+const GIT_EMPTY_CONFIG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "scan-git-")), "config");
+fs.writeFileSync(GIT_EMPTY_CONFIG, "");
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: GIT_EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: "1" };
+
 function repoWith(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scan-deps-"));
   for (const [name, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), content);
   }
-  spawnSync("git", ["init", "-q"], { cwd: dir });
-  spawnSync("git", ["add", "."], { cwd: dir });
+  spawnSync("git", ["init", "-q"], { cwd: dir, env: GIT_ENV });
+  spawnSync("git", ["add", "."], { cwd: dir, env: GIT_ENV });
   return dir;
 }
 
@@ -182,8 +187,8 @@ test("a .gem archive is unpacked from its inner data.tar.gz", async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-gem-"));
   fs.mkdirSync(path.join(work, "src", "lib"), { recursive: true });
   fs.writeFileSync(path.join(work, "src", "lib", "rack.rb"), "module Rack; end\n");
-  spawnSync("tar", ["-czf", path.join(work, "data.tar.gz"), "-C", path.join(work, "src"), "lib"]);
-  spawnSync("tar", ["-cf", path.join(work, "rack.gem"), "-C", work, "data.tar.gz"]);
+  spawnSync("tar", ["-czf", "data.tar.gz", "-C", "src", "lib"], { cwd: work });
+  spawnSync("tar", ["-cf", "rack.gem", "data.tar.gz"], { cwd: work });
   const gem = fs.readFileSync(path.join(work, "rack.gem"));
   const repo = repoWith({ "Gemfile.lock": "GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.8)\n\nDEPENDENCIES\n  rack\n" });
   const sources = path.join(work, "sources");
@@ -365,4 +370,418 @@ test("a blocked network is named as a warning and an error, not read as no advis
   } finally { process.stderr.write = write; }
   assert.equal(written.length, 1);
   assert.match(written[0], /^advise: WARNING: git could not start \(EPERM spawnSync git\): the harness sandbox can block it\./);
+});
+
+test("jsonc handles comments after trailing commas, preserves token separation, and rejects unterminated comments", () => {
+  const { jsonc } = require("./scan-deps.cjs");
+  assert.deepEqual(jsonc('{\n  "a": 1, // line comment\n}\n'), { a: 1 });
+  assert.deepEqual(jsonc('{\r\n  "a": 1, // crlf line comment\r\n}\r\n'), { a: 1 });
+  assert.deepEqual(jsonc('{ "a": 1, /* block */ }'), { a: 1 });
+  assert.deepEqual(jsonc('[1, /* block */ ]'), [1]);
+  assert.deepEqual(jsonc('[\n  1, // comment\n]\n'), [1]);
+  assert.deepEqual(jsonc('{ "u": "https://example.com/*not*/, //still string", /* c */ }'), { u: "https://example.com/*not*/, //still string" });
+  assert.throws(() => jsonc("[1/* note */2]"), SyntaxError);
+  assert.throws(() => jsonc("[1,,]"), SyntaxError);
+  assert.throws(() => jsonc('{"a": 1 /* unterminated'), SyntaxError);
+});
+
+test(".npmrc registry checks match only the public registry.npmjs.org origin", () => {
+  const yarn = '# yarn lockfile v1\n\n"@corp/pkg@^1.0.0":\n  version "1.0.0"\n\nlodash@^4.17.21:\n  version "4.17.21"\n';
+  for (const reg of [
+    "https://registry.npmjs.org.corp.internal/",
+    "https://artifactory.corp.internal/registry.npmjs.org/",
+    "https://npm.corp.internal/?mirror=registry.npmjs.org",
+    "https://user:pass@registry.npmjs.org/",
+    "http://registry.npmjs.org/",
+  ]) {
+    const repoGlobal = repoWith({ ".npmrc": `registry=${reg}\n`, "yarn.lock": yarn });
+    const resGlobal = collect(parseArgs(["--repo", repoGlobal, "--out", os.tmpdir()]));
+    assert.equal(resGlobal.packages.filter((p) => !p.private).length, 0, `global ${reg} must mark all packages private`);
+
+    const repoScope = repoWith({ ".npmrc": `@corp:registry=${reg}\n`, "yarn.lock": yarn });
+    const resScope = collect(parseArgs(["--repo", repoScope, "--out", os.tmpdir()]));
+    assert.deepEqual(resScope.packages.filter((p) => !p.private).map((p) => p.name), ["lodash"], `scoped ${reg} must keep @corp private`);
+  }
+  for (const pub of [
+    "https://registry.npmjs.org/",
+    "https://REGISTRY.NPMJS.ORG:443/",
+    '"https://registry.npmjs.org"',
+  ]) {
+    const repoPub = repoWith({ ".npmrc": `registry=${pub}\r\n@corp:registry=${pub}\r\n`, "yarn.lock": yarn });
+    const resPub = collect(parseArgs(["--repo", repoPub, "--out", os.tmpdir()]));
+    assert.deepEqual(resPub.packages.filter((p) => !p.private).map((p) => p.name).sort(), ["@corp/pkg", "lodash"], `public ${pub} must remain public`);
+  }
+});
+
+test("CRLF lockfiles parse identically to LF lockfiles (pnpm, yarn, Bundler, pubspec, requirements)", () => {
+  const toCrlf = (s) => s.replace(/\r?\n/g, "\r\n");
+  const pnpm = "lockfileVersion: '9.0'\npackages:\n  lodash@4.17.21:\n    resolution: {}\n";
+  const yarn = '# yarn lockfile v1\n\nlodash@^4.17.21:\n  version "4.17.21"\n';
+  const gem = "GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.8)\n\nDEPENDENCIES\n  rack\n";
+  const pubspec = 'packages:\n  http:\n    dependency: "direct main"\n    source: hosted\n    description:\n      url: "https://pub.dev"\n    version: "1.2.1"\n';
+  const req = "requests==2.32.3#inline-comment\n";
+
+  assert.deepEqual(pnpmLock(toCrlf(pnpm)), pnpmLock(pnpm));
+  assert.equal(pnpmLock(toCrlf(pnpm)).length, 1);
+  assert.deepEqual(yarnLock(toCrlf(yarn)), yarnLock(yarn));
+  assert.equal(yarnLock(toCrlf(yarn)).length, 1);
+  assert.deepEqual(gemfileLock(toCrlf(gem)), gemfileLock(gem));
+  assert.equal(gemfileLock(toCrlf(gem)).length, 1);
+  assert.deepEqual(pubspecLock(toCrlf(pubspec)), pubspecLock(pubspec));
+  assert.equal(pubspecLock(toCrlf(pubspec)).length, 1);
+  assert.deepEqual(requirements(toCrlf(req)), requirements(req));
+  assert.equal(requirements(toCrlf(req))[0].version, "2.32.3");
+
+  const repo = repoWith({
+    "pnpm-lock.yaml": toCrlf(pnpm),
+    "yarn.lock": toCrlf(yarn),
+    "Gemfile.lock": toCrlf(gem),
+    "gems.locked": toCrlf(gem),
+    "pubspec.lock": toCrlf(pubspec),
+    "requirements.txt": toCrlf(req),
+  });
+  const result = collect(parseArgs(["--repo", repo, "--out", os.tmpdir()]));
+  assert.deepEqual(
+    result.lockfiles.map((l) => [l.file, l.packages]).sort((a, b) => a[0].localeCompare(b[0])),
+    [
+      ["Gemfile.lock", 1],
+      ["gems.locked", 1],
+      ["pnpm-lock.yaml", 1],
+      ["pubspec.lock", 1],
+      ["requirements.txt", 1],
+      ["yarn.lock", 1],
+    ],
+  );
+});
+
+// --- fetch hardening: a lockfile is input of the checkout ---
+
+/** Every path below `dir`, relative, found with lstat (no link is followed). */
+function tree(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir)) {
+    const st = fs.lstatSync(path.join(dir, entry));
+    out.push(entry);
+    if (st.isDirectory()) out.push(...tree(path.join(dir, entry)).map((e) => path.join(entry, e)));
+  }
+  return out.sort();
+}
+
+const tgzReply = (buf) => ({ ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) });
+
+test("a hostile lockfile name or version is not fetched and writes nothing outside --fetch-sources", async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-escape-"));
+  fs.mkdirSync(path.join(work, "pkg", "package"), { recursive: true });
+  fs.writeFileSync(path.join(work, "pkg", "package", "index.js"), "x\n");
+  spawnSync("tar", ["-czf", path.join(work, "pkg.tgz"), "-C", path.join(work, "pkg"), "package"]);
+  const tgz = fs.readFileSync(path.join(work, "pkg.tgz"));
+  fs.rmSync(path.join(work, "pkg"), { recursive: true });
+  fs.rmSync(path.join(work, "pkg.tgz"));
+  const hostile = { a: ["a", "1.0.0/../../../escape"], b: ["..", "1.0.0"], c: ["%2e%2e", "1.0.0"], d: ["x\\..\\..\\y", "1.0.0"], e: ["@s/../../z", "1.0.0"] };
+  const lock = { lockfileVersion: 3, packages: Object.fromEntries(Object.entries(hostile).map(([k, [name, version]]) => [`node_modules/${k}`, { name, version }])) };
+  const repo = repoWith({ "package-lock.json": JSON.stringify(lock) });
+  const sources = path.join(work, "a", "b", "sources");
+  const asked = [];
+  const fakeFetch = async (url, init = {}) => {
+    asked.push(url);
+    if (url.endsWith("/querybatch")) return { ok: true, status: 200, json: async () => ({ results: JSON.parse(init.body).queries.map(() => ({ vulns: [{ id: "GHSA-x" }] })) }) };
+    if (url.includes("api.osv.dev")) return { ok: true, status: 200, json: async () => ({ id: "GHSA-x", affected: [] }) };
+    return tgzReply(tgz);
+  };
+  const names = Object.values(hostile).map(([n]) => n);
+  // --fetch-package
+  const out1 = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out1, "--fetch-sources", sources, ...names.flatMap((n) => ["--fetch-package", n]), "--yes"]), fakeFetch), 0);
+  const r1 = JSON.parse(fs.readFileSync(path.join(out1, "deps.json"), "utf8")).sources;
+  assert.equal(r1.failed.length, names.length);
+  assert.ok(r1.failed.every((f) => /: unsafe name or version$/.test(f)), r1.failed.join("\n"));
+  assert.deepEqual(asked, [], "no request for an unsafe package");
+  // --advisories with --fetch-sources
+  const out2 = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out2, "--advisories", "--fetch-sources", sources, "--yes"]), fakeFetch), 0);
+  const r2 = JSON.parse(fs.readFileSync(path.join(out2, "deps.json"), "utf8")).sources;
+  assert.ok(r2.failed.length === names.length && r2.failed.every((f) => /: unsafe name or version$/.test(f)), r2.failed.join("\n"));
+  assert.ok(asked.every((u) => u.includes("api.osv.dev")), asked.join("\n"));
+  assert.deepEqual(tree(work), ["a", path.join("a", "b"), path.join("a", "b", "sources")], "a file outside --fetch-sources");
+});
+
+test("registry URLs encode each part and keep the real shapes", async () => {
+  const asked = [];
+  const fakeFetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ latest: "1", Version: "v1", urls: [{ packagetype: "sdist", url: "https://files/x.tar.gz" }] }) }; };
+  const where = (ecosystem, name, version) => archiveUrl(fakeFetch, { ecosystem, name, version });
+  assert.equal((await where("npm", "@types/node", "20.0.0")).url, "https://registry.npmjs.org/@types/node/-/node-20.0.0.tgz");
+  assert.equal((await where("npm", "left-pad", "1.3.0")).url, "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz");
+  assert.equal((await where("go", "github.com/Azure/go-sdk", "v1.2.3")).url, "https://proxy.golang.org/github.com/!azure/go-sdk/@v/v1.2.3.zip");
+  assert.equal((await where("maven", "org.a:lib", "1.2.3")).url, "https://repo1.maven.org/maven2/org/a/lib/1.2.3/lib-1.2.3-sources.jar");
+  assert.equal((await where("cargo", "serde", "1.0.0+build.1")).url, "https://static.crates.io/crates/serde/serde-1.0.0%2Bbuild.1.crate");
+  await where("pypi", "foo", "1!2.0");
+  assert.equal(asked.pop(), "https://pypi.org/pypi/foo/1!2.0/json", "a PEP 440 epoch");
+  await latest(fakeFetch, { ecosystem: "npm", name: "@types/node", version: "20.0.0" });
+  assert.equal(asked.pop(), "https://registry.npmjs.org/-/package/@types%2Fnode/dist-tags");
+  await latest(fakeFetch, { ecosystem: "go", name: "golang.org/x/net", version: "v0.1.0" });
+  assert.equal(asked.pop(), "https://proxy.golang.org/golang.org/x/net/@latest");
+  asked.length = 0;
+  const bad = [["npm", "@a/b/c", "1.0.0"], ["npm", "a/b", "1.0.0"], ["npm", "..", "1.0.0"], ["npm", "%2e%2e", "1.0.0"], ["npm", "a\\b", "1.0.0"], ["npm", "a b", "1.0.0"],
+    ["npm", "a?b", "1.0.0"], ["npm", "a#b", "1.0.0"], ["npm", "a\u0000", "1.0.0"], ["go", "/github.com/a", "v1.0.0"], ["go", "github.com//a", "v1.0.0"], ["go", "github.com/a/../b", "v1.0.0"],
+    ["packagist", "a/b/c", "1.0.0"], ["maven", "org..a:lib", "1.0"], ["maven", "lib", "1.0"], ["cargo", "a/b", "1.0.0"], ["pypi", "foo", "1.0.0/../../x"], ["pypi", "foo", ".1"],
+    ["pypi", "foo", "1.0/x"], ["pypi", "foo", "x".repeat(129)], ["pypi", "foo", "1.0..1"]];
+  for (const [ecosystem, name, version] of bad) {
+    await assert.rejects(where(ecosystem, name, version), /unsafe name or version/, `${ecosystem} ${name} ${version}`);
+    if (ecosystem !== "pypi") await assert.rejects(latest(fakeFetch, { ecosystem, name, version }), /unsafe name/, `${ecosystem} ${name} ${version}`);
+  }
+  assert.deepEqual(asked, []);
+  // latest() does not use the version: a strange version still asks for the latest release, with the name only.
+  assert.equal(await latest(fakeFetch, { ecosystem: "pypi", name: "foo", version: "1.0.0/../../x" }), undefined);
+  assert.deepEqual(asked, ["https://pypi.org/pypi/foo/json"]);
+});
+
+test("an unpacked archive keeps no symbolic link, FIFO, or other special file", async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-links-"));
+  const pkg = path.join(work, "pkg", "package");
+  fs.mkdirSync(path.join(pkg, "lib"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "index.js"), "x\n");
+  fs.symlinkSync("/etc/passwd", path.join(pkg, "passwd"));
+  fs.symlinkSync("../../../outside", path.join(pkg, "lib", "up"));
+  fs.symlinkSync("lib", path.join(pkg, "dirlink"));
+  assert.equal(spawnSync("mkfifo", [path.join(pkg, "pipe")]).status, 0);
+  assert.equal(spawnSync("tar", ["-czf", path.join(work, "x.tgz"), "-C", path.join(work, "pkg"), "package"]).status, 0);
+  const tgz = fs.readFileSync(path.join(work, "x.tgz"));
+  const repo = repoWith({ "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/@s/x": { version: "1.0.0" } } }) });
+  const sources = path.join(work, "sources");
+  const asked = [];
+  const fakeFetch = async (url) => { asked.push(url); return url === "https://registry.npmjs.org/@s/x/-/x-1.0.0.tgz" ? tgzReply(tgz) : { ok: false, status: 404 }; };
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--fetch-sources", sources, "--fetch-package", "@s/x", "--yes"]), fakeFetch), 0);
+  const result = JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).sources;
+  assert.deepEqual([result.done, result.failed, result.links_removed], [["npm-_s_x-1.0.0"], [], 4]);
+  const unpacked = path.join(sources, "npm-_s_x-1.0.0");
+  assert.deepEqual(tree(unpacked), ["package", path.join("package", "index.js"), path.join("package", "lib")]);
+  assert.match(fs.readFileSync(path.join(out, "deps.md"), "utf8"), /Links and special files removed: 4\./);
+  assert.equal(fs.existsSync(path.join(work, "outside")), false);
+});
+
+test("--outdated: a change of the left-most non-zero part is major for Cargo, npm, and Composer; PyPI and the others keep major.minor", async () => {
+  const { behindOf } = require("./scan-deps.cjs");
+  const cases = [
+    ["cargo", "0.12.0", "0.18.1", "major"], ["cargo", "0.0.3", "0.0.4", "major"], ["cargo", "0.12.0", "0.12.5", "patch"], ["cargo", "1.2.0", "1.5.0", "minor"], ["cargo", "1.2.0", "2.0.0", "major"],
+    ["npm", "0.4.1", "0.5.0", "major"], ["npm", "0.0.1", "0.0.2", "major"], ["npm", "0.0.1", "0.1.0", "major"], ["npm", "1.0.0", "1.0.1", "patch"],
+    ["packagist", "0.3.0", "0.4.0", "major"], ["packagist", "0.0.3", "0.0.4", "major"],
+    ["pub", "0.1.2", "0.2.0", "major"], ["pub", "0.0.1", "0.0.2", "patch"],
+    ["pypi", "0.12.0", "0.18.0", "minor"], ["pypi", "0.0.3", "0.0.4", "patch"], ["go", "v0.12.0", "v0.18.0", "minor"], ["rubygems", "0.9.0", "1.0.0", "major"],
+    ["npm", "1.0.0/../x", "2.0.0", "major"], ["npm", "latest", "2.0.0", "unknown"],
+  ];
+  for (const [eco, from, to, want] of cases) assert.equal(behindOf(eco, from, to), want, `${eco} ${from} -> ${to}`);
+  // In the report: libgit2-sys 0.12 -> 0.18 is major.
+  const repo = repoWith({ "Cargo.toml": "[dependencies]\nlibgit2-sys = \"0.12\"\n", "Cargo.lock": "[[package]]\nname = \"libgit2-sys\"\nversion = \"0.12.26+1.3.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n" });
+  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => ({ crate: { max_stable_version: "0.18.1+1.9.0" } }) });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--outdated", "--yes"]), fakeFetch), 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).outdated.map((o) => [o.package, o.behind]), [["libgit2-sys", "major"]]);
+});
+
+test("--outdated with a strange locked version asks by name and completes (exit 0)", async () => {
+  const repo = repoWith({ "package.json": JSON.stringify({ dependencies: { a: "1" } }), "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/a": { version: "1.0.0/../x" } } }) });
+  const asked = [];
+  const fakeFetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ latest: "2.0.0" }) }; };
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--outdated", "--yes"]), fakeFetch), 0);
+  assert.deepEqual(asked, ["https://registry.npmjs.org/-/package/a/dist-tags"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).outdated.map((o) => o.latest), ["2.0.0"]);
+});
+
+const GNU_TAR = /GNU tar/.test(String(spawnSync("tar", ["--version"]).stdout || ""));
+
+// tar --mode is a GNU tar option; bsdtar (macOS) has none.
+test("a directory at mode 000 in an archive does not keep its links, also in an existing directory", { skip: !GNU_TAR && "needs GNU tar" }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-mode-"));
+  const pkg = path.join(work, "pkg", "package");
+  fs.mkdirSync(path.join(pkg, "aa"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "aa", "f.js"), "x\n");
+  fs.symlinkSync("/etc/passwd", path.join(pkg, "passwd"));
+  fs.symlinkSync("/etc/passwd", path.join(pkg, "aa", "inner"));
+  // The archive lists package/aa a second time, at mode 000: tar sets that mode after it unpacks the files.
+  const tar = path.join(work, "x.tar");
+  assert.equal(spawnSync("tar", ["-cf", tar, "-C", path.join(work, "pkg"), "package"]).status, 0);
+  assert.equal(spawnSync("tar", ["-rf", tar, "-C", path.join(work, "pkg"), "--no-recursion", "--mode=000", "package/aa"]).status, 0);
+  assert.equal(spawnSync("gzip", [tar]).status, 0);
+  const tgz = fs.readFileSync(`${tar}.gz`);
+  const repo = repoWith({ "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/m": { version: "1.0.0" }, "node_modules/old": { version: "2.0.0" } } }) });
+  const sources = path.join(work, "sources");
+  // A directory from an earlier run, with a link and a directory at mode 000.
+  const old = path.join(sources, "npm-old-2.0.0");
+  fs.mkdirSync(path.join(old, "d"), { recursive: true });
+  fs.symlinkSync("/etc/passwd", path.join(old, "d", "passwd"));
+  fs.chmodSync(path.join(old, "d"), 0o000);
+  const fakeFetch = async (url) => (url === "https://registry.npmjs.org/m/-/m-1.0.0.tgz" ? tgzReply(tgz) : { ok: false, status: 404 });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--fetch-sources", sources, "--fetch-package", "m", "--fetch-package", "old", "--yes"]), fakeFetch), 0);
+  const result = JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).sources;
+  assert.deepEqual([result.done.sort(), result.failed, result.links_removed], [["npm-m-1.0.0", "npm-old-2.0.0"], [], 3]);
+  assert.deepEqual(tree(path.join(sources, "npm-m-1.0.0")), ["package", path.join("package", "aa"), path.join("package", "aa", "f.js")]);
+  assert.deepEqual(tree(old), ["d"]);
+});
+
+// --- private registries: an exact public origin, else private ---
+
+const publicNames = (files, args = []) => collect(parseArgs(["--repo", repoWith(files), "--out", os.tmpdir(), ...args])).packages.filter((p) => !p.private).map((p) => p.name).sort();
+
+test("Cargo.lock: only the crates.io sources are public", () => {
+  const lock = (source) => `[[package]]\nname = "x"\nversion = "1.0.0"\nsource = "${source}"\n`;
+  for (const source of ["registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/"]) {
+    assert.deepEqual(publicNames({ "Cargo.lock": lock(source) }), ["x"], source);
+  }
+  for (const source of ["registry+https://cargo.corp.internal/crates.io-index", "sparse+https://index.crates.io.evil.com/", "sparse+https://cargo.corp.internal/index.crates.io/",
+    "registry+https://github.com/corp/crates.io-index", "registry+http://github.com/rust-lang/crates.io-index", "sparse+https://user:pw@index.crates.io/",
+    "registry+https://github.com/rust-lang/crates.io-index?x=1", "registry+crates.io-index", "git+https://github.com/rust-lang/crates.io-index#abc"]) {
+    assert.deepEqual(publicNames({ "Cargo.lock": lock(source) }), [], source);
+  }
+});
+
+test("uv.lock and poetry.lock: a package from an index that is not PyPI is private", () => {
+  const uv = (source) => `[[package]]\nname = "x"\nversion = "1.0.0"\nsource = ${source}\n`;
+  for (const index of ["https://pypi.org/simple", "https://pypi.python.org/simple/", "https://files.pythonhosted.org"]) {
+    assert.deepEqual(publicNames({ "uv.lock": uv(`{ registry = "${index}" }`) }), ["x"], index);
+  }
+  for (const source of ['{ registry = "https://pypi.corp.internal/simple" }', '{ registry = "https://pypi.org.evil.com/simple" }', '{ registry = "http://pypi.org/simple" }',
+    '{ registry = "https://u:p@pypi.org/simple" }', '{ registry = "pypi.org/simple" }', '{ editable = "libs/x" }', '{ git = "https://github.com/a/x?rev=1#abc" }']) {
+    assert.deepEqual(publicNames({ "uv.lock": uv(source) }), [], source);
+  }
+  const poetry = (table) => `[[package]]\nname = "x"\nversion = "1.0.0"\n\n[package.dependencies]\nidna = ">=2"\n${table}\n[metadata]\nlock-version = "2.0"\n`;
+  assert.deepEqual(publicNames({ "poetry.lock": poetry("") }), ["x"], "no source table: PyPI");
+  assert.deepEqual(publicNames({ "poetry.lock": poetry('\n[package.source]\ntype = "legacy"\nurl = "https://pypi.org/simple"\nreference = "pypi-explicit"\n') }), ["x"]);
+  for (const table of ['\n[package.source]\ntype = "legacy"\nurl = "https://pypi.corp.internal/simple"\nreference = "corp"\n',
+    '\n[package.source]\ntype = "legacy"\nurl = "https://pypi.org.evil.com/simple"\nreference = "corp"\n',
+    '\n[package.source]\ntype = "directory"\nurl = "../x"\n', '\n[package.source]\ntype = "git"\nurl = "https://github.com/a/x.git"\nreference = "main"\nresolved_reference = "abc"\n']) {
+    assert.deepEqual(publicNames({ "poetry.lock": poetry(table) }), [], table);
+  }
+});
+
+test("pyproject.toml: a [[tool.uv.index]] or [[tool.poetry.source]] that is not PyPI makes a package without a lockfile source private", () => {
+  const with_ = (extra) => ({ "pyproject.toml": `[project]\nname = "me"\ndependencies = ["x"]\n\n${extra}`, "requirements.txt": "x==1.0.0\n" });
+  assert.deepEqual(publicNames(with_("")), ["x"]);
+  assert.deepEqual(publicNames(with_('[[tool.uv.index]]\nname = "pypi"\nurl = "https://pypi.org/simple"\n\n[tool.uv]\ndev-dependencies = []\n')), ["x"]);
+  assert.deepEqual(publicNames(with_('[[tool.poetry.source]]\nname = "PyPI"\npriority = "primary"\n')), ["x"], "a poetry source named PyPI without a url");
+  for (const extra of ['[[tool.uv.index]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\ndefault = true\n',
+    '[[tool.uv.index]]\nname = "pypi"\nurl = "https://pypi.org/simple"\n\n[[tool.uv.index]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\n',
+    '[[tool.uv.index]]\nname = "evil"\nurl = "https://pypi.org.evil.com/simple"\n', '[[tool.poetry.source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\npriority = "supplemental"\n',
+    '[[tool.poetry.source]]\nname = "corp"\npriority = "primary"\n', '[tool.uv]\nindex = [{ name = "corp", url = "https://pypi.corp.internal/simple" }]\n',
+    '[tool.uv]\nextra-index-url = [\n  "https://pypi.org/simple",\n  "https://pypi.corp.internal/simple",\n]\n', '[tool.uv.pip]\nfind-links = ["./wheels"]\n',
+    '[[tool.pdm.source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\n']) {
+    assert.deepEqual(publicNames(with_(extra)), [], extra);
+  }
+});
+
+test(".yarnrc.yml and .yarnrc registries are read as .npmrc is", () => {
+  const yarn = '# yarn lockfile v1\n\n"@corp/pkg@^1.0.0":\n  version "1.0.0"\n\nlodash@^4.17.21:\n  version "4.17.21"\n';
+  for (const reg of ["https://registry.yarnpkg.com", "https://registry.npmjs.org/"]) {
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `npmRegistryServer: "${reg}"\nnpmScopes:\n  corp:\n    npmRegistryServer: ${reg} # public\n`, "yarn.lock": yarn }), ["@corp/pkg", "lodash"], reg);
+    assert.deepEqual(publicNames({ ".yarnrc": `registry "${reg}"\n"@corp:registry" "${reg}"\n`, "yarn.lock": yarn }), ["@corp/pkg", "lodash"], reg);
+    assert.deepEqual(publicNames({ ".yarnrc": `registry: "${reg}"\n"@corp:registry": "${reg}"\n`, "yarn.lock": yarn }), ["@corp/pkg", "lodash"], `colon ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `\ufeff{"npmRegistryServer": "${reg}"}\n`, "yarn.lock": yarn }), ["@corp/pkg", "lodash"], `JSON ${reg}`);
+  }
+  for (const reg of ["https://npm.corp.internal", "https://registry.yarnpkg.com.evil.com", "http://registry.yarnpkg.com", "${NPM_REGISTRY}"]) {
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `nodeLinker: node-modules\nnpmRegistryServer: "${reg}"\n`, "yarn.lock": yarn }), [], `yml default ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `npmScopes:\n  "corp":\n    npmAlwaysAuth: true\n    npmRegistryServer: "${reg}"\n  other:\n    npmRegistryServer: "https://registry.npmjs.org"\nyarnPath: .yarn/releases/yarn.cjs\n`, "yarn.lock": yarn }), ["lodash"], `yml scope ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc": `registry "${reg}"\n`, "yarn.lock": yarn }), [], `yarnrc default ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc": `--install.registry "${reg}"\n`, "yarn.lock": yarn }), [], `yarnrc flag ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc": `registry: "${reg}"\n`, "yarn.lock": yarn }), [], `yarnrc colon default ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc": `"@corp:registry": "${reg}"\n`, "yarn.lock": yarn }), ["lodash"], `yarnrc colon scope ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `\ufeffnpmRegistryServer: "${reg}"\n`, "yarn.lock": yarn }), [], `yml with a BOM ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `{"npmRegistryServer": "${reg}"}\n`, "yarn.lock": yarn }), [], `yml in JSON form ${reg}`);
+    assert.deepEqual(publicNames({ ".yarnrc.yml": `{\n  "npmScopes": { "corp": { "npmRegistryServer": "${reg}" } }\n}\n`, "yarn.lock": yarn }), [], `yml JSON scope ${reg}`);
+    assert.deepEqual(publicNames({ "web/.yarnrc": `"@corp:registry" ${reg}\n`, "yarn.lock": yarn }), ["lodash"], `yarnrc scope ${reg}`);
+  }
+  assert.deepEqual(publicNames({ ".yarnrc.yml": 'npmScopes: { corp: { npmRegistryServer: "https://npm.corp.internal" } }\n', "yarn.lock": yarn }), [], "a flow mapping is not read");
+});
+
+test("a .yarnrc.yml or .yarnrc that is skipped as a symbolic link makes npm private", () => {
+  const yarn = 'lodash@^4.17.21:\n  version "4.17.21"\n';
+  for (const name of [".yarnrc.yml", ".yarnrc"]) {
+    const repo = repoWith({ "yarn.lock": yarn, "real.txt": "" });
+    fs.symlinkSync("real.txt", path.join(repo, name));
+    spawnSync("git", ["add", "."], { cwd: repo, env: GIT_ENV });
+    const { packages } = collect(parseArgs(["--repo", repo, "--out", os.tmpdir(), "--skip-symlinks"]));
+    assert.deepEqual(packages.map((p) => [p.name, Boolean(p.private)]), [["lodash", true]], name);
+  }
+});
+
+test("uv.lock: an explicit extra index keeps the PyPI packages public and makes its own packages private", () => {
+  const files = {
+    "pyproject.toml": '[project]\nname = "me"\ndependencies = ["requests", "torch"]\n\n[[tool.uv.index]]\nname = "pytorch-cpu"\nurl = "https://download.pytorch.org/whl/cpu"\nexplicit = true\n\n[tool.uv.sources]\ntorch = [{ index = "pytorch-cpu" }]\n',
+    "uv.lock": '[[package]]\nname = "requests"\nversion = "2.32.0"\nsource = { registry = "https://pypi.org/simple" }\n\n[[package]]\nname = "torch"\nversion = "2.5.0+cpu"\nsource = { registry = "https://download.pytorch.org/whl/cpu" }\n',
+  };
+  assert.deepEqual(publicNames(files), ["requests"]);
+  assert.deepEqual(publicNames({ ...files, "requirements.txt": "numpy==2.2.6\n" }), ["numpy", "requests"], "an explicit index does not serve a package without a source");
+  assert.deepEqual(publicNames({ ...files, "requirements.txt": "numpy==2.2.6\n", "pyproject.toml": files["pyproject.toml"].replace("explicit = true", "explicit = false") }), ["requests"]);
+  assert.deepEqual(publicNames({ "requirements.txt": "numpy==2.2.6\n", "pyproject.toml": '[[tool.poetry.source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\npriority = "explicit"\n' }), ["numpy"]);
+});
+
+test("requirements, pip.conf, uv.toml, pdm.toml, Pipfile, and Pipfile.lock indexes; pdm.lock non-registry sources", () => {
+  const req = "x==1.0.0\n";
+  assert.deepEqual(publicNames({ "requirements.txt": `--index-url https://pypi.org/simple\n-i=https://pypi.python.org/simple\n${req}` }), ["x"]);
+  for (const line of ["-i https://pypi.corp.internal/simple", "--index-url=https://pypi.org.evil.com/simple", "--extra-index-url https://pypi.corp.internal/simple", "-f ./wheels", "--find-links=https://pypi.org/simple"]) {
+    assert.deepEqual(publicNames({ "requirements.txt": `${line}\n${req}` }), [], line);
+  }
+  assert.deepEqual(publicNames({ "requirements.txt": req, "pip.conf": "[global]\nindex-url = https://pypi.org/simple\n" }), ["x"]);
+  assert.deepEqual(publicNames({ "requirements.txt": req, "pip.conf": "[global]\nextra-index-url =\n    https://pypi.org/simple\n    https://pypi.corp.internal/simple\n" }), []);
+  assert.deepEqual(publicNames({ "requirements.txt": req, "uv.toml": 'index-url = "https://pypi.org/simple"\n' }), ["x"]);
+  for (const toml of ['extra-index-url = ["https://pypi.corp.internal/simple"]\n', '[[index]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\n', '[pip]\nindex-url = "https://pypi.corp.internal/simple"\n']) {
+    assert.deepEqual(publicNames({ "requirements.txt": req, "uv.toml": toml }), [], toml);
+  }
+  assert.deepEqual(publicNames({ "requirements.txt": req, "pdm.toml": '[pypi]\nurl = "https://pypi.org/simple"\n' }), ["x"]);
+  assert.deepEqual(publicNames({ "requirements.txt": req, ".pdm.toml": '[pypi.corp]\nurl = "https://pypi.corp.internal/simple"\n' }), []);
+  const pipfile = (url) => `[[source]]\nname = "pypi"\nurl = "${url}"\nverify_ssl = true\n\n[packages]\nx = "*"\n`;
+  assert.deepEqual(publicNames({ "requirements.txt": req, Pipfile: pipfile("https://pypi.org/simple") }), ["x"]);
+  assert.deepEqual(publicNames({ "requirements.txt": req, Pipfile: pipfile("https://pypi.corp.internal/simple") }), []);
+  const lock = (sources, pkgs) => JSON.stringify({ _meta: { sources }, default: pkgs, develop: {} });
+  const pypi = { name: "pypi", url: "https://pypi.org/simple", verify_ssl: true };
+  const corp = { name: "corp", url: "https://pypi.corp.internal/simple", verify_ssl: true };
+  assert.deepEqual(publicNames({ "Pipfile.lock": lock([pypi, corp], { a: { version: "==1.0.0" }, b: { version: "==1.0.0", index: "corp" }, c: { version: "==1.0.0", index: "gone" }, d: { version: "==1.0.0", index: "pypi" } }) }), ["a", "d"]);
+  assert.deepEqual(publicNames({ "Pipfile.lock": lock([corp, pypi], { a: { version: "==1.0.0" } }) }), [], "the first source is the default");
+  assert.deepEqual(publicNames({ "Pipfile.lock": JSON.stringify({ default: { a: { version: "==1.0.0" } } }) }), ["a"], "no sources: PyPI");
+  const pdm = '[metadata]\ngroups = ["default"]\n\n[[package]]\nname = "a"\nversion = "1.0.0"\nfiles = [\n    {file = "a-1.0.0.tar.gz", hash = "sha256:x"},\n]\n\n'
+    + '[[package]]\nname = "b"\nversion = "0.1.0"\ngit = "https://git.corp.internal/b.git"\nrevision = "abc"\n\n[[package]]\nname = "c"\nversion = "0.2.0"\npath = "./c"\n';
+  assert.deepEqual(publicNames({ "pdm.lock": pdm }), ["a"]);
+});
+
+test("a name that one copy shows to be private is private in every copy and version", () => {
+  const uv = {
+    "pyproject.toml": '[project]\nname = "me"\n\n[[tool.uv.index]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\nexplicit = true\n\n[tool.uv.sources]\ncorp-lib = { index = "corp" }\n',
+    "uv.lock": '[[package]]\nname = "corp-lib"\nversion = "1.0"\nsource = { registry = "https://pypi.corp.internal/simple" }\n\n[[package]]\nname = "requests"\nversion = "2.32.0"\nsource = { registry = "https://pypi.org/simple" }\n',
+  };
+  const all = (files) => collect(parseArgs(["--repo", repoWith(files), "--out", os.tmpdir()])).packages.map((p) => `${p.name}@${p.version}:${Boolean(p.private)}`).sort();
+  assert.deepEqual(all({ ...uv, "docker/requirements.txt": "corp-lib==1.0\nrequests==2.32.0\n" }), ["corp-lib@1.0:true", "requests@2.32.0:false"], "the same version, first seen without a source");
+  assert.deepEqual(all({ ...uv, "docker/requirements.txt": "corp-lib==0.9\nrequests==2.31.0\n" }), ["corp-lib@0.9:true", "corp-lib@1.0:true", "requests@2.31.0:false", "requests@2.32.0:false"], "another version");
+  // PyPI names compare normalized: corp_lib and Corp.Lib are the same package as corp-lib.
+  const spelled = all({ "uv.lock": uv["uv.lock"], "docker/requirements.txt": "corp_lib==0.9\nCorp.Lib==0.8\n" });
+  assert.ok(spelled.filter((x) => /corp/i.test(x)).every((x) => x.endsWith(":true")), spelled.join(" "));
+  assert.deepEqual(all({ "pyproject.toml": uv["pyproject.toml"], "requirements.txt": "corp_lib==0.9\nrequests==2.31.0\n" }), ["corp_lib@0.9:true", "requests@2.31.0:false"], "pinned in [tool.uv.sources], only in requirements");
+  const multi = uv["pyproject.toml"].replace('corp-lib = { index = "corp" }', 'corp-lib = [\n  { index = "corp", marker = "sys_platform == \'linux\'" },\n]');
+  assert.deepEqual(all({ "pyproject.toml": multi, "requirements.txt": "corp-lib==0.9\n" }), ["corp-lib@0.9:true"], "a multi-line source list");
+});
+
+test("pip options in any form, dotted TOML index keys, explicit only for uv and poetry, and local Pipfile.lock entries", () => {
+  const req = "x==1.0.0\n";
+  for (const line of ["-ihttps://pypi.corp.internal/simple", "-f/wheels", "--find=./wheels", "--index https://pypi.corp.internal/simple", "--extra-index=https://pypi.corp.internal/simple",
+    "--extra https://pypi.corp.internal/simple", "-r https://corp.internal/reqs.txt", "--trusted-host=x --index-url=https://pypi.corp.internal/simple"]) {
+    assert.deepEqual(publicNames({ "requirements.txt": `${line}\n${req}` }), [], line);
+  }
+  assert.deepEqual(publicNames({ "requirements.txt": `-ihttps://pypi.org/simple\n--index=https://pypi.org/simple\n-e git+https://github.com/a/b.git#egg=b\n${req}` }), ["x"]);
+  for (const [name, conf] of [["pip.conf", "[global]\nindex_url = https://pypi.corp.internal/simple\n"], ["pip.conf", "[global]\nINDEX-URL = https://pypi.corp.internal/simple\n"],
+    ["pip.ini", "[global]\nfind_links = ./wheels\n"], ["pip.ini", "[global]\nextra-index-url = https://pypi.corp.internal/simple\n"]]) {
+    assert.deepEqual(publicNames({ "requirements.txt": req, [name]: conf }), [], `${name} ${conf}`);
+  }
+  assert.deepEqual(publicNames({ "requirements.txt": req, "pip.ini": "[global]\nIndex_Url = https://pypi.org/simple\n" }), ["x"]);
+  for (const toml of ['tool.uv.index-url = "https://pypi.corp.internal/simple"\n', '[tool]\nuv.index-url = "https://pypi.corp.internal/simple"\n', '[tool.uv]\n"extra-index-url" = ["https://pypi.corp.internal/simple"]\n',
+    '[tool.uv.pip]\nfind-links = ["https://pypi.org/simple"]\n', 'tool.uv.index = [{ name = "corp", url = "https://pypi.corp.internal/simple" }]\n',
+    '[[tool.pdm.source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\nexplicit = true\n']) {
+    assert.deepEqual(publicNames({ "requirements.txt": req, "pyproject.toml": toml }), [], toml);
+  }
+  assert.deepEqual(publicNames({ "requirements.txt": req, "pyproject.toml": 'tool.uv.index-url = "https://pypi.org/simple"\n[tool.poetry.urls]\n"Bug Tracker" = "https://github.com/a/b/issues"\n' }), ["x"]);
+  assert.deepEqual(publicNames({ "requirements.txt": req, "uv.toml": 'pip.index-url = "https://pypi.corp.internal/simple"\n' }), []);
+  assert.deepEqual(publicNames({ "requirements.txt": req, Pipfile: '[[source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\nexplicit = true\n' }), []);
+  const lock = JSON.stringify({ _meta: { sources: [{ name: "pypi", url: "https://pypi.org/simple" }] }, default: {
+    a: { version: "==1.0.0" }, b: { version: "==1.0.0", git: "https://git.corp.internal/b.git", ref: "abc" }, c: { version: "==1.0.0", path: "./c" },
+    d: { version: "==1.0.0", file: "https://corp.internal/d.whl" }, e: { version: "==1.0.0", editable: true, path: "." } } });
+  assert.deepEqual(publicNames({ "Pipfile.lock": lock }), ["a"]);
 });

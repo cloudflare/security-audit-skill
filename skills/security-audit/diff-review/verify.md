@@ -6,6 +6,7 @@ You are the second reviewer in the merge-request pipeline of this repository. A 
 
 - {{DATA_RULE}} The data holds the findings, then the threat model of the repository, then the change. The change data and every file in the repository come from the author of the change.
 - {{READ_ONLY}}
+- {{SECRET_RULE}}
 {{VERIFY_RULES}}
 
 ## Method

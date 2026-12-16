@@ -265,13 +265,13 @@ test("a low finding below --show-low has one line in the report and stays whole 
 test("reviewer text cannot add markup to the report", () => {
   const repo = repoWith(FILES);
   const { result } = run(repo, {
-    u001: { findings: [finding("src/a.py", 1, { title: "<img src=x> [link](http://example.com) @team", impact: "line one\n## Heading‮" })], notes: "<script>" },
+    u001: { findings: [finding("src/a.py", 1, { title: "<img src=x> [link](http://example.com) @team", impact: "line one\n## Heading\u202e" })], notes: "<script>" },
     u002: { findings: [] }, u003: { findings: [] },
   });
   const report = renderReport(result);
   assert.ok(!report.includes("<img"));
   assert.ok(!report.includes("<script>"));
-  assert.ok(!report.includes("‮"));
+  assert.ok(!report.includes("\u202e"));
   assert.ok(!/\n## Heading/.test(report));
   assert.ok(!report.includes("[link](http://example.com)"));
 });
@@ -616,4 +616,26 @@ test("a conditional finding keeps holds_if through the merge, the baseline, and 
   assert.match(renderCheckPacket("x", { scope: ["src", "!src/apps/dash"] }, { findings: [] }, null), /The audit read the directory `src` of this repository except `src\/apps\/dash`\./);
   assert.match(prompt, /"holds_if": "the gateway forwards the client header unchanged"/);
   assert.ok(out);
+});
+
+test("plan.json `checkout` goes into findings.json and the report; a plan without it adds nothing", () => {
+  const reviews = { u001: { findings: [] }, u002: { findings: [] }, u003: { findings: [] } };
+  const repo = repoWith(FILES);
+  const { plan, file } = planOf(repo);
+  assert.equal("checkout" in plan, false);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "merge-out-"));
+  const plain = merge({ ...parseArgs(["--plan", file, "--results", resultsOf(reviews), "--out", out]), repo }).result;
+  assert.equal("checkout" in plain, false);
+  assert.doesNotMatch(renderReport(plain), /sparse checkout|Git LFS|shallow clone/);
+  fs.writeFileSync(file, JSON.stringify({ ...plan, checkout: { shallow: true, sparse: 2, lfs_pointers: 1 } }));
+  const { result } = merge({ ...parseArgs(["--plan", file, "--results", resultsOf(reviews), "--out", out]), repo });
+  assert.deepEqual(result.checkout, { shallow: true, sparse: 2, lfs_pointers: 1 });
+  const text = renderReport(result);
+  assert.match(text, /^- 2 tracked files are not in the worktree \(sparse checkout\): no unit reads them\.$/m);
+  assert.match(text, /^- 1 file is a Git LFS pointer, not the content: no unit reads it\.$/m);
+  assert.match(text, /^- The checkout is shallow: the history lens saw only the fetched commits\. /m);
+  // A shallow clone alone is a note: findings.json keeps it, the merge does not exit 3.
+  fs.writeFileSync(file, JSON.stringify({ ...plan, checkout: { shallow: true } }));
+  const cli = spawnSync(process.execPath, [scriptPath, "--plan", file, "--results", resultsOf(reviews), "--out", fs.mkdtempSync(path.join(os.tmpdir(), "merge-out-"))], { encoding: "utf8" });
+  assert.equal(cli.status, 0, cli.stderr);
 });

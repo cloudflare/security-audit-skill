@@ -1,0 +1,6 @@
+# The image needs only the skill and the container files (containers/Dockerfile).
+*
+!skills/security-audit
+!containers
+**/__pycache__
+**/.DS_Store
