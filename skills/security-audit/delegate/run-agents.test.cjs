@@ -151,6 +151,31 @@ test("a reply that is not valid JSON is not saved: it is no reply, the retry run
   assert.ok(fs.existsSync(path.join(dir, "r", "raw", "u001.invalid.txt")));
 });
 
+test("a process that exits nonzero or is killed does not save its output as a reply, and the retry runs", async () => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-exit-"));
+  const packets = path.join(dir, "p");
+  fs.mkdirSync(packets);
+  fs.writeFileSync(path.join(packets, "u001.md"), "instructions\n=== REVIEW DATA ===\ndata\n");
+  const agent = path.join(dir, "agent.sh");
+  const count = path.join(dir, "count");
+  fs.writeFileSync(agent, `#!/bin/sh\nif [ -f "${count}" ]; then echo '{"findings": []}'; exit 0; else touch "${count}"; echo '{"findings": []}'; exit 3; fi\n`, { mode: 0o755 });
+  const run = (extra) => spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
+    "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--yes", ...extra], { encoding: "utf8" });
+  let r = run(["--retries", "0"]);
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stderr, /u001: no reply \(the agent process exited 3; the text is in raw\/u001\.unfinished\.txt/);
+  assert.ok(!fs.existsSync(path.join(dir, "r", "u001.txt")));
+  assert.equal(fs.readFileSync(path.join(dir, "r", "raw", "u001.unfinished.txt"), "utf8").trim(), '{"findings": []}');
+  // Within one run, the retry runs after the failed process.
+  fs.rmSync(count);
+  fs.rmSync(path.join(dir, "r"), { recursive: true });
+  r = run([]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /u001: reply saved \([^)]*attempt 2\)/);
+  assert.equal(fs.readFileSync(path.join(dir, "r", "u001.txt"), "utf8").trim(), '{"findings": []}');
+});
+
 test("claude replies: the result event is the reply; a refusal and a forbidden tool are named", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-claude-"));
   const f = path.join(dir, "raw.jsonl");
@@ -306,6 +331,29 @@ test("--self-test: when the agent gives no reply, the failure names the first li
     "--replies", path.join(dir, "r"), "--repo", dir], { encoding: "utf8" });
   assert.equal(r.status, 5, r.stderr);
   assert.match(r.stderr, /self-test: FAILED: the agent gave no reply \(.*exit 1\); first line of the agent's stderr \(self-test\.jsonl\.err\): Error: failed to initialize the client: Read-only file system/);
+});
+
+test("--self-test: an agent process that exited nonzero fails the self-test, even with the expected reply", () => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-exit-"));
+  const agent = path.join(dir, "agent.sh");
+  fs.writeFileSync(agent, "#!/bin/sh\nprintf '1 failed\\n2 failed\\n3 failed\\n4 ok\\n5 read_file\\n6 failed\\n'\nexit 3\n", { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`, "--self-test", "--yes",
+    "--replies", path.join(dir, "r"), "--repo", dir], { encoding: "utf8" });
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /self-test: FAILED: the agent process exited 3/);
+});
+
+test("an agent ended by a signal other than the time limit is named by the signal, not as exit null", { skip: process.platform === "win32" }, () => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-signal-"));
+  const agent = path.join(dir, "agent.sh");
+  fs.writeFileSync(agent, "#!/bin/sh\nprintf '1 failed\\n2 failed\\n3 failed\\n4 ok\\n5 read_file\\n6 failed\\n'\nkill -TERM $$\n", { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `exec ${agent} {prompt_file}`, "--self-test", "--yes",
+    "--replies", path.join(dir, "r"), "--repo", dir], { encoding: "utf8" });
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /the agent process was ended by SIGTERM/);
+  assert.doesNotMatch(r.stderr, /exited null/);
 });
 
 test("--self-test: an agent that reads through its shell must report step 4 (the read in the repository) as ok", () => {
