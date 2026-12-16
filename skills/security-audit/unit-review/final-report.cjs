@@ -245,6 +245,7 @@ function build(opts) {
   const unread = new Map();
   for (const d of depsFiles) for (const l of d.lockfiles || []) if (l && l.file && (l.error || l.packages === 0) && !unread.has(l.file)) unread.set(l.file, l.error || "");
   for (const [file, error] of unread) gaps.push(`The dependency check read no package from ${file}${error ? ` (${gate.cleanText(error, 200)})` : ""}.`);
+  for (const d of depsFiles) for (const e of d.errors || []) gaps.push(`The dependency check is incomplete: ${gate.cleanText(String(e), 200).replace(/\.+$/, "")}.`);
   for (const [kind, label, required] of STEPS) if (required && !kinds.has(kind)) gaps.push(`The ${label} did not run.`);
   // The variant search is required when a finding of the steps before it needs one (UNIT-REVIEW.md, `Variant search`):
   // a confirmed finding of medium or above (or the --variant-severity of its script, items.json `severity`), or an

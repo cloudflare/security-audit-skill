@@ -232,6 +232,17 @@ test("a directory whose name starts with _ or . is not read: a discarded run in 
   assert.deepEqual(r.findings.map((x) => x.id), ["F-1"]);
 });
 
+test("gaps: errors of the dependency check (a failed advisory query) are gaps, not a run with nothing to do", () => {
+  const dir = audit({ passes: [["", { kind: "round1", findings: [], resolutions: [], missing: [] }]] });
+  fs.mkdirSync(path.join(dir, "deps"));
+  const errors = ["advisories: https://api.osv.dev/v1/querybatch: HTTP 503", "outdated: 2 lookups failed."];
+  fs.writeFileSync(path.join(dir, "deps", "deps.json"), JSON.stringify({ packages: [], lockfiles: [{ file: "package-lock.json", packages: 1 }], advisories: null, errors }));
+  const r = build({ out: dir });
+  // An error that ends in a full stop gets one, not two.
+  assert.deepEqual(r.gaps, errors.map((e) => `The dependency check is incomplete: ${e.replace(/\.$/, "")}.`));
+  assert.match(render(r), /^# Security audit \(INCOMPLETE\)/);
+});
+
 test("a step whose script ran and wrote no prompt is 'ran, nothing to do', not 'not run'; the reachability check with 0 advisories writes no prompt", () => {
   const { spawnSync } = require("node:child_process");
   const dir = audit({ passes: [["", { kind: "round1", findings: [], resolutions: [], missing: [] }]], variants: false });
