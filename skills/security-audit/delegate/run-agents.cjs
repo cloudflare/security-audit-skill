@@ -541,7 +541,7 @@ async function runAgent(opts, prompt, rawFile) {
       const reply = harness.reply(rawFile, replyFile, { code, killed });
       if (child.stdin && (stdinError || !child.stdin.writableFinished)) {
         delete reply.text;
-        reply.error = `could not send the prompt on stdin: ${stdinError || "the agent exited before the write finished"}`;
+        reply.error = reply.error || `could not send the prompt on stdin: ${stdinError || "the agent exited before the write finished"}`;
       }
       resolve({ code, killed, reply });
     };
