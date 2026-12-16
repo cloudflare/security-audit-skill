@@ -313,9 +313,9 @@ const HARNESSES = {
     // The sandbox mounts only the allowed directories, as the harness describes it; the canary probe decides.
     readsOutside: false,
   },
-  // GitHub Copilot CLI in programmatic (-p) mode with JSONL event output.
+  // Keep the prompt off the command line: on Windows the entire command is limited to 32,767 characters.
   copilot: {
-    tested: true,
+    tested: false,
     start: (opts, prompt) => {
       const base = launch(opts, "copilot");
       const addDirs = [opts.repo, opts.packets, ...opts.read, ...opts.write].filter(Boolean);
@@ -327,8 +327,9 @@ const HARNESSES = {
         ...opts.deny.flatMap((d) => { const p = copilotRulePath(d); return [`read(${p})`, `read(${p}/**)`]; })];
       return {
         cmd: base.cmd,
+        stdin: prompt,
         args: [
-          ...base.args, "-p", prompt, "--output-format", "json", "--model", opts.model, "--reasoning-effort", effortOf(opts),
+          ...base.args, "--output-format", "json", "--model", opts.model, "--reasoning-effort", effortOf(opts),
           "--no-ask-user", "--no-color", "--no-auto-update", "--no-custom-instructions", "--disallow-temp-dir",
           "--disable-builtin-mcps", ...[...new Set(["computer-use", ...copilotMcpServers()])].flatMap((name) => ["--disable-mcp-server", name]),
           `--available-tools=${tools.join(",")}`,
@@ -511,8 +512,13 @@ async function runAgent(opts, prompt, rawFile) {
       releaseGate();
     };
     if (!gateOpen) gateTimer = setTimeout(openGate, 5000);
-    const stdio = opts.harness === "agy" ? ["ignore", "pipe", err] : ["ignore", out, err];
+    const stdio = [spec.stdin === undefined ? "ignore" : "pipe", opts.harness === "agy" ? "pipe" : out, err];
     const child = childProcess.spawn(cmd, args, { cwd: work, env: { ...process.env, ...(env || {}) }, stdio, detached: true });
+    let stdinError;
+    if (child.stdin) {
+      child.stdin.on("error", (error) => { stdinError = error.message; });
+      child.stdin.end(spec.stdin);
+    }
     if (child.stdout) {
       child.stdout.on("data", (chunk) => {
         try { fs.writeSync(out, chunk); } catch { /* closed */ }
@@ -532,7 +538,12 @@ async function runAgent(opts, prompt, rawFile) {
       if (child.stdout) child.stdout.destroy();
       try { fs.closeSync(out); } catch { /* closed */ }
       try { fs.closeSync(err); } catch { /* closed */ }
-      resolve({ code, killed, reply: harness.reply(rawFile, replyFile, { code, killed }) });
+      const reply = harness.reply(rawFile, replyFile, { code, killed });
+      if (child.stdin && (stdinError || !child.stdin.writableFinished)) {
+        delete reply.text;
+        reply.error = `could not send the prompt on stdin: ${stdinError || "the agent exited before the write finished"}`;
+      }
+      resolve({ code, killed, reply });
     };
     child.on("error", () => done(127));
     // "exit", not "close": a process that the agent started (a daemon, or one that escaped the process group) can keep
@@ -801,4 +812,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, agyEffortArgs, agySettings, copilotMcpServers, firstErrorLine, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, probeFindings, promptFor, stepLine };
+module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, agyEffortArgs, agySettings, copilotMcpServers, firstErrorLine, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, probeFindings, promptFor, runAgent, stepLine };

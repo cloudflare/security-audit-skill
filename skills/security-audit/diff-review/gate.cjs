@@ -244,7 +244,7 @@ function wantedAny(e) {
   return Array.isArray(e.findings) || Array.isArray(e.verdicts) || Array.isArray(e.resolutions) || Array.isArray(e.families) || Array.isArray(e.entries);
 }
 
-// An event of `copilot -p --output-format json`: dotted types with a `data` object (assistant.message,
+// An event of `copilot --output-format json`: dotted types with a `data` object (assistant.message,
 // tool.execution_start, session.error, ...), `abort` with a `reason`, or the terminal `result` line with `exitCode`.
 function isCopilotEvent(e) {
   if (typeof e.type !== "string" || wantedAny(e)) return false;
