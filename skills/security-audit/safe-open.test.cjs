@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
-const { SafeOpenError, UNSAFE_OPEN_ENV, createOpener, openWithoutFollowing } = require("./safe-open.cjs");
+const { SafeOpenError, UNSAFE_OPEN_ENV, createOpener, openWithoutFollowing, sameFile } = require("./safe-open.cjs");
 
 const NO_FOLLOW_REFUSAL = "input: this platform cannot open files without following links (no O_NOFOLLOW). Run in Docker or WSL2, or pass --unsafe-open (SECURITY_AUDIT_UNSAFE_OPEN=1) to use a weaker check at your own risk.";
 const POSIX_FLAGS = { O_RDONLY: 0, O_NOFOLLOW: 0x100, O_NONBLOCK: 0x800 };
@@ -105,6 +105,34 @@ test("Windows: refuses a file that changes between lstat and open or after open"
       assert.equal(fakes.descriptors.size, 0, `${name}: the descriptor is closed`);
     }
   }
+});
+
+test("sameFile: a dev of 0n is unknown; ino, birthtime, and a known dev must match", () => {
+  assert.equal(sameFile(stat({ dev: 5n }), stat({ dev: 0n })), true);
+  assert.equal(sameFile(stat({ dev: 0n }), stat({ dev: 5n })), true);
+  assert.equal(sameFile(stat({ dev: 5n }), stat()), false);
+  assert.equal(sameFile(stat({ dev: 5n, ino: 11n }), stat({ dev: 0n })), false);
+  assert.equal(sameFile(stat({ dev: 5n, birthtimeNs: 101n }), stat({ dev: 0n })), false);
+  assert.equal(sameFile(stat({ ino: 0n }), stat({ ino: 0n })), false);
+});
+
+// #240: Node 22.14 on Windows reports dev 0n from lstat and the volume serial from fstat.
+test("Windows: accepts a file when lstat reports dev 0n and fstat the volume serial", () => {
+  const lstat = stat({ dev: 0n });
+  const fakes = fakeFs({ lstat: { [FILE]: lstat }, fstat: { [FILE]: stat({ dev: 5n }) } });
+  assert.equal(fakes.descriptors.get(opener(fakes).open(FILE)), FILE);
+
+  const refused = {
+    "different ino": stat({ dev: 5n, ino: 11n }),
+    "different birthtime": stat({ dev: 5n, birthtimeNs: 101n }),
+  };
+  for (const [name, fstat] of Object.entries(refused)) {
+    const changed = fakeFs({ lstat: { [FILE]: lstat }, fstat: { [FILE]: fstat } });
+    assertRefused(() => opener(changed).open(FILE), /^input changed while it was opened$/);
+    assert.equal(changed.descriptors.size, 0, name);
+  }
+  const lstatDevChanged = fakeFs({ lstat: { [FILE]: [lstat, stat({ dev: 5n })] }, fstat: { [FILE]: stat({ dev: 5n }) } });
+  assertRefused(() => opener(lstatDevChanged).open(FILE), /^input changed while it was opened$/);
 });
 
 test("Windows: refuses a file system that reports file ID 0 before it opens the file", () => {
@@ -297,6 +325,11 @@ test("host: opens a regular file and refuses a directory", () => {
     const windows = silentOpener({ fs: flaglessFs(), platform: "win32" });
     assert.equal(readAndClose(windows.open(file)), "[]");
     assertRefused(() => windows.open(directory), /must be a regular file/);
+
+    // #240 on the host: lstat reports dev 0n, fstat the real dev.
+    const devZeroFs = flaglessFs();
+    devZeroFs.lstatSync = (...args) => Object.assign(fs.lstatSync(...args), { dev: 0n });
+    assert.equal(readAndClose(silentOpener({ fs: devZeroFs, platform: "win32" }).open(file)), "[]");
 
     const other = silentOpener({ fs: flaglessFs(), platform: "aix" });
     assertRefused(() => other.open(file), /no O_NOFOLLOW/);

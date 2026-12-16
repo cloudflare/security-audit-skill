@@ -463,3 +463,28 @@ test("readTarget without O_NOFOLLOW and O_NONBLOCK refuses a link and a FIFO and
   assert.notEqual(result.error && result.error.code, "ETIMEDOUT", "hung on the FIFO");
   assert.deepEqual(JSON.parse(result.stdout), ["undefined", "hello\n", SKIP_LINK, "hello\n", "not a regular file"], result.stderr);
 });
+
+test("readTarget without O_NOFOLLOW reads a regular file, also when lstat reports dev 0n (#240)", (t) => {
+  const base = tempDir(t, "target-identity-");
+  fs.writeFileSync(path.join(base, "a.txt"), "hello\n");
+  // fs without the two open flags, as on Windows. With ZERO_DEV, lstat and stat report dev 0n, as Node 22.14 on Windows.
+  const preload = path.join(base, "identity-fs.cjs");
+  fs.writeFileSync(preload, [
+    'const Module = require("node:module");', 'const realFs = require("node:fs");', "const constants = Object.assign({}, realFs.constants);",
+    "delete constants.O_NOFOLLOW;", "delete constants.O_NONBLOCK;", "const limitedFs = Object.create(realFs);",
+    'Object.defineProperty(limitedFs, "constants", { value: Object.freeze(constants), enumerable: true });',
+    'if (process.env.ZERO_DEV) for (const name of ["lstatSync", "statSync"]) limitedFs[name] = (...args) => Object.assign(realFs[name](...args), { dev: 0n });',
+    "const load = Module._load;",
+    'Module._load = function (request, ...rest) { return request === "fs" || request === "node:fs" ? limitedFs : load.call(this, request, ...rest); };',
+  ].join("\n"));
+  const code = `const t = require(${JSON.stringify(path.join(__dirname, "target-files.cjs"))}); const fs = require("fs");
+    const x = t.readTarget(${JSON.stringify(base)}, "a.txt", { maxBytes: 100 });
+    console.log(JSON.stringify([typeof fs.constants.O_NOFOLLOW, fs.lstatSync(${JSON.stringify(path.join(base, "a.txt"))}, { bigint: true }).dev === 0n, x.text !== undefined ? x.text : x.skip]));`;
+  for (const zeroDev of [false, true]) {
+    const env = { ...process.env, ZERO_DEV: zeroDev ? "1" : "" };
+    const result = spawnSync(process.execPath, ["--require", preload, "-e", code], { encoding: "utf8", timeout: CLI_TIMEOUT_MS, env });
+    const [noFollow, devZero, text] = JSON.parse(result.stdout);
+    assert.deepEqual([noFollow, text], ["undefined", "hello\n"], result.stderr);
+    if (zeroDev) assert.equal(devZero, true);
+  }
+});
