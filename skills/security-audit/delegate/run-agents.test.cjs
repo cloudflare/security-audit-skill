@@ -129,9 +129,9 @@ test("the reply of a six-phase hunter (units) or coverage critic (missing_units)
     fs.writeFileSync(path.join(packets, `${name}.md`), "instructions\n=== REVIEW DATA ===\ndata\n");
     fs.writeFileSync(path.join(dir, `${name}.json`), reply);
   }
-  // A stand-in agent: prints the reply file of the prompt file it is given.
+  // A stand-in agent: prints the reply file of the prompt file it is given, and exits 0 (a nonzero exit is no reply).
   const agent = path.join(dir, "agent.sh");
-  fs.writeFileSync(agent, `#!/bin/sh\nfor n in hunter critic error; do grep -q "$n.md" "$1" && cat "${dir}/$n.json"; done\n`, { mode: 0o755 });
+  fs.writeFileSync(agent, `#!/bin/sh\nfor n in hunter critic error; do grep -q "$n.md" "$1" && cat "${dir}/$n.json"; done\nexit 0\n`, { mode: 0o755 });
   const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
     "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--retries", "0", "--yes"], { encoding: "utf8" });
   assert.equal(r.status, 3, r.stderr);
