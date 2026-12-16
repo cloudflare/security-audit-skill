@@ -244,18 +244,18 @@ function wantedAny(e) {
   return Array.isArray(e.findings) || Array.isArray(e.verdicts) || Array.isArray(e.resolutions) || Array.isArray(e.families) || Array.isArray(e.entries);
 }
 
-// An event of `copilot --output-format json`: dotted types with a `data` object (assistant.message,
-// tool.execution_start, session.error, ...), `abort` with a `reason`, or the terminal `result` line with `exitCode`.
+// Only Copilot event names identify its JSONL stream, not arbitrary dotted metadata from other CLIs.
 function isCopilotEvent(e) {
   if (typeof e.type !== "string" || wantedAny(e)) return false;
-  if (e.type.includes(".") && e.data !== null && typeof e.data === "object" && !Array.isArray(e.data)) return true;
+  if (["assistant.message", "assistant.message_delta", "session.error", "tool.execution_start", "tool.execution_complete"].includes(e.type)
+    && e.data !== null && typeof e.data === "object" && !Array.isArray(e.data)) return true;
   if (e.type === "abort" && e.data !== null && typeof e.data === "object" && typeof e.data.reason === "string") return true;
   return e.type === "result" && typeof e.sessionId === "string" && typeof e.exitCode === "number" && !("result" in e) && !("structured_output" in e);
 }
 
 /**
- * The final reply in a GitHub Copilot CLI JSONL event stream: the text of the last non-empty `assistant.message` of
- * the root agent (or accumulated `assistant.message_delta` chunks when no full message event is present). The run must
+ * The final reply in a GitHub Copilot CLI JSONL event stream: the last root turn's `assistant.message` (or
+ * accumulated `assistant.message_delta` chunks when no full message event is present). The run must
  * finish without a `session.error`, `abort`, or non-zero exit code.
  */
 function copilotReply(events, who, { exitCode } = {}) {
@@ -272,34 +272,31 @@ function copilotReply(events, who, { exitCode } = {}) {
   }
   const aborted = root.find((e) => e.type === "abort");
   if (aborted) throw new OutputError(`the ${who} run did not finish (aborted: ${cleanText((aborted.data && aborted.data.reason) || "unknown", 40)})`);
-  if (exitCode === "killed") throw new OutputError(`the ${who} run did not finish (killed)`);
-  const result = events.filter((e) => e.type === "result" && typeof e.exitCode === "number").pop();
-  const status = result ? result.exitCode : exitCode;
-  if (typeof status === "number" && status !== 0) throw new OutputError(`the ${who} run did not finish (exit ${cleanText(status, 20)})`);
-  const lastOf = (fn) => { for (let i = root.length - 1; i >= 0; i -= 1) if (fn(root[i])) return i; return -1; };
-  const doneAt = lastOf((e) => e.type === "result" || e.type === "assistant.idle" || e.type === "session.idle");
-  const turnEndAt = lastOf((e) => e.type === "assistant.turn_end");
-  const startAt = lastOf((e) => e.type === "assistant.turn_start" || e.type === "tool.execution_start");
-  const endAt = Math.max(doneAt, turnEndAt);
-  const lastMsg = root.filter((e) => e.type === "assistant.message" && e.data).pop();
-  const pendingTools = Boolean(lastMsg && Array.isArray(lastMsg.data.toolRequests) && lastMsg.data.toolRequests.length > 0);
-  if (!result && (endAt < 0 || endAt < startAt || (doneAt < 0 && pendingTools))) {
+  if (exitCode === "killed" || exitCode === null) throw new OutputError(`the ${who} run did not finish (killed)`);
+  const result = root.findLast((e) => e.type === "result" && typeof e.exitCode === "number");
+  // A launcher can fail after Copilot has already printed a successful result.
+  const status = exitCode || result?.exitCode;
+  if (status) throw new OutputError(`the ${who} run did not finish (exit ${cleanText(status, 20)})`);
+  const start = root.findLastIndex((e) => e.type === "assistant.turn_start" || e.type === "tool.execution_start");
+  const turn = root.slice(start + 1);
+  const replyAt = turn.findLastIndex((e) => e.type === "assistant.message" || e.type === "assistant.message_delta");
+  const reply = turn[replyAt];
+  const tail = turn.slice(replyAt + 1);
+  const finished = tail.some((e) => e === result || e.type === "assistant.idle" || e.type === "session.idle");
+  if (!finished && (reply?.data?.toolRequests?.length || !tail.some((e) => e.type === "assistant.turn_end"))) {
     throw new OutputError(`the ${who} run did not finish`);
   }
-  const msgs = root.filter((e) => e.type === "assistant.message" && e.data && typeof e.data.content === "string" && e.data.content.length > 0);
-  if (msgs.length) {
-    const last = msgs[msgs.length - 1];
-    if (last.data.apiCallId && last.data.chunkCount > 1) {
-      return msgs.filter((e) => e.data.apiCallId === last.data.apiCallId).map((e) => e.data.content).join("");
+  const id = reply?.data?.messageId;
+  const full = turn.findLast((e) => e.type === "assistant.message" && (e === reply || (id && e.data?.messageId === id)));
+  if (typeof full?.data?.content === "string" && full.data.content) {
+    if (full.data.apiCallId && full.data.chunkCount > 1) {
+      return turn.filter((e) => e.type === "assistant.message" && e.data?.apiCallId === full.data.apiCallId).map((e) => e.data.content).join("");
     }
-    return last.data.content;
+    return full.data.content;
   }
-  const deltas = root.filter((e) => e.type === "assistant.message_delta" && e.data && typeof e.data.deltaContent === "string");
-  if (deltas.length) {
-    const lastId = deltas[deltas.length - 1].data.messageId;
-    const text = deltas.filter((e) => !lastId || e.data.messageId === lastId).map((e) => e.data.deltaContent).join("");
-    if (text) return text;
-  }
+  const text = turn.filter((e) => e.type === "assistant.message_delta" && e.data?.messageId === id && typeof e.data?.deltaContent === "string")
+    .map((e) => e.data.deltaContent).join("");
+  if (text) return text;
   throw new OutputError(`the ${who} run has no result text`);
 }
 

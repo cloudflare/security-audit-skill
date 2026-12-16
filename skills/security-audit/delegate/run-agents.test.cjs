@@ -273,6 +273,8 @@ test("copilot replies: assistant.message is the reply; tool calls, refusals, and
   ]);
   const r = HARNESSES.copilot.reply(f, undefined, { code: 0, killed: false });
   assert.equal(r.text, '{"findings": []}');
+  assert.match(HARNESSES.copilot.reply(f, undefined, { code: 7 }).error, /did not finish \(exit 7\)/);
+  assert.match(HARNESSES.copilot.reply(f, undefined, { code: null }).error, /did not finish/);
   assert.deepEqual(gate.extractReview(fs.readFileSync(f, "utf8")).findings, []);
   assert.deepEqual(forbidden(opts, r.calls), [], "a denied bash call is not a forbidden call that ran");
   assert.equal(r.calls.find((c) => c.tool === "view").status, "completed");

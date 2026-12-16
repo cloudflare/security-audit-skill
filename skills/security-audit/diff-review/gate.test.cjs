@@ -103,6 +103,7 @@ test("extracts the review object from every accepted input shape", () => {
     ["CLI envelope with structured output", envelope({ result: "See the structured output.", structured_output: sample })],
     ["JSON array of events", JSON.stringify([{ type: "system" }, { type: "assistant" }, JSON.parse(envelope({ result: body }))])],
     ["stream-JSON lines", [JSON.stringify({ type: "system" }), JSON.stringify({ type: "assistant", text: "{" }), envelope({ result: body })].join("\n")],
+    ["stream-JSON with dotted metadata", [JSON.stringify({ type: "metrics.duration", data: { seconds: 1 } }), envelope({ result: body })].join("\n")],
     ["stream-JSON with two result events", [envelope({ result: "{\"findings\":[]}" }), envelope({ result: body })].join("\n")],
     ["agy JSON envelope", JSON.stringify({ conversation_id: "c1", status: "SUCCESS", response: body })],
     ["agy JSON envelope with structured output", JSON.stringify({ conversation_id: "c1", status: "SUCCESS", response: "", structured_output: sample })],
@@ -1258,4 +1259,19 @@ test("extracts the review object from a GitHub Copilot CLI JSONL event stream an
     { type: "assistant.turn_end", data: { turnId: "0" } },
   ]);
   assert.throws(() => extractReview(cut), /did not finish/);
+});
+
+test("Copilot only takes the reply and completion of the last root turn", () => {
+  const read = (...events) => extractReview(events.map((e) => JSON.stringify(e)).join("\n"));
+  const earlier = { type: "assistant.message", data: { messageId: "m1", content: '{"findings":[],"notes":"earlier"}' } };
+  const start = { type: "assistant.turn_start", data: { turnId: "2" } };
+  const delta = { type: "assistant.message_delta", data: { messageId: "m2", deltaContent: '{"findings":[],"notes":"final"}' } };
+  const result = { type: "result", sessionId: "s1", exitCode: 0 };
+  assert.equal(read(earlier, start, delta, result).notes, "final");
+  assert.equal(read(earlier, delta, result).notes, "final");
+  assert.throws(() => read(earlier, result, delta), /did not finish/);
+  assert.throws(() => read(earlier, start, result), /no result text/);
+  assert.throws(() => read(earlier, result, start, delta), /did not finish/);
+  assert.throws(() => read(start, delta, { ...result, agentId: "child" }), /did not finish/);
+  assert.equal(read(start, delta, { ...result, agentId: "child", exitCode: 1 }, { type: "assistant.idle", data: {} }).notes, "final");
 });
