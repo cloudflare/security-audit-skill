@@ -444,13 +444,9 @@ function launch(opts, fallback) {
   return { cmd: parts[0], args: parts.slice(1) };
 }
 
-// The array of the result object of each kind of prompt: reviewers and pass agents (findings), checkers (verdicts),
-// cross-unit agents (resolutions), lifecycle and entry-point inventories (families, entries).
-const RESULT_FIELDS = ["findings", "verdicts", "resolutions", "families", "entries"];
-
 /** Why a reply text is not usable, by the parse of the merges (gate.cjs extractObject); null when it is usable. */
 function invalidReply(text) {
-  const named = RESULT_FIELDS.filter((f) => text.includes(`"${f}"`));
+  const named = gate.RESULT_FIELDS.filter((f) => text.includes(`"${f}"`));
   for (const field of named) {
     try { gate.extractObject(text, field, "agent"); return null; } catch (error) { if (!(error instanceof gate.OutputError)) throw error; }
   }

@@ -115,6 +115,32 @@ test("--harness command runs any command line, gives the prompt as a file, and t
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "r", "run-agents.json"), "utf8")).harness, "command");
 });
 
+test("the reply of a six-phase hunter (units) or coverage critic (missing_units) is saved; a reply with no result array is not", () => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-six-"));
+  const packets = path.join(dir, "p");
+  fs.mkdirSync(packets);
+  const replies = {
+    hunter: '{"units": [{"coverage_id": "a::b::c::d", "disposition": "covered", "reviewed_paths": ["src/a.js"], "checks": []}], "candidates": [], "hardening": [], "uncovered": []}',
+    critic: '{"missing_units": [], "reassign_ids": [], "reassign_reasons": {}, "resolved_prior_leads": [], "stop": true}',
+    error: '{"error": "x"}',
+  };
+  for (const [name, reply] of Object.entries(replies)) {
+    fs.writeFileSync(path.join(packets, `${name}.md`), "instructions\n=== REVIEW DATA ===\ndata\n");
+    fs.writeFileSync(path.join(dir, `${name}.json`), reply);
+  }
+  // A stand-in agent: prints the reply file of the prompt file it is given.
+  const agent = path.join(dir, "agent.sh");
+  fs.writeFileSync(agent, `#!/bin/sh\nfor n in hunter critic error; do grep -q "$n.md" "$1" && cat "${dir}/$n.json"; done\n`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
+    "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--retries", "0", "--yes"], { encoding: "utf8" });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(fs.readFileSync(path.join(dir, "r", "hunter.txt"), "utf8"), replies.hunter);
+  assert.equal(fs.readFileSync(path.join(dir, "r", "critic.txt"), "utf8"), replies.critic);
+  assert.equal(fs.existsSync(path.join(dir, "r", "error.txt")), false);
+  assert.match(fs.readFileSync(path.join(dir, "r", "run-agents.log"), "utf8"), /error: .*no JSON object with a `findings` array/);
+});
+
 test("a reply that is not valid JSON is not saved: it is no reply, the retry runs, and the text stays in raw/", async () => {
   const { spawnSync } = require("node:child_process");
   const { invalidReply } = require("./run-agents.cjs");
