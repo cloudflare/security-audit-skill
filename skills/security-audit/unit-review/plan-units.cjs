@@ -251,8 +251,10 @@ function roleOfPath(file) {
 /**
  * Reads one file and decides if a reviewer reads it. Returns the record for plan.json, with `text` when it is reviewed.
  * With `acceptLinks` (--accept-symlinks), a symbolic link is read as its target, which must be a regular file.
+ * With `namedInScope` (the file itself is a --scope entry), the large-data-file limit does not apply: naming a file
+ * is how advise.cjs tells the user to get a skipped schema or template reviewed, so the scope must lift it.
  */
-function inspect(repo, file, acceptLinks = false) {
+function inspect(repo, file, acceptLinks = false, namedInScope = false) {
   const named = roleOfPath(file);
   let stat;
   try { stat = fs.lstatSync(path.join(repo, file)); } catch (_) { return { path: file, review: false, reason: "not readable" }; }
@@ -271,7 +273,7 @@ function inspect(repo, file, acceptLinks = false) {
       kind = "code";
     }
     if (opened.size === 0) return { path: file, review: false, reason: "empty" };
-    if (kind === "config" && opened.size > LIMITS.dataFileBytes) return { path: file, review: false, reason: "large data file", bytes: opened.size };
+    if (kind === "config" && !namedInScope && opened.size > LIMITS.dataFileBytes) return { path: file, review: false, reason: "large data file", bytes: opened.size };
     const read = targetFiles.readOpen(opened.fd, opened.size, LIMITS.readBytes);
     if (read.skip !== undefined) return { path: file, review: false, reason: read.skip };
     const buffer = read.buffer;
@@ -478,8 +480,9 @@ function build(opts) {
   const state = checkoutState(repo);
   const reviewed = [];
   const skipped = {};
+  const named = new Set(scopeParts(scopes).include);
   for (const file of listed.files.filter((f) => inScope(f, scopes) && !(own.length && inScope(f, own))).sort(byteOrder)) {
-    const record = inspect(repo, file, opts.acceptSymlinks);
+    const record = inspect(repo, file, opts.acceptSymlinks, named.has(file));
     // A tracked file that the sparse checkout leaves out is a gap, not a file that cannot be read.
     if (record.reason === "not readable" && state.skipWorktree.has(file)) record.reason = SKIP_SPARSE;
     if (record.review) reviewed.push(record);
