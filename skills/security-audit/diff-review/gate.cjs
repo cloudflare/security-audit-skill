@@ -175,14 +175,17 @@ function extractObject(raw, field, who) {
   if (!text) throw new OutputError(whyNoObject("", field, who));
   let value = tryParse(text);
   if (value === undefined && text.includes("\n")) {
-    // Stream-JSON: one event per line; the last result event holds the answer.
+    // Stream-JSON: one event per line; Copilot and OpenCode streams carry the reply in message/text events, while
+    // Claude Code carries the reply in the last `result` event.
     const events = text.split("\n").map(tryParse).filter((e) => e && typeof e === "object");
+    if (events.some(isCopilotEvent)) return extractObject(copilotReply(events, who), field, who);
     const result = events.filter((e) => e.type === "result").pop();
     const agyResult = events.filter((e) => e.event === "result" && e.result && typeof e.result === "object").pop();
     if (result) value = result;
     else if (agyResult) value = agyResult.result;
     else if (events.some(isOpencodeEvent)) return extractObject(opencodeReply(events, who), field, who);
   }
+  if (value && typeof value === "object" && !Array.isArray(value) && isCopilotEvent(value)) return extractObject(copilotReply([value], who), field, who);
   if (value && typeof value === "object" && !Array.isArray(value) && isOpencodeEvent(value)) return extractObject(opencodeReply([value], who), field, who);
   if (value && typeof value === "object" && !Array.isArray(value) && value.event === "result" && value.result && typeof value.result === "object") value = value.result;
   if (Array.isArray(value)) value = value.filter((e) => e && e.type === "result").pop();
@@ -238,7 +241,63 @@ function whyNoObject(text, field, who) {
 
 // A review or verdict object is never an event, even when it has these fields.
 function wantedAny(e) {
-  return Array.isArray(e.findings) || Array.isArray(e.verdicts) || Array.isArray(e.resolutions) || Array.isArray(e.families);
+  return Array.isArray(e.findings) || Array.isArray(e.verdicts) || Array.isArray(e.resolutions) || Array.isArray(e.families) || Array.isArray(e.entries);
+}
+
+// Only Copilot event names identify its JSONL stream, not arbitrary dotted metadata from other CLIs.
+function isCopilotEvent(e) {
+  if (typeof e.type !== "string" || wantedAny(e)) return false;
+  if (["assistant.message", "assistant.message_delta", "session.error", "tool.execution_start", "tool.execution_complete"].includes(e.type)
+    && e.data !== null && typeof e.data === "object" && !Array.isArray(e.data)) return true;
+  if (e.type === "abort" && e.data !== null && typeof e.data === "object" && typeof e.data.reason === "string") return true;
+  return e.type === "result" && typeof e.sessionId === "string" && typeof e.exitCode === "number" && !("result" in e) && !("structured_output" in e);
+}
+
+/**
+ * The final reply in a GitHub Copilot CLI JSONL event stream: the last root turn's `assistant.message` (or
+ * accumulated `assistant.message_delta` chunks when no full message event is present). The run must
+ * finish without a `session.error`, `abort`, or non-zero exit code.
+ */
+function copilotReply(events, who, { exitCode } = {}) {
+  const root = events.filter((e) => !e.agentId);
+  const error = root.find((e) => e.type === "session.error");
+  if (error) {
+    const d = (error.data && typeof error.data === "object") ? error.data : {};
+    const code = d.errorCode || d.errorType || "";
+    const msg = d.message || "";
+    if (d.errorType === "policy" || /content.?filter|refus|cyber_policy|policy_violation/i.test(`${code} ${msg}`)) {
+      throw new OutputError(`the ${who} declined the task (refusal: the safety classifier of the provider stopped the reply)`);
+    }
+    throw new OutputError(`the ${who} run ended with an error (${cleanText(code || msg || "unknown", 80)})`);
+  }
+  const aborted = root.find((e) => e.type === "abort");
+  if (aborted) throw new OutputError(`the ${who} run did not finish (aborted: ${cleanText((aborted.data && aborted.data.reason) || "unknown", 40)})`);
+  if (exitCode === "killed" || exitCode === null) throw new OutputError(`the ${who} run did not finish (killed)`);
+  const result = root.findLast((e) => e.type === "result" && typeof e.exitCode === "number");
+  // A launcher can fail after Copilot has already printed a successful result.
+  const status = exitCode || result?.exitCode;
+  if (status) throw new OutputError(`the ${who} run did not finish (exit ${cleanText(status, 20)})`);
+  const start = root.findLastIndex((e) => e.type === "assistant.turn_start" || e.type === "tool.execution_start");
+  const turn = root.slice(start + 1);
+  const replyAt = turn.findLastIndex((e) => e.type === "assistant.message" || e.type === "assistant.message_delta");
+  const reply = turn[replyAt];
+  const tail = turn.slice(replyAt + 1);
+  const finished = tail.some((e) => e === result || e.type === "assistant.idle" || e.type === "session.idle");
+  if (!finished && (reply?.data?.toolRequests?.length || !tail.some((e) => e.type === "assistant.turn_end"))) {
+    throw new OutputError(`the ${who} run did not finish`);
+  }
+  const id = reply?.data?.messageId;
+  const full = turn.findLast((e) => e.type === "assistant.message" && (e === reply || (id && e.data?.messageId === id)));
+  if (typeof full?.data?.content === "string" && full.data.content) {
+    if (full.data.apiCallId && full.data.chunkCount > 1) {
+      return turn.filter((e) => e.type === "assistant.message" && e.data?.apiCallId === full.data.apiCallId).map((e) => e.data.content).join("");
+    }
+    return full.data.content;
+  }
+  const text = turn.filter((e) => e.type === "assistant.message_delta" && e.data?.messageId === id && typeof e.data?.deltaContent === "string")
+    .map((e) => e.data.deltaContent).join("");
+  if (text) return text;
+  throw new OutputError(`the ${who} run has no result text`);
 }
 
 // An event of `opencode run --format json`: { type, sessionID, part }.
@@ -982,7 +1041,7 @@ function main(argv) {
 
 module.exports = {
   CHANGES, CHANGE_MARKER, CHECK_MARKER, CONFIDENCES, KNOWN_ID, PACKET_DATA_END, checkLocation, endMarker, EXIT_INCOMPLETE, EXIT_SECOND_CHECK, LIMITS, SEVERITIES, VERDICTS, OutputError, cleanText, decide, dedupe, embeddedObjects,
-  REFUSAL, evaluate, extractObject, extractReview, whyNoObject, fingerprint, isOpencodeEvent, md, normaliseReview, opencodeReply, packetData, parseArgs, readVerdicts, renderAnnotations, renderCheckPacket,
+  REFUSAL, copilotReply, evaluate, extractObject, extractReview, whyNoObject, fingerprint, isCopilotEvent, isOpencodeEvent, md, normaliseReview, opencodeReply, packetData, parseArgs, readVerdicts, renderAnnotations, renderCheckPacket,
   packetCoverage, renderCodeQuality, renderMarkdown, renderSarif, resolveInRepo, resolveInSources,
 };
 

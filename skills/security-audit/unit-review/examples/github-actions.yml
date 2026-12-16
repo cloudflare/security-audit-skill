@@ -22,6 +22,14 @@
 #                            - a session that fails gives an exit status that is not 0.
 #                          `bench/runner.py` in the repository of the skill (function `run_session`) builds
 #                          one command line of this type.
+#                          For GitHub Copilot CLI, replace MODEL_API_KEY in each agent step with
+#                          COPILOT_GITHUB_TOKEN (a fine-grained PAT with "Copilot Requests") and use:
+#                            REVIEW_AGENT: >-
+#                              copilot --output-format json --model claude-sonnet-5.5 --reasoning-effort high
+#                              --no-ask-user --no-color --no-auto-update --no-custom-instructions
+#                              --disallow-temp-dir --disable-builtin-mcps --disable-mcp-server computer-use
+#                              --available-tools=view,grep,rg,glob --allow-tool=read
+#                              --deny-tool=shell --deny-tool=write --deny-tool=url --deny-tool=memory
 # MODEL_API_KEY            the model credential: a repository secret. Use the name that your agent reads.
 name: security-unit-review
 on:
