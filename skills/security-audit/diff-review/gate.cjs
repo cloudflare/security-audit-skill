@@ -239,9 +239,14 @@ function whyNoObject(text, field, who) {
   return `the ${who} output holds no JSON object with a \`${field}\` array`;
 }
 
-// A review or verdict object is never an event, even when it has these fields.
+// The array of the result object of each kind of prompt: reviewers and pass agents (findings), checkers (verdicts),
+// cross-unit agents (resolutions), lifecycle and entry-point inventories (families, entries), and the six-phase
+// hunters (units) and coverage critics (missing_units) of HUNTING.md.
+const RESULT_FIELDS = ["findings", "verdicts", "resolutions", "families", "entries", "units", "missing_units"];
+
+// A result object is never an event, even when it has these fields.
 function wantedAny(e) {
-  return Array.isArray(e.findings) || Array.isArray(e.verdicts) || Array.isArray(e.resolutions) || Array.isArray(e.families) || Array.isArray(e.entries);
+  return RESULT_FIELDS.some((f) => Array.isArray(e[f]));
 }
 
 // Only Copilot event names identify its JSONL stream, not arbitrary dotted metadata from other CLIs.
@@ -1041,7 +1046,7 @@ function main(argv) {
 
 module.exports = {
   CHANGES, CHANGE_MARKER, CHECK_MARKER, CONFIDENCES, KNOWN_ID, PACKET_DATA_END, checkLocation, endMarker, EXIT_INCOMPLETE, EXIT_SECOND_CHECK, LIMITS, SEVERITIES, VERDICTS, OutputError, cleanText, decide, dedupe, embeddedObjects,
-  REFUSAL, copilotReply, evaluate, extractObject, extractReview, whyNoObject, fingerprint, isCopilotEvent, isOpencodeEvent, md, normaliseReview, opencodeReply, packetData, parseArgs, readVerdicts, renderAnnotations, renderCheckPacket,
+  REFUSAL, RESULT_FIELDS, copilotReply, evaluate, extractObject, extractReview, whyNoObject, fingerprint, isCopilotEvent, isOpencodeEvent, md, normaliseReview, opencodeReply, packetData, parseArgs, readVerdicts, renderAnnotations, renderCheckPacket,
   packetCoverage, renderCodeQuality, renderMarkdown, renderSarif, resolveInRepo, resolveInSources,
 };
 
