@@ -388,4 +388,3 @@ function skillVersion(dir = __dirname) {
 }
 
 module.exports = { COMPANION_FILES, COMPANION_LIMITS, LIFECYCLE, MORE_FILE, ORDINARY, candidateRules, codeWords, companionParts, companionScores, companionSection, moreChecks, promptPart, promptParts, skillVersion, classBlock, render, reviewerSection, withParts };
-const 
