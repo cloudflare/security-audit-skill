@@ -336,7 +336,7 @@ test("the advice warns once for each part of the code that the checkout does not
   const lfs = repoWith({ "src/a.py": "a = 1\n", "src/rules.py": "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 5\n" });
   assert.deepEqual(checkoutWarnings(lfs), ["1 file is a Git LFS pointer, not the content: no unit reads it. Get the content (git lfs pull), or name the gap in the report."]);
   const sparse = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "advise-sparse-")), "target");
-  const made = spawnSync("sh", [path.join(__dirname, "..", "..", "examples", "sparse-checkout", "create-fixture.sh"), sparse], { encoding: "utf8" });
+  const made = spawnSync("sh", [path.join(__dirname, "examples", "sparse-checkout", "create-fixture.sh"), sparse], { encoding: "utf8" });
   assert.equal(made.status, 0, `examples/sparse-checkout/create-fixture.sh failed: ${made.stderr || made.error}`);
   assert.deepEqual(checkoutWarnings(sparse), ["1 tracked file is not in the worktree (sparse checkout): no unit reads it. Check out the files (git sparse-checkout disable), or name the gap in the report."]);
   const shallow = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "advise-shallow-")), "clone");
