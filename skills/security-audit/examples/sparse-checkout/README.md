@@ -2,12 +2,12 @@
 
 This fixture exercises [issue #177](https://github.com/cloudflare/security-audit-skill/issues/177). The review scope includes the entire target, and the reviewer reads source from the checked-out files. A public profile delegates field selection to a policy module. Git tracks both files at the same commit, but sparse checkout materializes only the caller. The worktree is clean.
 
-From the skill repository root, run:
+From the repository root, run:
 
 ```sh
 scratch=$(mktemp -d)
-sh examples/sparse-checkout/create-fixture.sh "$scratch/target"
-node skills/security-audit/validate-coverage-ledger.cjs examples/sparse-checkout/coverage-ledger.json
+sh skills/security-audit/examples/sparse-checkout/create-fixture.sh "$scratch/target"
+node skills/security-audit/validate-coverage-ledger.cjs skills/security-audit/examples/sparse-checkout/coverage-ledger.json
 ```
 
 The fixture creates a local Git repository at the requested new path and leaves it there for inspection. It uses Git with cone-mode sparse checkout and requires no network. Expected output:
