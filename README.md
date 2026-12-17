@@ -266,6 +266,8 @@ Multiple runs against the same repo are additive. The skill uses prior ledgers a
 | `validate-findings.test.cjs` | Findings-validator tests and producer-compatible fixture checks |
 | `validate-coverage-ledger.cjs` | Zero-dependency validator for `coverage-ledger.json` in Phases 1–5 |
 | `validate-coverage-ledger.test.cjs` | Coverage-ledger validator tests |
+| `promote-artifacts.cjs` | Zero-dependency parent-side helper that promotes allowlisted scratch files into `artifacts/` (the promotion procedure of `SKILL.md`) |
+| `promote-artifacts.test.cjs` | Promotion helper tests: symlinks, hard links, FIFOs, size limits, files that change during the copy, platform policy |
 | `safe-open.cjs` | Zero-dependency helper that both validators use to open an input file without following a link |
 | `safe-open.test.cjs` | Safe-open helper tests, with simulated Windows and other platforms |
 | `UNIT-REVIEW.md` | Unit review mode: steps, reviewer settings, incremental audit, use of the baseline in diff review, optional second check, limits |

@@ -155,6 +155,8 @@ file separately:
     promotion blocker.
 ```
 
+The parent performs these steps with `promote-artifacts.cjs`; do not copy scratch files by hand or with other tools. Write the allowlist as `{"max_total_bytes": N, "files": [{"path": "<scratch-relative path>", "max_bytes": N}]}` before the sandbox starts, then run `node "$SKILL_DIR/promote-artifacts.cjs" <scratch-dir> <artifacts-dir> <allowlist.json>` after the sandbox and all its processes exit. Each `DISCARDED` line names the entry and its blocker for step 11. Run `node "$SKILL_DIR/promote-artifacts.cjs" --check` to learn whether the platform can promote: Windows works by default; another platform without `O_NOFOLLOW` needs `--unsafe-open`, as for the validators. Parent code in Node.js can call `openTrustedRoots` before the sandbox starts and `promoteFromRoots` after it exits. `validate-coverage-ledger.cjs` rejects a local check artifact with more than one link.
+
 For a reproduced check, record the command, exact test input, sandbox limits, and only the allowlisted environment variable names plus safe non-secret values needed to reproduce it. Never capture or copy the ambient environment, inherited variables, credential values, authentication state, or unrelated host paths. Launch from an empty environment rather than trying to redact one after execution.
 
 Before delegation, the parent writes `run-metadata.json` with at least `run_id`, `repo`, `target`, `source_ref`, `profile`, `scope_paths`, `budget` (null if unset), `execution_policy: "sandboxed-source-and-local-only"`, selected companion files, prior-run paths, shared-file owners, and `run_status: "in_progress"`. Update metadata only when those facts change; candidate state belongs in the coverage ledger and `findings.json`.
