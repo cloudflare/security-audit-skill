@@ -60,9 +60,9 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { withParts } = require("../attack-classes.cjs");
+const { CONFIDENCES, SEVERITIES } = require("../levels.cjs");
 
-const SEVERITIES = ["low", "medium", "high", "critical"];
-const CONFIDENCES = ["low", "medium", "high"];
 const CHANGES = ["introduced", "reopened", "exposed"];
 const SCOPES = ["any", "file", "hunk"];
 const EXIT_SECOND_CHECK = 3;
@@ -692,8 +692,7 @@ function packetData(packet) {
 function renderCheckPacket(result, instructions, packet) {
   const rows = result.findings.filter((f) => f.check_id)
     .map((f) => ({ id: f.check_id, ...Object.fromEntries(CHECK_FIELDS.filter((k) => f[k] !== undefined && f[k] !== "").map((k) => [k, f[k]])) }));
-  // The prompt parts (prompt-parts.md); loaded here, because attack-classes.cjs loads this file.
-  const text = require("../attack-classes.cjs").withParts(instructions.trim(), { MARKER: CHECK_MARKER }, path.join(__dirname, ".."));
+  const text = withParts(instructions.trim(), { MARKER: CHECK_MARKER }, path.join(__dirname, ".."));
   return `${text}\n\n${CHECK_MARKER}\n\n${JSON.stringify(rows, null, 1)}\n\n${packetData(packet)}\n\nCheck the findings now. Reply with the JSON object only.\n`;
 }
 
@@ -1050,5 +1049,4 @@ module.exports = {
   packetCoverage, renderCodeQuality, renderMarkdown, renderSarif, resolveInRepo, resolveInSources,
 };
 
-// After the exports: the prompt parts (attack-classes.cjs) read the levels of this file while main runs.
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
