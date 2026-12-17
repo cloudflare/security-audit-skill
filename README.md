@@ -285,6 +285,7 @@ Multiple runs against the same repo are additive. The skill uses prior ledgers a
 | `DELEGATION.md`, `delegate/run-agents.cjs` | Starting the agents when the harness cannot start subagents: what to tell the user, the limits of each agent, and a reference script for one harness. It asks the user first. |
 | `unit-review/plan-units.test.cjs`, `unit-review/merge-units.test.cjs` | Planner and merge tests |
 | `unit-review/examples/` | A GitLab CI job and a GitHub Actions workflow that run the audit on the default branch and keep the baseline |
+| `examples/sparse-checkout/` | A sparse-checkout fixture and its expected coverage ledger; the tests of `advise.cjs` and `plan-units.cjs` use it |
 | `DIFF-REVIEW.md` | Diff review mode: steps, gate policy, known findings, reviewer settings, pipeline safety, limits |
 | `THREAT-MODEL.md` | Format and rules of the threat model file in a reviewed repository, and how to write the first version |
 | `diff-review/instructions.md` | The reviewer's rules, method, severity scale, and output contract |
