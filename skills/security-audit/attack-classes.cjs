@@ -8,6 +8,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { CONFIDENCES, SEVERITIES } = require("./levels.cjs");
 
 // The ordinary classes of ATTACK-CLASSES.md that every reviewer applies.
 const ORDINARY = Object.freeze([["ATTACK-CLASSES.md", [
@@ -341,7 +342,7 @@ function renderJson(object, oneLine, indent) {
 
 /**
  * The text of a prompt file with each `{{NAME}}` of prompt-parts.md in its place, and then each value of `vars`
- * (for example MARKER and BUDGET) and the levels SEVERITIES and CONFIDENCES of gate.cjs. `{{NAME {...}}}` changes the
+ * (for example MARKER and BUDGET) and the levels SEVERITIES and CONFIDENCES of levels.cjs. `{{NAME {...}}}` changes the
  * fields of a JSON part: a field with null leaves, a new field comes at the end. A name that is neither stays.
  */
 function withParts(text, vars = {}, dir = __dirname) {
@@ -361,9 +362,7 @@ function withParts(text, vars = {}, dir = __dirname) {
     const indent = /[ \t]*$/.exec(whole.slice(whole.lastIndexOf("\n", at - 1) + 1, at))[0];
     return renderJson(object, part.oneLine, indent);
   });
-  // The levels are those of the gate, which checks every reply (loaded here, so that the gate can load this file).
-  const gate = require("./diff-review/gate.cjs");
-  const values = { SEVERITIES: [...gate.SEVERITIES].reverse().join(" | "), CONFIDENCES: [...gate.CONFIDENCES].reverse().join(" | "), ...vars };
+  const values = { SEVERITIES: [...SEVERITIES].reverse().join(" | "), CONFIDENCES: [...CONFIDENCES].reverse().join(" | "), ...vars };
   return filled.replace(/\{\{([A-Z_]+)\}\}/g, (all, name) => (Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : all));
 }
 
@@ -389,3 +388,4 @@ function skillVersion(dir = __dirname) {
 }
 
 module.exports = { COMPANION_FILES, COMPANION_LIMITS, LIFECYCLE, MORE_FILE, ORDINARY, candidateRules, codeWords, companionParts, companionScores, companionSection, moreChecks, promptPart, promptParts, skillVersion, classBlock, render, reviewerSection, withParts };
+const 
