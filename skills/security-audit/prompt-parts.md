@@ -2,7 +2,7 @@
 
 The rules, scales, and output fields that more than one prompt of this skill holds. Each `## NAME` section below is one part. The scripts put a part into a prompt in the place of `{{NAME}}` (attack-classes.cjs `withParts`), so a change here reaches every prompt. A test fails when the text of a part is also in another file of the skill.
 
-A part that is a JSON object is written in a `json` block. A prompt can change its fields: `{{FINDING {"file": "path of a file of this unit", "sources": null}}}` gives a new text to `file`, removes `sources`, and adds the fields that the part does not have at the end. The scripts also fill `{{MARKER}}` (the line after which the data of the prompt starts), `{{BUDGET}}` (the tool calls of the agent), `{{SEVERITIES}}`, and `{{CONFIDENCES}}` (the levels of diff-review/gate.cjs).
+A part that is a JSON object is written in a `json` block. A prompt can change its fields: `{{FINDING {"file": "path of a file of this unit", "sources": null}}}` gives a new text to `file`, removes `sources`, and adds the fields that the part does not have at the end. The scripts also fill `{{MARKER}}` (the line after which the data of the prompt starts), `{{BUDGET}}` (the tool calls of the agent), `{{SEVERITIES}}`, and `{{CONFIDENCES}}` (the levels of levels.cjs).
 
 ## ROLE
 

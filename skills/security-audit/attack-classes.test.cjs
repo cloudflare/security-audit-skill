@@ -234,7 +234,7 @@ test("each shared text has one source: no fragment of a prompt part or of the ca
       assert.deepEqual(copies, [], `"${fragment}" of ${source} is also in ${copies.join(", ")}: use the part in its place`);
     }
   }
-  // The levels of a finding in a prompt come from gate.cjs ({{SEVERITIES}}): no markdown file writes them as a list.
+  // The levels of a finding in a prompt come from levels.cjs ({{SEVERITIES}}): no markdown file writes them as a list.
   assert.deepEqual(files.filter((f) => f.endsWith(".md") && /critical \| high \| medium \| low/.test(text[f])), []);
   // The data markers: each is defined in one script and is in no prompt file; the prompts have {{MARKER}}.
   const prompts = files.filter((f) => /^(unit-review|diff-review)\/[^/]+\.md$/.test(f) || f === "prompt-parts.md");
@@ -317,4 +317,18 @@ test("the new More bullets reach their code and not look-alike code", () => {
   assert.ok(has([{ path: "app/views.py", text: "from django.utils.safestring import mark_safe\ndef bio(request, u):\n    return HttpResponse(mark_safe(u.bio))\n" }], "Output-context encoding in server templates"), "Django mark_safe");
   assert.ok(!has([{ path: "src/main/java/a/UserRepo.java", text: "class UserRepo { JdbcTemplate jdbcTemplate; User find(String id) { return jdbcTemplate.queryForObject(Q, UUID.fromString(id)); } }\n" }], "Template source from input"), "a JdbcTemplate repository");
   assert.ok(has([{ path: "web/app.py", text: "from flask import render_template_string\nfrom jinja2 import Template\ndef page(name):\n    return render_template_string('<h1>' + name + '</h1>')\n" }], "Template source from input"), "Flask render_template_string");
+});
+
+test("the levels live in a leaf module, so attack-classes.cjs and the gate do not require each other", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const read = (f) => fs.readFileSync(path.join(__dirname, f), "utf8");
+  assert.doesNotMatch(read("attack-classes.cjs"), /require\("[^\"]*gate\.cjs"\)/);
+  assert.doesNotMatch(read("levels.cjs"), /require\(/);
+  const levels = require("./levels.cjs");
+  const gate = require("./diff-review/gate.cjs");
+  assert.equal(gate.SEVERITIES, levels.SEVERITIES);
+  assert.equal(gate.CONFIDENCES, levels.CONFIDENCES);
+  const { withParts } = require("./attack-classes.cjs");
+  assert.equal(withParts("{{SEVERITIES}} / {{CONFIDENCES}}"), "critical | high | medium | low / high | medium | low");
 });
