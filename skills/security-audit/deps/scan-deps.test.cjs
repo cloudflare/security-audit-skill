@@ -491,15 +491,20 @@ test("a hostile lockfile name or version is not fetched and writes nothing outsi
   const names = Object.values(hostile).map(([n]) => n);
   // --fetch-package
   const out1 = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
-  assert.equal(await run(parseArgs(["--repo", repo, "--out", out1, "--fetch-sources", sources, ...names.flatMap((n) => ["--fetch-package", n]), "--yes"]), fakeFetch), 0);
-  const r1 = JSON.parse(fs.readFileSync(path.join(out1, "deps.json"), "utf8")).sources;
+  // A source that is not fetched makes the run not complete.
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out1, "--fetch-sources", sources, ...names.flatMap((n) => ["--fetch-package", n]), "--yes"]), fakeFetch), EXIT.unavailable);
+  const d1 = JSON.parse(fs.readFileSync(path.join(out1, "deps.json"), "utf8"));
+  const r1 = d1.sources;
+  assert.deepEqual(d1.errors, [`sources: ${names.length} not fetched: ${r1.failed.join("; ")}`]);
   assert.equal(r1.failed.length, names.length);
   assert.ok(r1.failed.every((f) => /: unsafe name or version$/.test(f)), r1.failed.join("\n"));
   assert.deepEqual(asked, [], "no request for an unsafe package");
   // --advisories with --fetch-sources
   const out2 = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
-  assert.equal(await run(parseArgs(["--repo", repo, "--out", out2, "--advisories", "--fetch-sources", sources, "--yes"]), fakeFetch), 0);
-  const r2 = JSON.parse(fs.readFileSync(path.join(out2, "deps.json"), "utf8")).sources;
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out2, "--advisories", "--fetch-sources", sources, "--yes"]), fakeFetch), EXIT.unavailable);
+  const d2 = JSON.parse(fs.readFileSync(path.join(out2, "deps.json"), "utf8"));
+  const r2 = d2.sources;
+  assert.deepEqual(d2.errors, [`sources: ${names.length} not fetched: ${r2.failed.join("; ")}`]);
   assert.ok(r2.failed.length === names.length && r2.failed.every((f) => /: unsafe name or version$/.test(f)), r2.failed.join("\n"));
   assert.ok(asked.every((u) => u.includes("api.osv.dev")), asked.join("\n"));
   assert.deepEqual(tree(work), ["a", path.join("a", "b"), path.join("a", "b", "sources")], "a file outside --fetch-sources");
@@ -619,6 +624,32 @@ test("a directory at mode 000 in an archive does not keep its links, also in an 
   assert.deepEqual([result.done.sort(), result.failed, result.links_removed], [["npm-m-1.0.0", "npm-old-2.0.0"], [], 3]);
   assert.deepEqual(tree(path.join(sources, "npm-m-1.0.0")), ["package", path.join("package", "aa"), path.join("package", "aa", "f.js")]);
   assert.deepEqual(tree(old), ["d"]);
+});
+
+test("a source that is not fetched makes the run not complete: the error names it, and the other sources stay unpacked", async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-failed-"));
+  fs.mkdirSync(path.join(work, "pkg", "package"), { recursive: true });
+  fs.writeFileSync(path.join(work, "pkg", "package", "index.js"), "x\n");
+  assert.equal(spawnSync("tar", ["-czf", "x.tgz", "-C", "pkg", "package"], { cwd: work }).status, 0);
+  const tgz = fs.readFileSync(path.join(work, "x.tgz"));
+  const repo = repoWith({ "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/good": { version: "1.0.0" }, "node_modules/gone": { version: "2.0.0" } } }) });
+  const archive = (name, version) => `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`;
+  const fetchOf = (served) => async (url) => (served.includes(url) ? tgzReply(tgz) : { ok: false, status: 404 });
+  const args = (out, sources) => parseArgs(["--repo", repo, "--out", out, "--fetch-sources", sources, "--fetch-package", "good", "--fetch-package", "gone", "--yes"]);
+  // The registry has no archive of one of the two packages.
+  const out = path.join(work, "out");
+  const sources = path.join(work, "sources");
+  assert.equal(await run(args(out, sources), fetchOf([archive("good", "1.0.0")])), EXIT.unavailable);
+  const result = JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8"));
+  assert.deepEqual(result.errors, ["sources: 1 not fetched: npm-gone-2.0.0: HTTP 404"]);
+  assert.deepEqual([result.sources.done, result.sources.failed], [["npm-good-1.0.0"], ["npm-gone-2.0.0: HTTP 404"]]);
+  assert.equal(fs.readFileSync(path.join(sources, "npm-good-1.0.0", "package", "index.js"), "utf8"), "x\n");
+  assert.match(fs.readFileSync(path.join(out, "deps.md"), "utf8"), /^- Not complete: sources: 1 not fetched: npm-gone-2\.0\.0: HTTP 404\.$/m);
+  // Each source is fetched: the run is complete.
+  const all = path.join(work, "all");
+  assert.equal(await run(args(all, path.join(work, "sources-all")), fetchOf([archive("good", "1.0.0"), archive("gone", "2.0.0")])), 0);
+  const complete = JSON.parse(fs.readFileSync(path.join(all, "deps.json"), "utf8"));
+  assert.deepEqual([complete.errors, complete.sources.done.sort(), complete.sources.failed], [[], ["npm-gone-2.0.0", "npm-good-1.0.0"], []]);
 });
 
 // --- private registries: an exact public origin, else private ---

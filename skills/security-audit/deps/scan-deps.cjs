@@ -33,6 +33,8 @@
  *                         A name or version of an unknown shape is not fetched (`failed`: unsafe name or version), each
  *                         URL part is encoded, each archive and directory must be a direct child of <dir>, and after
  *                         unpacking each symbolic link, FIFO, socket, and device is removed (`links_removed`).
+ *                         A source that is not fetched or not unpacked is listed (`failed`), and the run is not
+ *                         complete (exit 3).
  *   --fetch-package <n>   also unpack the locked version of this package into --fetch-sources (more than one time), for
  *                         a dependency that decides a security check without an advisory (round 2 of the cross-unit pass)
  *   --sizes               with --fetch-package: ask the registry for the size of each named package, print it, and write
@@ -67,7 +69,8 @@
  * A registry configuration (.npmrc, pip.conf, pom.xml, NuGet.config, and the others) that cannot be read makes its
  * ecosystem private: nothing of it is sent.
  *
- * Exit status: 0 done. 4 not approved. 2 bad arguments or input. 3 a service did not answer: the report says which.
+ * Exit status: 0 done. 4 not approved. 2 bad arguments or input. 3 a service did not answer, or a source was not
+ * fetched: the report says which.
  * 11 the checkout has tracked symbolic links and the user has not chosen --accept-symlinks or --skip-symlinks: nothing
  * is read or sent.
  */
@@ -1155,6 +1158,8 @@ async function run(opts, baseFetch = globalThis.fetch) {
   } else if (opts.fetchSources) {
     const named = pub.filter((p) => opts.fetchPackage.includes(p.name)).map((p) => ({ ecosystem: p.ecosystem, package: p.name, version: p.version }));
     result.sources = await fetchSources(fetch, [...(result.advisories || []), ...named], opts.fetchSources);
+    // A source that is not fetched is a gap of the reachability check, as a failed query is: the run is not complete.
+    if (result.sources.failed.length) result.errors.push(`sources: ${result.sources.failed.length} not fetched: ${result.sources.failed.join("; ")}`);
   }
   if (blocked) {
     result.errors.unshift(`network blocked or not reachable (${blocked.code} for ${blocked.host})`);
