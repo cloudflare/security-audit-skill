@@ -1404,3 +1404,132 @@ test("cross checks: block names, paths in the checkout, parent ownership, and fi
   assert.ok(errors.some((e) => /parent owns this unit/.test(e)));
   assert.ok(errors.some((e) => /a\/two/.test(e)));
 });
+
+// The run-state contract of run-metadata.json. SKILL.md fixes the required fields, the two terminal
+// states, and the exact incomplete_reason tokens that a later run and an owner key on.
+function runMetadata(overrides = {}) {
+  return Object.assign({
+    run_id: "run-1",
+    repo: "example",
+    target: "/srv/example",
+    source_ref: "0f3b2c1",
+    profile: "standard",
+    scope_paths: [],
+    budget: null,
+    execution_policy: "sandboxed-source-and-local-only",
+    run_status: "in_progress",
+  }, overrides);
+}
+
+function runMetadataProblems(metadata, ledger = []) {
+  const { runMetadataErrors } = require("./validate-coverage-ledger.cjs");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const p = require("node:path");
+  const directory = fs.mkdtempSync(p.join(os.tmpdir(), "ledger-run-metadata-"));
+  const file = p.join(directory, "run-metadata.json");
+  fs.writeFileSync(file, typeof metadata === "string" ? metadata : JSON.stringify(metadata));
+  try {
+    return runMetadataErrors(ledger, { skill: __dirname, runMetadata: file });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("run metadata: a valid in_progress run passes, and every required field is required", () => {
+  assert.deepEqual(runMetadataProblems(runMetadata()), []);
+  assert.deepEqual(runMetadataProblems(runMetadata({ run_status: "complete" })), []);
+  assert.deepEqual(runMetadataProblems(runMetadata({ profile: "quick", scope_paths: ["src/api"], budget: 40, run_status: "complete" })), []);
+  for (const field of ["run_id", "repo", "target", "source_ref", "profile", "scope_paths", "budget", "execution_policy", "run_status"]) {
+    const value = runMetadata();
+    delete value[field];
+    const errors = runMetadataProblems(value);
+    assert.ok(errors.some((e) => e.includes(`run-metadata.json.${field}: required field is missing`)), `${field}: ${errors.join("; ")}`);
+  }
+});
+
+test("run metadata: the run_status enum, the execution policy, the profile, and the field types", () => {
+  const problem = (overrides, pattern) => {
+    const errors = runMetadataProblems(runMetadata(overrides));
+    assert.ok(errors.some((e) => pattern.test(e)), `${JSON.stringify(overrides)}: ${errors.join("; ")}`);
+  };
+  problem({ run_status: "InProgress" }, /run_status: expected one of in_progress, complete, incomplete/);
+  problem({ run_status: "done" }, /run_status: expected one of/);
+  problem({ profile: "thorough" }, /profile: expected one of quick, standard, deep/);
+  problem({ execution_policy: "anything-goes" }, /execution_policy: expected "sandboxed-source-and-local-only"/);
+  problem({ scope_paths: "src/api" }, /scope_paths: expected an array/);
+  problem({ scope_paths: ["../outside"] }, /scope_paths\[0\]: invalid repository-relative path/);
+  problem({ budget: 0 }, /budget: expected null or a positive whole number/);
+  problem({ budget: "40" }, /budget: expected null or a positive whole number/);
+  problem({ run_id: "" }, /run_id: expected visible text/);
+  assert.deepEqual(runMetadataProblems("[]"), ["run-metadata.json: expected a top-level object"]);
+  assert.ok(runMetadataProblems('{"run_id": "a", "run_id": "b"}').some((e) => /duplicate object key/.test(e)));
+});
+
+test("run metadata: incomplete_reason is one of the documented tokens, and only an incomplete run has one", () => {
+  const { INCOMPLETE_REASONS } = require("./validate-coverage-ledger.cjs");
+  for (const reason of INCOMPLETE_REASONS) {
+    const ledger = reason === "validation_budget_exhausted"
+      ? [unit({ status: "candidate", agent_id: "hunter-1", reviewed_paths: ["src/router.ts"], local_checks: [{ agent_id: "hunter-1", reviewed_paths: ["src/router.ts"], invariant: "i", method: "source", result: "r", artifact: null }], result_fingerprints: ["a/one"], unresolved: ["validation_budget_exhausted"] })]
+      : [];
+    assert.deepEqual(runMetadataProblems(runMetadata({ run_status: "incomplete", incomplete_reason: reason }), ledger), [], reason);
+  }
+  const errors = runMetadataProblems(runMetadata({ run_status: "incomplete" }));
+  assert.ok(errors.some((e) => /incomplete_reason: an incomplete run records its exact reason/.test(e)), errors.join("; "));
+  // A free-text reason, or the documented words with a trailing space, is not the token.
+  for (const reason of ["validation budget exhausted ", "validation_budget_exhausted ", "we ran out of budget"]) {
+    const problems = runMetadataProblems(runMetadata({ run_status: "incomplete", incomplete_reason: reason }));
+    assert.ok(problems.some((e) => /incomplete_reason: expected one of/.test(e)), `${JSON.stringify(reason)}: ${problems.join("; ")}`);
+  }
+  const extra = runMetadataProblems(runMetadata({ run_status: "complete", incomplete_reason: "critic_budget_exhausted" }));
+  assert.ok(extra.some((e) => /incomplete_reason: only an incomplete run has a reason/.test(e)), extra.join("; "));
+});
+
+test("run metadata: an unvalidated candidate unit and validation_budget_exhausted need each other", () => {
+  const unvalidated = unit({
+    status: "candidate",
+    agent_id: "hunter-1",
+    reviewed_paths: ["src/router.ts"],
+    local_checks: [{ agent_id: "hunter-1", reviewed_paths: ["src/router.ts"], invariant: "ownership", method: "source", result: "no owner check", artifact: null }],
+    result_fingerprints: ["a/one"],
+    unresolved: ["validation_budget_exhausted"],
+  });
+  assert.deepEqual(errorsFor([unvalidated]), [], "the unit itself is a valid candidate");
+  for (const status of [{ run_status: "complete" }, { run_status: "in_progress" }, { run_status: "incomplete", incomplete_reason: "critic_budget_exhausted" }]) {
+    const errors = runMetadataProblems(runMetadata(status), [unvalidated]);
+    assert.ok(errors.some((e) => /is an unvalidated candidate, so the run is incomplete with incomplete_reason "validation_budget_exhausted"/.test(e)), `${JSON.stringify(status)}: ${errors.join("; ")}`);
+  }
+  const unsupported = runMetadataProblems(runMetadata({ run_status: "incomplete", incomplete_reason: "validation_budget_exhausted" }), [unit()]);
+  assert.ok(unsupported.some((e) => /needs a candidate unit whose unresolved facts hold that reason/.test(e)), unsupported.join("; "));
+});
+
+test("run metadata: the CLI reads --run-metadata beside the ledger and fails a complete run with an unvalidated candidate", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const p = require("node:path");
+  const directory = fs.mkdtempSync(p.join(os.tmpdir(), "ledger-run-metadata-cli-"));
+  try {
+    const value = unit({
+      status: "candidate",
+      agent_id: "hunter-1",
+      reviewed_paths: ["src/router.ts"],
+      local_checks: [{ agent_id: "hunter-1", reviewed_paths: ["src/router.ts"], invariant: "ownership", method: "source", result: "no owner check", artifact: null }],
+      result_fingerprints: ["a/one"],
+      unresolved: ["validation_budget_exhausted"],
+    });
+    const ledger = p.join(directory, "coverage-ledger.json");
+    const metadata = p.join(directory, "run-metadata.json");
+    fs.writeFileSync(ledger, JSON.stringify([value]));
+    fs.writeFileSync(metadata, JSON.stringify(runMetadata({ run_status: "complete" })));
+    const bad = runValidator([ledger, "--run-metadata", metadata]);
+    assert.equal(bad.status, 1, cliOutput(bad));
+    assert.match(cliOutput(bad), /unvalidated candidate/);
+
+    fs.writeFileSync(metadata, JSON.stringify(runMetadata({ run_status: "incomplete", incomplete_reason: "validation_budget_exhausted" })));
+    const good = runValidator([ledger, "--run-metadata", metadata]);
+    assert.equal(good.status, 0, cliOutput(good));
+    assert.match(cliOutput(good), /PASS: 1 coverage units valid/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
