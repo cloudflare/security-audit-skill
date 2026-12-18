@@ -84,6 +84,29 @@ const PRIOR_STATUSES = new Set([
   "prior_rejected_claim_changed",
   "none",
 ]);
+// The run-state contract of run-metadata.json: the fields that SKILL.md requires
+// before delegation, the two terminal states, and the exact reasons of an
+// incomplete run. A parent may add bookkeeping fields beyond these.
+const RUN_METADATA_FIELDS = [
+  "run_id",
+  "repo",
+  "target",
+  "source_ref",
+  "profile",
+  "scope_paths",
+  "budget",
+  "execution_policy",
+  "run_status",
+];
+const RUN_PROFILES = new Set(["quick", "standard", "deep"]);
+const RUN_STATUSES = new Set(["in_progress", "complete", "incomplete"]);
+const EXECUTION_POLICY = "sandboxed-source-and-local-only";
+const INCOMPLETE_REASONS = new Set([
+  "budget_cannot_fund_reconnaissance_and_reserves",
+  "critic_budget_exhausted",
+  "validation_budget_exhausted",
+  "material_replacement_unverified",
+]);
 const FINGERPRINT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$/;
 const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const WINDOWS_RESERVED_AGENT_ID = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
@@ -95,8 +118,11 @@ const UNSAFE_DIAGNOSTIC_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_I
 const MAX_DIAGNOSTIC_STRING_LENGTH = 256;
 const USAGE = [
   "Usage: node validate-coverage-ledger.cjs <path-to-coverage-ledger.json>",
-  "  Options: [--repo <checkout>] [--findings <findings.json>] [--parent <agent-id>] [--skill <dir>] [--unsafe-open]",
+  "  Options: [--repo <checkout>] [--findings <findings.json>] [--run-metadata <run-metadata.json>] [--parent <agent-id>]",
+  "           [--skill <dir>] [--unsafe-open]",
   "  --repo: every starting and reviewed path exists. --findings: the candidate fingerprints and the records match.",
+  "  --run-metadata: the run-state contract holds: the required fields, the run_status and profile values, the exact",
+  "  incomplete_reason of an incomplete run, and the agreement of validation_budget_exhausted with the ledger.",
   "  --parent: no live unit or check is owned by the parent agent. Block names are always checked against the skill files.",
   "  --unsafe-open: read a symlink input through its target, and run on a platform other than Windows that cannot",
   "  open files without following links (no O_NOFOLLOW). Both use a weaker check; use at your own risk.",
@@ -943,15 +969,94 @@ function crossChecks(ledger, opts) {
     for (const fp of live) if (!inFindings.has(fp)) errors.push(`fingerprint ${safeQuote(fp)} of a candidate unit has no record in findings.json`);
     for (const fp of inFindings) if (!any.has(fp)) errors.push(`fingerprint ${safeQuote(fp)} of findings.json is in no unit or archived attempt of the ledger`);
   }
+  if (opts.runMetadata) errors.push(...runMetadataErrors(ledger, opts));
+  return errors;
+}
+
+/**
+ * Checks the run-state contract of run-metadata.json against the ledger. The terminal status of a run is the only
+ * machine-readable coverage claim the workflow makes outside the ledger and findings.json, so it is checked here
+ * rather than left to prose: SKILL.md fixes the required fields, the two terminal states, and the exact reasons.
+ */
+function runMetadataErrors(ledger, opts) {
+  const errors = [];
+  const label = "run-metadata.json";
+  let metadata;
+  try {
+    const contents = readFileWithinLimit(opts.runMetadata, opts.unsafeOpen === true, "--run-metadata");
+    preflightJsonText(contents);
+    metadata = JSON.parse(contents);
+  } catch (error) {
+    const reason = error instanceof SafeInputError || error instanceof JsonStructureError
+      ? error.message
+      : `cannot read or parse ${safeQuote(opts.runMetadata)}`;
+    return [`--run-metadata: ${reason}`];
+  }
+  if (!isObject(metadata)) return [`${label}: expected a top-level object`];
+
+  for (const field of RUN_METADATA_FIELDS) {
+    if (!hasOwn(metadata, field)) errors.push(`${label}.${field}: required field is missing`);
+  }
+  for (const field of ["run_id", "repo", "target", "source_ref"]) {
+    if (hasOwn(metadata, field) && !isVisibleText(metadata[field])) {
+      errors.push(`${label}.${field}: expected visible text, got ${safeQuote(metadata[field])}`);
+    }
+  }
+  if (hasOwn(metadata, "profile") && !RUN_PROFILES.has(metadata.profile)) {
+    errors.push(`${label}.profile: expected one of ${[...RUN_PROFILES].join(", ")}, got ${safeQuote(metadata.profile)}`);
+  }
+  if (hasOwn(metadata, "execution_policy") && metadata.execution_policy !== EXECUTION_POLICY) {
+    errors.push(`${label}.execution_policy: expected ${safeQuote(EXECUTION_POLICY)}, got ${safeQuote(metadata.execution_policy)}`);
+  }
+  if (hasOwn(metadata, "scope_paths")) {
+    if (!Array.isArray(metadata.scope_paths)) {
+      errors.push(`${label}.scope_paths: expected an array, got ${safeQuote(metadata.scope_paths)}`);
+    } else {
+      validateStringArray(metadata.scope_paths, `${label}.scope_paths`, errors, { pathValue: true });
+    }
+  }
+  if (hasOwn(metadata, "budget") && metadata.budget !== null &&
+      !(typeof metadata.budget === "number" && Number.isSafeInteger(metadata.budget) && metadata.budget > 0)) {
+    errors.push(`${label}.budget: expected null or a positive whole number of agent invocations, got ${safeQuote(metadata.budget)}`);
+  }
+
+  const status = metadata.run_status;
+  if (hasOwn(metadata, "run_status") && !RUN_STATUSES.has(status)) {
+    errors.push(`${label}.run_status: expected one of ${[...RUN_STATUSES].join(", ")}, got ${safeQuote(status)}`);
+  }
+  const hasReason = hasOwn(metadata, "incomplete_reason");
+  if (status === "incomplete") {
+    if (!hasReason) {
+      errors.push(`${label}.incomplete_reason: an incomplete run records its exact reason`);
+    } else if (!INCOMPLETE_REASONS.has(metadata.incomplete_reason)) {
+      errors.push(`${label}.incomplete_reason: expected one of ${[...INCOMPLETE_REASONS].join(", ")}, got ${safeQuote(metadata.incomplete_reason)}`);
+    }
+  } else if (hasReason && metadata.incomplete_reason !== null) {
+    errors.push(`${label}.incomplete_reason: only an incomplete run has a reason, got ${safeQuote(metadata.incomplete_reason)}`);
+  }
+
+  // SKILL.md keeps every candidate that the validation budget could not fund linked to a candidate unit with that
+  // unresolved reason, and makes the run incomplete for it. Neither half of that pair may stand alone.
+  const unfunded = Array.isArray(ledger)
+    ? ledger.filter((unit) => isObject(unit) && unit.status === "candidate" &&
+        Array.isArray(unit.unresolved) && unit.unresolved.includes("validation_budget_exhausted"))
+    : [];
+  const exhausted = status === "incomplete" && metadata.incomplete_reason === "validation_budget_exhausted";
+  if (unfunded.length > 0 && !exhausted) {
+    errors.push(`${label}.run_status: unit ${safeQuote(unfunded[0].coverage_id)} is an unvalidated candidate, so the run is incomplete with incomplete_reason "validation_budget_exhausted"`);
+  }
+  if (exhausted && unfunded.length === 0) {
+    errors.push(`${label}.incomplete_reason: "validation_budget_exhausted" needs a candidate unit whose unresolved facts hold that reason`);
+  }
   return errors;
 }
 
 function run(argv) {
-  const opts = { skill: __dirname, repo: null, findings: null, parent: null, unsafeOpen: false };
+  const opts = { skill: __dirname, repo: null, findings: null, runMetadata: null, parent: null, unsafeOpen: false };
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--unsafe-open") { opts.unsafeOpen = true; continue; }
-    const key = { "--repo": "repo", "--skill": "skill", "--findings": "findings", "--parent": "parent" }[argv[i]];
+    const key = { "--repo": "repo", "--skill": "skill", "--findings": "findings", "--run-metadata": "runMetadata", "--parent": "parent" }[argv[i]];
     if (key && i + 1 < argv.length) { opts[key] = argv[i + 1]; i += 1; continue; }
     positional.push(argv[i]);
   }
@@ -1004,6 +1109,7 @@ function run(argv) {
 }
 
 module.exports = {
+  INCOMPLETE_REASONS,
   LIMITS,
   PATH_FORBIDDEN_CHARACTER,
   UNSAFE_DIAGNOSTIC_CHARACTER,
@@ -1017,6 +1123,7 @@ module.exports = {
   isSafeRelativePath,
   preflightJsonText,
   readFileWithinLimit,
+  runMetadataErrors,
   safeQuote,
   validateDocument,
 };
