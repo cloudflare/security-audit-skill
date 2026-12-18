@@ -933,6 +933,13 @@ function crossChecks(ledger, opts) {
     for (const attempt of unit.attempts || []) for (const fp of (attempt && attempt.result_fingerprints) || []) any.add(fp);
   });
   if (opts.findings) {
+    // --findings is the pass that precedes the report, so hunting is over: an assignment still open is coverage that
+    // no result ever closed, and a run cannot claim it. HUNTING.md gives the transition out of a never-returned one.
+    for (const [index, unit] of ledger.entries()) {
+      if (isObject(unit) && unit.status === "in_progress") {
+        errors.push(`$[${index}].status: the assignment of ${safeQuote(unit.agent_id)} is still in_progress; a run with an open assignment is not covered coverage`);
+      }
+    }
     let records = [];
     try {
       records = JSON.parse(readFileWithinLimit(opts.findings, opts.unsafeOpen === true, "--findings"));
