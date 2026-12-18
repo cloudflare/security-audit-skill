@@ -1404,3 +1404,38 @@ test("cross checks: block names, paths in the checkout, parent ownership, and fi
   assert.ok(errors.some((e) => /parent owns this unit/.test(e)));
   assert.ok(errors.some((e) => /a\/two/.test(e)));
 });
+
+test("an assignment that is still open is not coverage: --findings rejects an in_progress unit", () => {
+  const { crossChecks } = require("./validate-coverage-ledger.cjs");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const p = require("node:path");
+  const repo = fs.mkdtempSync(p.join(os.tmpdir(), "ledger-open-assignment-"));
+  fs.mkdirSync(p.join(repo, "src"));
+  fs.writeFileSync(p.join(repo, "src", "router.ts"), "x");
+  fs.writeFileSync(p.join(repo, "src", "authz.ts"), "x");
+  const findings = p.join(repo, "findings.json");
+  fs.writeFileSync(findings, "[]");
+  // A hunter was launched and never returned: the unit carries an owner and, by the state table, no evidence at all.
+  const open = unit({ status: "in_progress", agent_id: "hunter-1" });
+  assert.deepEqual(errorsFor([open]), [], "the unit itself is a valid in_progress unit");
+  assert.deepEqual(crossChecks([open], { skill: __dirname, repo }), [], "mid-wave the ledger is valid");
+
+  const errors = crossChecks([open], { skill: __dirname, repo, findings });
+  assert.ok(errors.some((e) => /the assignment of "hunter-1" is still in_progress/.test(e)), errors.join("\n"));
+
+  const closed = unit({ status: "planned", agent_id: null });
+  assert.deepEqual(crossChecks([closed], { skill: __dirname, repo, findings }), [], "the never-returned transition clears the owner");
+  fs.rmSync(repo, { recursive: true, force: true });
+});
+
+test("the never-returned hunter assignment has a documented transition out of in_progress", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const hunting = fs.readFileSync(path.join(__dirname, "HUNTING.md"), "utf8");
+  assert.match(hunting, /An assignment that never returns/, "HUNTING.md names the case");
+  assert.match(hunting, /killed, hangs, or crashes/, "HUNTING.md names what produces it");
+  assert.match(hunting, /hunter_never_returned/, "HUNTING.md names the recorded reason");
+  // The wave loop gates on open assignments, not only on planned units.
+  assert.match(hunting, /no `planned` or `in_progress` units remain/, "the final-clean gate counts open assignments");
+});
