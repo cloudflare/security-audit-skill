@@ -68,7 +68,7 @@ Before the parent launches the reconnaissance agents, it looks for a threat mode
 
 ## Prior-run input
 
-Before selecting work, the parent reads every available prior `coverage-ledger.json` and `findings.json` for the same repo:
+Before selecting work, the parent reads the prior `coverage-ledger.json` and `findings.json` of every run that is compatible with this one. A run of another target, or one whose `run-metadata.json` is missing, unreadable, a link, or names another `repo_id` or `target`, is not prior input: record it as incompatible and read nothing from it. `SKILL.md` (Coverage and prior runs) states the rule, and `run-dir.cjs` applies it. For each compatible run:
 
 - Compare the source locations, controls, conditions, and source-derived identity for every prior record and unit against the current source.
 - Carry an unchanged prior `confirmed` record into the current candidate set, with the same fingerprint, only when its relevant source, conditions, and qualifying evidence still apply. Link it to a current `planned` unit with `prior_status: "prior_confirmed_same_source"` and put only that root cause on the hunter exclusion list. The Phase 3 verifier that re-verifies the carried record becomes that unit's assignment owner; its source re-check is the unit's first check and moves the unit to `candidate` with the carried fingerprint.

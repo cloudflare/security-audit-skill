@@ -268,6 +268,8 @@ Multiple runs against the same repo are additive. The skill uses prior ledgers a
 | `validate-coverage-ledger.test.cjs` | Coverage-ledger validator tests |
 | `safe-open.cjs` | Zero-dependency helper that both validators use to open an input file without following a link |
 | `safe-open.test.cjs` | Safe-open helper tests, with simulated Windows and other platforms |
+| `run-dir.cjs` | Zero-dependency helper of the six-phase audit: the repository ID from the target's canonical path, the exclusive `run-<N>` directory under the output root, and the prior runs that belong to this target |
+| `run-dir.test.cjs` | Run-directory helper tests: hostile repository names, the output path, and prior-run identity |
 | `UNIT-REVIEW.md` | Unit review mode: steps, reviewer settings, incremental audit, use of the baseline in diff review, optional second check, limits |
 | `unit-review/instructions.md` | The unit reviewer's rules, two-pass method, severity scale, and output contract |
 | `unit-review/plan-units.cjs` | Zero-dependency planner: divides the files into units and writes one packet for each |
