@@ -644,6 +644,63 @@ test("entry groups read only the replies of a run-agents directory, with no warn
   assert.match(text, /^forms\.0\.reader: proxy$/m);
 });
 
+test("entry groups stop when an inventory reply is not valid: the error names each reply, and no items.json is written", () => {
+  const { dir, repo } = fixture();
+  const { spawnSync } = require("node:child_process");
+  const entry = (id, csrf) => ({ id, kind: "form post", route: `POST /${id}`, at: "src/a.py:1", controls: { csrf_origin: csrf } });
+  const replies = path.join(dir, "entry-replies");
+  fs.mkdirSync(replies);
+  fs.writeFileSync(path.join(replies, "e001.txt"), JSON.stringify({ entries: [entry("E001-1", "src/a.py:2"), entry("E001-2", "src/a.py:2"), entry("E001-3", "src/a.py:2"), entry("E001-4", null)] }));
+  const groups = (out) => spawnSync(process.execPath, [path.join(__dirname, "cross-unit.cjs"), "--report", path.join(dir, "findings.json"), "--plan", path.join(dir, "plan.json"), "--out", out, "--repo", repo, "--entry-groups", replies], { encoding: "utf8" });
+  // One reply is cut off: its entry points would not be grouped, and the map would look complete.
+  fs.writeFileSync(path.join(replies, "e002.txt"), '{"entries": [{"id": "E002-1", "kind": "form post"');
+  const one = groups(path.join(dir, "g1"));
+  assert.equal(one.status, 2);
+  assert.match(one.stderr, /^cross-unit: 1 inventory reply is not valid \(e002\.txt: [^;]+\): run that inventory prompt again$/m);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "g1")), [], "no prompt, and no items.json that says the step ran");
+  // Each reply that is not valid is named, also one with no object.
+  fs.writeFileSync(path.join(replies, "e003.txt"), "I could not list the entry points.");
+  const two = groups(path.join(dir, "g2"));
+  assert.equal(two.status, 2);
+  assert.match(two.stderr, /^cross-unit: 2 inventory replies are not valid \(e002\.txt: [^;]+; e003\.txt: [^;]+\): run those inventory prompts again$/m);
+  assert.equal(fs.existsSync(path.join(dir, "g2", "items.json")), false);
+  // The valid replies alone are grouped as before.
+  fs.rmSync(path.join(replies, "e002.txt"));
+  fs.rmSync(path.join(replies, "e003.txt"));
+  const ok = groups(path.join(dir, "g3"));
+  assert.equal(ok.status, 0);
+  assert.doesNotMatch(ok.stderr, /not valid/);
+  assert.match(fs.readFileSync(path.join(dir, "g3", "g001.md"), "utf8"), /E001-4: missing csrf_origin \(3 of 4 peers have it\)/);
+});
+
+test("valid inventory replies with no outlier still end with 0 and the record of nothing to do", () => {
+  const { dir, repo } = fixture();
+  const { spawnSync } = require("node:child_process");
+  const replies = path.join(dir, "entry-replies");
+  fs.mkdirSync(replies);
+  fs.writeFileSync(path.join(replies, "e001.txt"), JSON.stringify({ entries: [1, 2].map((i) => ({ id: `E001-${i}`, kind: "public read", route: `GET /r${i}`, at: "src/a.py:1", controls: { authentication: "src/a.py:1" } })) }));
+  fs.writeFileSync(path.join(replies, "e002.txt"), JSON.stringify({ entries: [] }));
+  const g = path.join(dir, "g");
+  const run = spawnSync(process.execPath, [path.join(__dirname, "cross-unit.cjs"), "--report", path.join(dir, "findings.json"), "--plan", path.join(dir, "plan.json"), "--out", g, "--repo", repo, "--entry-groups", replies], { encoding: "utf8" });
+  assert.equal(run.status, 0);
+  assert.doesNotMatch(run.stderr, /not valid/);
+  const items = JSON.parse(fs.readFileSync(path.join(g, "items.json"), "utf8"));
+  assert.deepEqual([items.kind, items.packets, items.reason], ["entry", [], "the map has no group with an outlier or a state change"]);
+});
+
+test("the dependency parsers stop on an inventory reply that is not valid", () => {
+  const { dir, repo } = fixture();
+  const { writeDepParsers } = require("./cross-unit.cjs");
+  const depsFile = path.join(dir, "deps.json");
+  fs.writeFileSync(depsFile, JSON.stringify({ packages: [{ ecosystem: "pypi", name: "pyyaml", version: "6.0.1", direct: true, private: null }] }));
+  const reply = path.join(dir, "e001.txt");
+  fs.writeFileSync(reply, "no object");
+  const out = path.join(dir, "p");
+  assert.throws(() => writeDepParsers(parseArgs(["--report", path.join(dir, "findings.json"), "--out", out, "--repo", repo, "--dep-parsers", depsFile, "--entry-groups", reply])),
+    /^Error: 1 inventory reply is not valid \(e001\.txt: [^;]+\): run that inventory prompt again$/);
+  assert.equal(fs.existsSync(out), false);
+});
+
 test("dependency parsers: at most 3 prompts, for locked public parsers that a finding, lead, or entry point names", () => {
   const { dir, repo } = fixture();
   fs.writeFileSync(path.join(repo, "src", "a.py"), "import yaml\nfrom lxml import etree\n\ndef f(body):\n    return yaml.safe_load(body)\n");

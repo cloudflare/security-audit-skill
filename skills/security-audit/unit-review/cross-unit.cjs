@@ -43,6 +43,8 @@
  *                       the upstream reads it), and write one prompt for each group with an outlier or a state change
  *                       (g001.md, ...; entry-group.md). In a directory, only the replies are read: the log, the
  *                       settings, and the raw streams of delegate/run-agents.cjs are not.
+ *                       A reply that is not valid (cut off, or with no `entries` array) stops the step (exit 2):
+ *                       run its inventory prompt again.
  *   --variants          one prompt (v001.md, ...) for each finding of the report and of each --known file that is of
  *                       --variant-severity or above and that the second check confirmed, or that is high or critical
  *                       and not checked: one agent searches the repository for other places with the same root cause
@@ -661,15 +663,20 @@ function replyFiles(target) {
     .map((e) => path.join(target, e.name)).sort();
 }
 
-/** The entry points of the replies of the inventory agents (a directory, or one file). */
+/**
+ * The entry points of the replies of the inventory agents (a directory, or one file). A reply that is not valid stops
+ * the step: without its entry points the map would look complete, and the step would look as if it had nothing to do.
+ */
 function entryReplies(target) {
   const entries = [];
+  const invalid = [];
   for (const file of replyFiles(target)) {
     try { entries.push(...gate.extractObject(fs.readFileSync(file, "utf8"), "entries", "inventory").entries); } catch (error) {
-      if (error instanceof gate.OutputError) { process.stderr.write(`cross-unit: ${path.basename(file)}: ${error.message}; its entry points are not grouped\n`); continue; }
+      if (error instanceof gate.OutputError) { invalid.push(`${path.basename(file)}: ${error.message}`); continue; }
       throw error;
     }
   }
+  if (invalid.length) throw new Error(`${invalid.length} inventory repl${invalid.length === 1 ? "y is" : "ies are"} not valid (${invalid.join("; ")}): run ${invalid.length === 1 ? "that inventory prompt" : "those inventory prompts"} again`);
   return entries;
 }
 
