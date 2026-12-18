@@ -643,6 +643,16 @@ test("archives prior evidence when a critic assigns a fresh owner", () => {
   assert.deepEqual(errorsFor([finalClosure]), []);
 });
 
+test("the coverage-critic handoff carries a reason for every identifier it returns and claims no resolved status", () => {
+  const hunting = fs.readFileSync(path.join(__dirname, "HUNTING.md"), "utf8");
+  const contract = hunting.slice(hunting.indexOf('"missing_units"'), hunting.indexOf('"stop"'));
+  assert.ok(contract.includes('"reassign_ids"') && contract.includes('"reassign_reasons"'), "reassign_ids needs its reason map in the contract");
+  assert.ok(contract.includes('"resolved_prior_leads"') && contract.includes('"resolved_prior_lead_reasons"'), "resolved_prior_leads needs its reason map in the contract");
+  // The parent cannot mark a unit `resolved`, so the handoff must say so rather than ask for it.
+  assert.ok(errorsFor([unit({ status: "resolved" })]).some((error) => error.includes("status: invalid value")), "resolved is not a ledger status");
+  assert.ok(hunting.includes("`resolved` is not a ledger status"), "HUNTING.md must say that a resolved prior lead changes no ledger status");
+});
+
 test("preserves candidate provenance when reassignment must be deferred", () => {
   const candidateAttempt = archivedAttempt({
     status: "candidate",
