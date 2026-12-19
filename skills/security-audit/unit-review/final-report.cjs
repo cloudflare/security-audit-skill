@@ -28,7 +28,7 @@
  *   --help         print this text
  *
  * Exit status: 0 the audit is complete. 3 the report is written, and it names gaps (units not reviewed, steps not
- * run, prompts without a reply, findings without a second check, by step, a lockfile that the dependency check could
+ * run, prompts without a reply, items without an answer, findings without a second check, by step, a lockfile that the dependency check could
  * not read, code that the checkout does not hold: plan.json `checkout`, except a shallow clone, which is a note). 2 bad arguments, or no merged unit review in --out.
  * The variant search is a gap when it did not run and a finding needs it (UNIT-REVIEW.md, `Variant search`: a confirmed
  * finding of medium or above, or an unchecked high or critical one). Else a step that did not run is listed as "not run".
@@ -60,6 +60,7 @@ const STEPS = [
   ["dep-parsers", "dependency parsers", false],
   ["chains", "chain step", false],
 ];
+const stepLabel = (kind) => (STEPS.find(([k]) => k === kind) || [null, kind || "pass"])[1];
 
 /** The steps that ran, in the order of STEPS, separated by `;`; the dependency check before its reachability agents. */
 function stepList(steps) {
@@ -202,6 +203,9 @@ function build(opts) {
   // `after`: its --known and --unresolved files), so that a later no-defect closes an item that an earlier pass left
   // unresolved. Passes with no such link keep the order of the steps. One item for each id; a note (N-) has one for
   // each claim, and a candidate (C-) one for each pass and prompt.
+  // An item that a pass asked and no agent answered (`unanswered`) closes nothing and replaces no answer: an earlier
+  // unresolved record keeps its facts and gets the pass that did not answer; an earlier defect or no-defect stays.
+  // Without an earlier answer the item is listed as not answered. Each such item is counted in a gap.
   const open = [];
   const final = new Map();
   const order = ["round1", "advisories", "round2", "dep-parsers", "lifecycle", "entry", "variants", "history", "chains"];
@@ -219,10 +223,21 @@ function build(opts) {
   for (const p of [...passes].sort((a, b) => depthOf(a) - depthOf(b) || order.indexOf(a.data.kind) - order.indexOf(b.data.kind))) {
     for (const r of p.data.resolutions || []) {
       const key = /^C-/.test(r.id) ? `${p.data.kind} ${r.id} ${r.packet || ""}` : /^N-/.test(r.id) ? `${r.id} ${gate.cleanText(r.claim || "", 80)}` : r.id;
+      const before = final.get(key);
+      if (r.verdict === "unanswered" && before && before.verdict !== "unanswered") {
+        if (before.verdict === "unresolved") final.set(key, { ...before, not_answered: p.data.kind });
+        continue;
+      }
       final.set(key, { ...r, step: p.data.kind });
     }
   }
-  for (const r of final.values()) if (r.verdict === "unresolved") open.push({ id: r.id, step: r.step, claim: r.claim || "", decides: r.decides || "", evidence: r.evidence || "" });
+  const silent = new Map();
+  for (const r of final.values()) {
+    if (r.verdict === "unresolved") open.push({ id: r.id, step: r.step, claim: r.claim || "", decides: r.decides || "", evidence: r.evidence || "", ...(r.not_answered ? { not_answered: r.not_answered } : {}) });
+    else if (r.verdict === "unanswered") open.push({ id: r.id, step: r.step, claim: "", decides: "", evidence: "", unanswered: true, packet: r.packet || "" });
+    const asked = r.verdict === "unanswered" ? r.step : r.verdict === "unresolved" ? r.not_answered : null;
+    if (asked) silent.set(stepLabel(asked), (silent.get(stepLabel(asked)) || 0) + 1);
+  }
   // A conditional finding stays in the findings; its outside fact is also a fact for the owners, with the finding id.
   for (const f of findings) if (f.holds_if) open.push({ id: f.id, step: f.step, claim: "", decides: f.holds_if, evidence: "", finding: f.id });
   const health = unit.data.health || {};
@@ -260,6 +275,10 @@ function build(opts) {
   // The code that the checkout does not hold (plan.json `checkout`, in findings.json of the merge).
   gaps.push(...planner.checkoutGaps(unit.data.checkout));
   for (const p of passes) if ((p.data.missing || []).length) gaps.push(`${p.data.missing.length} prompts of the ${p.data.kind} have no reply.`);
+  if (silent.size) {
+    const n = [...silent.values()].reduce((a, b) => a + b, 0);
+    gaps.push(`${n} item${n === 1 ? " has" : "s have"} no answer (${[...silent].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([step, count]) => `${step} ${count}`).join(", ")}): run the agents of those prompts again and merge again, then this report again.`);
+  }
   const lens = lenses(opts.out, passes);
   // A step with no merged pass either did not run, or its script ran and wrote no prompt (items.json with no packets):
   // it had nothing to do. The chain step has work only with two or more primitives.
@@ -490,7 +509,10 @@ function render(r) {
   }
   if (r.open.length) {
     lines.push("## Facts for the owners", "", "Each item is a candidate that one fact outside what the agents could read decides: in a deployed setting, another service, or another repository. Check the fact; when it holds, the candidate is a defect.", "");
-    for (const o of r.open) lines.push(o.finding ? `- ${gate.md(o.decides)} Decides the conditional finding ${o.finding}.` : `- ${gate.md(o.decides || o.claim)}${o.evidence ? ` (${code(o.evidence)})` : ""}${o.claim && o.decides ? ` Candidate: ${gate.md(gate.cleanText(o.claim, 300))}` : ""}`);
+    for (const o of r.open) {
+      if (o.unanswered) lines.push(`- ${gate.md(o.id)} (${gate.md(stepLabel(o.step))}${o.packet ? `, prompt ${gate.md(o.packet)}` : ""}): not answered. No agent gave a resolution for this item, so it is still open.${o.runs ? ` Run ${o.runs.join(", ")}.` : ""}`);
+      else lines.push(o.finding ? `- ${gate.md(o.decides)} Decides the conditional finding ${o.finding}.` : `- ${gate.md(o.decides || o.claim)}${o.evidence ? ` (${code(o.evidence)})` : ""}${o.claim && o.decides ? ` Candidate: ${gate.md(gate.cleanText(o.claim, 300))}` : ""}${o.not_answered ? ` Not answered in the ${gate.md(stepLabel(o.not_answered))}.` : ""}`);
+    }
     lines.push("");
   }
   if (r.refuted.length) {

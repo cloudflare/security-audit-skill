@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { build, render } = require("./final-report.cjs");
+const { build, mergeRuns, render } = require("./final-report.cjs");
 
 const checked = { check: { verdict: "confirmed" } };
 const f = (id, file, line, severity, extra = {}) => ({ id, file, line, severity, confidence: "high", title: `T ${id}`, category: "c", attacker: "a", path: "p", missing_control: "m", impact: "i", fix: "x", ...extra });
@@ -352,6 +352,61 @@ test("results apply in round order: a round 2 that read the reachability merge c
   const text = render(build({ out: dir }));
   assert.match(text, /^- Path: POST \/x -&gt; handler -&gt; store$/m);
   assert.doesNotMatch(text, /&amp;gt;/);
+});
+
+test("gaps: items that no agent answered are counted by step and listed for the owners", () => {
+  const dir = audit({ passes: [["", { kind: "round1", findings: [], missing: [], resolutions: [{ id: "O-001", verdict: "unanswered", packet: "x001" }, { id: "L-002", verdict: "unanswered", packet: "x002" }, { id: "L-003", verdict: "no-defect", reason: "guarded", packet: "x002" }] }],
+    ["deps-check", { kind: "advisories", findings: [], missing: [], resolutions: [{ id: "A-001", verdict: "unanswered", packet: "x001" }] }]] });
+  const r = build({ out: dir });
+  assert.equal(r.status, "incomplete");
+  assert.deepEqual(r.gaps, ["3 items have no answer (cross-unit pass 2, dependency reachability 1): run the agents of those prompts again and merge again, then this report again."]);
+  assert.deepEqual(r.open, [
+    { id: "O-001", step: "round1", claim: "", decides: "", evidence: "", unanswered: true, packet: "x001" },
+    { id: "L-002", step: "round1", claim: "", decides: "", evidence: "", unanswered: true, packet: "x002" },
+    { id: "A-001", step: "advisories", claim: "", decides: "", evidence: "", unanswered: true, packet: "x001" },
+  ]);
+  const text = render(r);
+  assert.match(text, /Facts for the owners 3\./);
+  assert.match(text, /^- O-001 \(cross-unit pass, prompt x001\): not answered\. No agent gave a resolution for this item, so it is still open\.$/m);
+  assert.match(text, /^- A-001 \(dependency reachability, prompt x001\): not answered\./m);
+  // One item: the singular form.
+  const one = build({ out: audit({ passes: [["", { kind: "round1", findings: [], missing: [], resolutions: [{ id: "O-001", verdict: "unanswered", packet: "x001" }] }]] }) });
+  assert.deepEqual(one.gaps, ["1 item has no answer (cross-unit pass 1): run the agents of those prompts again and merge again, then this report again."]);
+  // --also: each run keeps its own items and its own gap, and the line names the run.
+  const joined = mergeRuns([one, one].map((report, i) => ({ dir: `run${i + 1}`, report })));
+  assert.deepEqual(joined.open.map((o) => [o.id, o.runs]), [["O-001", [1]], ["O-001", [2]]]);
+  assert.deepEqual(joined.gaps, [1, 2].map((n) => `Run ${n}: ${one.gaps[0]}`));
+  assert.match(render(joined), /^- O-001 \(cross-unit pass, prompt x001\): not answered\. No agent gave a resolution for this item, so it is still open\. Run 2\.$/m);
+});
+
+test("an item that round 1 left unresolved and round 2 did not answer keeps the facts of round 1", () => {
+  const dir = audit({ passes: [["", { kind: "round1", findings: [], missing: [], resolutions: [{ id: "O-001", verdict: "unresolved", claim: "callers share the entry", decides: "the claims of the token", evidence: "src/a.py:3", packet: "x001" }] }]] });
+  const first = path.join(dir, "report", "cross-unit.json");
+  fs.mkdirSync(path.join(dir, "report", "r2"));
+  fs.writeFileSync(path.join(dir, "report", "r2", "cross-unit.json"), JSON.stringify({ kind: "round2", after: [first], findings: [], missing: [], resolutions: [{ id: "O-001", verdict: "unanswered", packet: "x001" }] }));
+  const r = build({ out: dir });
+  assert.deepEqual(r.open, [{ id: "O-001", step: "round1", claim: "callers share the entry", decides: "the claims of the token", evidence: "src/a.py:3", not_answered: "round2" }]);
+  assert.equal(r.status, "incomplete");
+  assert.deepEqual(r.gaps, ["1 item has no answer (cross-unit pass, round 2 1): run the agents of those prompts again and merge again, then this report again."]);
+  assert.match(render(r), /^- the claims of the token \(`src\/a\.py:3`\) Candidate: callers share the entry Not answered in the cross-unit pass, round 2\.$/m);
+});
+
+test("an item that a later round answers is not counted as unanswered; a closed item stays closed", () => {
+  const two = (first, second) => {
+    const dir = audit({ passes: [["", { kind: "round1", findings: [], missing: [], resolutions: [first] }]] });
+    fs.mkdirSync(path.join(dir, "report", "r2"));
+    fs.writeFileSync(path.join(dir, "report", "r2", "cross-unit.json"), JSON.stringify({ kind: "round2", after: [path.join(dir, "report", "cross-unit.json")], findings: [], missing: [], resolutions: [second] }));
+    return build({ out: dir });
+  };
+  const answered = two({ id: "O-001", verdict: "unanswered", packet: "x001" }, { id: "O-001", verdict: "no-defect", reason: "read it", packet: "x001" });
+  assert.deepEqual([answered.open, answered.gaps, answered.status], [[], [], "complete"]);
+  const stillOpen = two({ id: "O-001", verdict: "unanswered", packet: "x001" }, { id: "O-001", verdict: "unresolved", claim: "c", decides: "a gateway fact", packet: "x001" });
+  assert.deepEqual([stillOpen.open, stillOpen.gaps], [[{ id: "O-001", step: "round2", claim: "c", decides: "a gateway fact", evidence: "" }], []]);
+  const closed = two({ id: "O-001", verdict: "no-defect", reason: "read it", packet: "x001" }, { id: "O-001", verdict: "unanswered", packet: "x001" });
+  assert.deepEqual([closed.open, closed.gaps, closed.status], [[], [], "complete"]);
+  const twice = two({ id: "O-001", verdict: "unanswered", packet: "x001" }, { id: "O-001", verdict: "unanswered", packet: "x003" });
+  assert.deepEqual(twice.open, [{ id: "O-001", step: "round2", claim: "", decides: "", evidence: "", unanswered: true, packet: "x003" }]);
+  assert.deepEqual(twice.gaps, ["1 item has no answer (cross-unit pass, round 2 1): run the agents of those prompts again and merge again, then this report again."]);
 });
 
 test("a conditional finding is ranked with the others and marked holds if; its fact is a fact for the owners with the finding id; a refuted one leaves", () => {
