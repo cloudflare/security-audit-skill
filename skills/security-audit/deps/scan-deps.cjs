@@ -166,7 +166,9 @@ function yarnLock(text) {
   let names = null;
   for (const line of text.split(/\r?\n/)) {
     if (/^\S.*:$/.test(line) && !line.startsWith("#")) {
-      names = line.slice(0, -1).split(",").map((s) => s.trim().replace(/^"|"$/g, "")).map((s) => s.replace(/@(npm:)?[^@]*$/, "")).filter(Boolean);
+      // An alias `alias@npm:name@range` locks the package `name`.
+      const locked = (s) => (/^(?:@[^@/]+\/)?[^@]+@npm:((?:@[^@/]+\/)?[^@]+@.*)$/.exec(s) || [null, s])[1];
+      names = line.slice(0, -1).split(",").map((s) => locked(s.trim().replace(/^"|"$/g, ""))).map((s) => s.replace(/@(npm:)?[^@]*$/, "")).filter(Boolean);
       continue;
     }
     const m = /^ {2}version:? "?([^"\s]+)"?/.exec(line);
