@@ -57,6 +57,8 @@
  * a path, VCS, or private repository package is not), NuGet packages when no NuGet.config names another package
  * source, Dart packages hosted on pub.dev, Swift packages at a release version on a public git host, and Hex packages
  * of the hexpm repository. Git and path sources are never sent. Every other package is listed under `not_checked`.
+ * A go.mod replace directive is applied: the module and version that it names are checked, and a module that it
+ * builds from a directory is not sent.
  * Only the configuration in the checkout is read: a user-level setting (~/.npmrc, ~/.m2/settings.xml, a user
  * NuGet.config) is not seen. Name such packages with --private.
  *
@@ -233,15 +235,25 @@ function bunLockb() {
 
 function goMod(text) {
   const out = [];
-  let block = false;
+  // A replace directive changes the module that the build uses: `old [version] => new version`, or a local directory.
+  const replaced = new Map();
+  let block = null;
   for (const raw of text.split("\n")) {
     const line = raw.trim();
     const go = /^(go|toolchain)\s+(go)?([0-9][0-9.]*)/.exec(line);
     if (go) { out.push({ ecosystem: "go", name: "stdlib", version: go[3], direct: true, kind: go[1] }); continue; }
-    if (/^require\s*\($/.test(line)) { block = true; continue; }
-    if (block && line === ")") { block = false; continue; }
+    const open = /^(require|replace)\s*\($/.exec(line);
+    if (open) { block = open[1]; continue; }
+    if (block && line === ")") { block = null; continue; }
+    const r = (block === "replace" ? /^(\S+)(?:\s+(v\S+))?\s+=>\s+(\S+)(?:\s+(v\S+))?/ : /^replace\s+(\S+)(?:\s+(v\S+))?\s+=>\s+(\S+)(?:\s+(v\S+))?/).exec(line);
+    if (r) { replaced.set(r[2] ? `${r[1]}@${r[2].replace(/\+incompatible$/, "")}` : r[1], { name: r[3], version: r[4] }); continue; }
+    if (block === "replace") continue;
     const m = (block ? /^(\S+)\s+(v\S+)(.*)$/ : /^require\s+(\S+)\s+(v\S+)(.*)$/).exec(line);
     if (m) out.push({ ecosystem: "go", name: m[1], version: m[2].replace(/\+incompatible$/, ""), direct: !/\/\/\s*indirect/.test(m[3]) });
+  }
+  for (const [i, p] of out.entries()) {
+    const r = replaced.get(`${p.name}@${p.version}`) || replaced.get(p.name);
+    if (r) out[i] = r.version ? { ...p, name: r.name, version: r.version.replace(/\+incompatible$/, "") } : { ...p, source: `replace ${r.name}` };
   }
   // `go` and `toolchain` both name a Go version: the toolchain is the one that builds, when present.
   const toolchain = out.find((p) => p.name === "stdlib" && p.kind === "toolchain");
@@ -710,6 +722,7 @@ function isPrivate(p, ctx) {
   }
   if (p.ecosystem === "go") {
     if (p.name === "stdlib") return p.minimum ? "the go line is a minimum version, not the toolchain of the build: check the toolchain in CI" : null;
+    if (p.source) return `a replace directive builds it from the directory ${p.source.replace(/^replace /, "")}`;
     if ((process.env.GOPRIVATE || "").split(",").filter(Boolean).some((g) => p.name.startsWith(g.replace(/\*.*$/, "")))) return "in GOPRIVATE";
     const host = p.name.split("/")[0];
     return [...PUBLIC_GO_HOSTS, ...ctx.publicHost].includes(host) ? null : `module host ${host} is not known to be public (--public-host)`;

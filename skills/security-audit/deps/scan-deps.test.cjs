@@ -244,6 +244,15 @@ test("the Go of a Dockerfile image replaces the go.mod minimum", () => {
   assert.deepEqual([std.version, std.go_mod, std.from, std.private], ["1.27.3", "1.22", "Dockerfile", null]);
 });
 
+test("a go.mod replace directive names the module that the build uses", () => {
+  const repo = repoWith({ "go.mod": "module m\n\ngo 1.22\n\nrequire (\n\tgolang.org/x/text v0.14.0\n\tgithub.com/a/b v1.0.0 // indirect\n\tgithub.com/c/d v1.2.0\n"
+    + "\tgithub.com/e/f v1.1.0\n)\n\nreplace golang.org/x/text => golang.org/x/text v0.3.7\n\nreplace (\n\tgithub.com/a/b v1.0.0 => github.com/fork/b v1.0.1\n"
+    + "\tgithub.com/c/d => ../d\n\tgithub.com/e/f v9.9.9 => github.com/x/f v1.0.0\n)\n" });
+  const go = collect(parseArgs(["--repo", repo, "--out", "/tmp/x"])).packages.filter((p) => p.name !== "stdlib");
+  assert.deepEqual(go.map((p) => `${p.name}@${p.version}:${p.direct}:${Boolean(p.private)}`),
+    ["golang.org/x/text@v0.3.7:true:false", "github.com/fork/b@v1.0.1:false:false", "github.com/c/d@v1.2.0:true:true", "github.com/e/f@v1.1.0:true:false"]);
+});
+
 const BUN_LOCK = `{
   // a comment
   "lockfileVersion": 1,
