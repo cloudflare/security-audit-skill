@@ -273,22 +273,31 @@ Multiple runs against the same repo are additive. The skill uses prior ledgers a
 | `unit-review/plan-units.cjs` | Zero-dependency planner: divides the files into units and writes one packet for each |
 | `unit-review/merge-units.cjs` | Zero-dependency merge: checks the reviewer outputs and writes the report, the findings, and the baseline; writes the prompts of the optional second check and puts its verdicts on the findings |
 | `unit-review/verify.md` | Instructions for the optional second check of audit findings |
+| `unit-review/candidate-rules.md` | Keep and drop rules that every reviewer and every later pass applies to a candidate |
 | `prompt-parts.md` | The rules, scales, and finding fields that more than one prompt holds; the scripts put each part into the prompts in the place of `{{NAME}}` |
+| `attack-classes.cjs` | Copies the attack-class blocks from the class files into each packet and prompt, so every workflow applies one text |
 | `unit-review/cross-unit.cjs`, `unit-review/cross-unit.md` | The cross-unit pass after the merge: resolves leads, open conditions, and inferred steps across the repository, groups root causes, and follows state across units |
 | `deps/scan-deps.cjs` | The dependency check: lists the locked versions of every ecosystem, asks OSV for advisories and the registries for newer releases (public packages only, after approval), and unpacks the affected sources for the reachability check |
+| `deps/parsers.cjs` | The locked parsers of untrusted data, one list for each ecosystem; the dependency-parser step and `advise.cjs` read it |
 | `unit-review/final-report.cjs` | Joins the reports of every step of an audit into one ranked report (`FINAL-REPORT.md`) with the gaps |
 | `advise.cjs` | Reads a repository and advises which workflow and steps to run, with an estimate and the questions for the user |
 | `ORG-CONTEXT-TEMPLATE.md`, `org-context.cjs` | The optional organisation context file: a template with placeholder topics, and the code that gives each packet the topics that its code selects |
 | `FRAMEWORK-DEFAULTS.md`, `framework-defaults.cjs` | The security defaults of known frameworks and servers, and the files that detect their configuration; a unit or diff packet gets the section of each framework whose configuration the unit or the change holds |
 | `unit-review/entry-inventory.md`, `unit-review/entry-group.md`, `unit-review/variant.md` | The entry-point pass (a map of entry points and their controls, then one agent for each peer group with an outlier) and the variant search (one agent for each confirmed finding of severity medium or above, up to 10) |
 | `unit-review/lifecycle-inventory.md`, `unit-review/lifecycle-flow.md` | The lifecycle pass: one agent maps the stored states and flows, one agent for each state family checks end, expiry, races, binding, other paths, and identity changes |
+| `unit-review/chain.md` | Instructions of the chain step, when the second checks found two or more primitives |
+| `unit-review/dep-parser.md` | Instructions of the dependency-parser step |
+| `safe-git.cjs` | Runs git on the audited repository with the target's own config programs disabled |
+| `target-files.cjs` | Reads files of the audited repository without following a symbolic link unless the user accepted links |
 | `DELEGATION.md`, `delegate/run-agents.cjs` | Starting the agents when the harness cannot start subagents: what to tell the user, the limits of each agent, and a reference script for one harness. It asks the user first. |
+| `delegate/omp-audit-reader.md`, `delegate/omp-source.py` | Native Oh My Pi reviewers: the read-only agent definition, and the source tool that confines reads to the approved roots |
 | `unit-review/plan-units.test.cjs`, `unit-review/merge-units.test.cjs` | Planner and merge tests |
 | `unit-review/examples/` | A GitLab CI job and a GitHub Actions workflow that run the audit on the default branch and keep the baseline |
 | `examples/sparse-checkout/` | A sparse-checkout fixture and its expected coverage ledger; the tests of `advise.cjs` and `plan-units.cjs` use it |
 | `DIFF-REVIEW.md` | Diff review mode: steps, gate policy, known findings, reviewer settings, pipeline safety, limits |
 | `THREAT-MODEL.md` | Format and rules of the threat model file in a reviewed repository, and how to write the first version |
 | `diff-review/instructions.md` | The reviewer's rules, method, severity scale, and output contract |
+| `diff-review/instructions.host.md` | Generated copy of `instructions.md` with every placeholder filled, for a host that reads one file directly |
 | `diff-review/build-packet.cjs` | Zero-dependency builder of the review packet |
 | `diff-review/gate.cjs` | Zero-dependency checker of the reviewer's output; writes reports and the pipeline status |
 | `diff-review/review-schema.json` | JSON schema of the reviewer's output |
