@@ -32,6 +32,16 @@ test("parsers read the locked versions of each ecosystem", () => {
   assert.deepEqual(requirements("Django==4.2.1 # pinned\nrequests>=2\nflask[async]==3.0.0\n").map((p) => `${p.name}@${p.version}`), ["django@4.2.1", "flask@3.0.0"]);
 });
 
+test("a yarn.lock alias locks the package that it names", () => {
+  // Yarn 1, as `yarn install` writes it for "string-width-cjs": "npm:string-width@^4.2.0".
+  const classic = '"string-width-cjs@npm:string-width@^4.2.0":\n  version "4.2.3"\n';
+  // Yarn 4, for "old-lodash": "npm:lodash@4.17.20" and "@scoped/alias": "npm:@types/node@20.11.0".
+  const berry = '"@scoped/alias@npm:@types/node@20.11.0":\n  version: 20.11.0\n  resolution: "@types/node@npm:20.11.0"\n\n'
+    + '"lodash@npm:^4.17.21":\n  version: 4.18.1\n\n"old-lodash@npm:lodash@4.17.20":\n  version: 4.17.20\n  resolution: "lodash@npm:4.17.20"\n';
+  assert.deepEqual(yarnLock(classic).map((p) => `${p.name}@${p.version}`), ["string-width@4.2.3"]);
+  assert.deepEqual(yarnLock(berry).map((p) => `${p.name}@${p.version}`), ["@types/node@20.11.0", "lodash@4.18.1", "lodash@4.17.20"]);
+});
+
 const POM = "<project><properties><x.version>1</x.version></properties><dependencies>\n"
   + "<dependency><groupId>org.a</groupId><artifactId>lib</artifactId><version>1.2.3</version></dependency>\n"
   + "<dependency><groupId>org.a</groupId><artifactId>prop</artifactId><version>${x.version}</version></dependency>\n"
