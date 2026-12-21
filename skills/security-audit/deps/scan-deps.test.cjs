@@ -149,6 +149,16 @@ test("the manifests name the direct and dev dependencies of Composer, Gradle, an
   assert.equal(flags.credo, "true:true");
 });
 
+test("pyproject.toml names a direct dependency with extras, a URL, a marker, or another spelling of its name", () => {
+  const locked = ["httpx", "requests", "tomli", "typing-extensions", "idna"];
+  const { packages } = collect(parseArgs(["--repo", repoWith({
+    "pyproject.toml": '[project]\nname = "me"\ndependencies = [\n  "httpx[http2]==0.27.0",\n  "requests @ git+https://github.com/psf/requests@v2.31.0",\n  "tomli; python_version < \'3.11\'",\n  "Typing_Extensions>=4",\n]\n',
+    "uv.lock": locked.map((n) => `[[package]]\nname = "${n}"\nversion = "1.0.0"\nsource = { registry = "https://pypi.org/simple" }\n`).join("\n"),
+  }), "--out", "/tmp/x"]));
+  const direct = Object.fromEntries(packages.map((p) => [p.name, p.direct]));
+  assert.deepEqual(direct, { httpx: true, requests: true, tomli: true, "typing-extensions": true, idna: false });
+});
+
 test("the registry lookups of the new ecosystems", async () => {
   const asked = [];
   const reply = { "maven-metadata.xml": "<metadata><versioning><latest>2.0-SNAPSHOT</latest><release>1.9</release></versioning></metadata>", "latest.json": { version: "3.1.0" },

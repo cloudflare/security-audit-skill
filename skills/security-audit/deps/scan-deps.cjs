@@ -427,7 +427,8 @@ function directNames(src, files) {
     }
   }
   for (const file of files.filter((f) => /(^|\/)pyproject\.toml$/.test(f))) {
-    for (const m of read(src, file).matchAll(/^\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)\s*[<>=~!^"]/gm)) direct.add(`pypi ${m[1].toLowerCase()}`);
+    // A PEP 508 requirement can name extras ("httpx[http2]==0.27") or a URL ("x @ git+...") after the name.
+    for (const m of read(src, file).matchAll(/^\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\]\s*)?[<>=~!^"@;]/gm)) direct.add(`pypi ${pyName(m[1])}`);
   }
   for (const file of files.filter((f) => /(^|\/)composer\.json$/.test(f))) {
     let pkg;
@@ -767,7 +768,7 @@ function collect(opts) {
       entry.lockfiles.push(file);
       // Each copy is decided with its own source: a copy without a source must not make a private copy public.
       entry.reason = entry.reason || isPrivate(p, ctx);
-      entry.direct = entry.direct || p.direct === true || direct.has(`${p.ecosystem} ${p.name}`);
+      entry.direct = entry.direct || p.direct === true || direct.has(`${p.ecosystem} ${p.ecosystem === "pypi" ? pyName(p.name) : p.name}`);
       // A dev package in every lockfile that holds it; one production use makes it production.
       const isDev = p.dev === true || dev.has(`${p.ecosystem} ${p.name}`);
       entry.dev = first ? isDev : entry.dev && isDev;
