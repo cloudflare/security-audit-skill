@@ -505,6 +505,17 @@ test("a hostile lockfile name or version is not fetched and writes nothing outsi
   assert.deepEqual(tree(work), ["a", path.join("a", "b"), path.join("a", "b", "sources")], "a file outside --fetch-sources");
 });
 
+test("a Go +incompatible version is kept: the module proxy has the archive and the latest release only under that name", async () => {
+  const [p] = goMod("module x\n\nrequire github.com/docker/docker v28.5.2+incompatible\n");
+  assert.equal(p.version, "v28.5.2+incompatible");
+  assert.equal((await archiveUrl(null, p)).url, "https://proxy.golang.org/github.com/docker/docker/@v/v28.5.2%2Bincompatible.zip");
+  const repo = repoWith({ "go.mod": "module example.com/x\n\nrequire github.com/docker/docker v28.5.2+incompatible\n" });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-go-"));
+  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => ({ Version: "v28.5.2+incompatible" }) });
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--outdated", "--yes"]), fakeFetch), 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).outdated, [], "the latest release is not behind itself");
+});
+
 test("registry URLs encode each part and keep the real shapes", async () => {
   const asked = [];
   const fakeFetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ latest: "1", Version: "v1", urls: [{ packagetype: "sdist", url: "https://files/x.tar.gz" }] }) }; };
