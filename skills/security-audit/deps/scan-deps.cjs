@@ -241,7 +241,7 @@ function goMod(text) {
     if (/^require\s*\($/.test(line)) { block = true; continue; }
     if (block && line === ")") { block = false; continue; }
     const m = (block ? /^(\S+)\s+(v\S+)(.*)$/ : /^require\s+(\S+)\s+(v\S+)(.*)$/).exec(line);
-    if (m) out.push({ ecosystem: "go", name: m[1], version: m[2].replace(/\+incompatible$/, ""), direct: !/\/\/\s*indirect/.test(m[3]) });
+    if (m) out.push({ ecosystem: "go", name: m[1], version: m[2], direct: !/\/\/\s*indirect/.test(m[3]) });
   }
   // `go` and `toolchain` both name a Go version: the toolchain is the one that builds, when present.
   const toolchain = out.find((p) => p.name === "stdlib" && p.kind === "toolchain");
