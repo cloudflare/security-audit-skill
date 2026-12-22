@@ -57,6 +57,22 @@ The unit review and the diff review are one design. They use the same reviewer r
 
 If the request could mean either guidance or a full audit, ask one focused question before creating files or starting an audit. A request to review a change is diff review mode unless the user asks for a full audit of the changed code.
 
+## Domain companions
+
+The domain companion files extend [ATTACK-CLASSES.md](ATTACK-CLASSES.md) for a target in a specific domain. Read the one that fits the target alongside ATTACK-CLASSES.md; each companion starts with the `Signals:` and `Path signals:` lines from which the packet builder selects its sections.
+
+- [MEMORY-SAFETY-AND-BINARY.md](MEMORY-SAFETY-AND-BINARY.md): Read when untrusted bytes cross memory-safety, FFI, binary-loader, or privileged-code boundaries.
+- [AI-AND-LLM.md](AI-AND-LLM.md): Read when models, retrieval, agent memory, tool calls, MCP, or model output participate in trust-sensitive decisions.
+- [WEB-PROTOCOL-AND-AUTH.md](WEB-PROTOCOL-AND-AUTH.md): Read when the target handles HTTP parsing, caching, sessions, or identity-protocol boundaries.
+- [CLIENT-SIDE.md](CLIENT-SIDE.md): Read when browsers render untrusted content or make trust decisions involving origins, messaging, or browser storage.
+- [SUPPLY-CHAIN-AND-RELEASE.md](SUPPLY-CHAIN-AND-RELEASE.md): Read when the target resolves dependencies, runs CI, builds or signs releases, updates software, or loads plugins.
+- [CLOUD-AND-DEPLOYMENT.md](CLOUD-AND-DEPLOYMENT.md): Read when the repository defines cloud identity, infrastructure, workload isolation, or deployment configuration.
+- [PROTOCOLS-RPC-AND-MESSAGING.md](PROTOCOLS-RPC-AND-MESSAGING.md): Read when the target handles peer identity, message interpretation, routing, replay, or delivery in protocols, RPC, or messaging.
+- [RESOURCE-EXHAUSTION-AND-AVAILABILITY.md](RESOURCE-EXHAUSTION-AND-AVAILABILITY.md): Read when untrusted input or work can exhaust shared resources, disrupt a shared service, or consume operator-owned spend.
+- [DATA-ISOLATION-AND-LIFECYCLE.md](DATA-ISOLATION-AND-LIFECYCLE.md): Read when access-controlled data crosses tenant boundaries, derived copies, export, migration, deletion, or restore paths.
+- [DESKTOP-MOBILE-AND-LOCAL-IPC.md](DESKTOP-MOBILE-AND-LOCAL-IPC.md): Read when native apps handle deep links, webview bridges, privileged helpers, or local IPC.
+- [FRAMEWORK-DEFAULTS.md](FRAMEWORK-DEFAULTS.md): Read when a file configures a known framework or server; the planner and packet builder add that framework's security defaults to the unit or diff packet.
+
 ## Platform terminology
 
 This skill is agent-neutral:
