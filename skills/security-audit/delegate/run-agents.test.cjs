@@ -115,6 +115,14 @@ test("--harness command runs any command line, gives the prompt as a file, and t
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "r", "run-agents.json"), "utf8")).harness, "command");
 });
 
+test("--harness command: agents that start in the same millisecond get their own prompt files", (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "run-cmd-"));
+  t.mock.method(Date, "now", () => 1);
+  const opts = parseArgs(["--harness", "command", "--command", "{prompt_file}", "--packets", "/p", "--replies", "/r", "--repo", "/repo", "--marker", "m"]);
+  const files = ["prompt 1", "prompt 2"].map((prompt) => HARNESSES.command.start(opts, prompt, work).args[1].replace(/^'|'$/g, ""));
+  assert.deepEqual(files.map((f) => fs.readFileSync(f, "utf8")), ["prompt 1", "prompt 2"]);
+});
+
 test("the reply of a six-phase hunter (units) or coverage critic (missing_units) is saved; a reply with no result array is not", () => {
   const { spawnSync } = require("node:child_process");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-six-"));
