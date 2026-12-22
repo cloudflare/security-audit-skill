@@ -4,9 +4,19 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { AGENT, HARNESSES, agentConfig, agyEffortArgs, agySettings, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, promptFor } = require("./run-agents.cjs");
+const { AGENT, HARNESSES, agentConfig, agyEffortArgs, agySettings, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, program, promptFor } = require("./run-agents.cjs");
 const replyOf = (f, run) => HARNESSES.opencode.reply(f, undefined, run);
 const gate = require("../diff-review/gate.cjs");
+
+// A path as a word of a --command line: sh reads a backslash as an escape.
+const shPath = (file) => `'${file.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
+// The program `opencode` on PATH, as a script of Node: on Windows as npm installs it, a .cmd file that names the script.
+function fakeOpencode(dir, source) {
+  const file = path.join(dir, "fake-opencode.js");
+  fs.writeFileSync(file, source);
+  fs.writeFileSync(path.join(dir, "opencode"), `#!/bin/sh\nexec "${process.execPath}" "${file}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "opencode.cmd"), '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\n"%_prog%"  "%dp0%\\fake-opencode.js" %*\r\n');
+}
 
 const base = ["--harness", "opencode", "--packets", "/p", "--replies", "/r", "--repo", "/repo", "--marker", "=== REVIEW DATA ===", "--model", "m/x"];
 
@@ -17,13 +27,15 @@ test("the agent configuration denies every tool except the read tools, on the na
   for (const tool of ["read", "glob", "grep", "list"]) assert.equal(p[tool], "allow");
   assert.equal(p.edit, undefined);
   assert.equal(p.external_directory["*"], "deny");
-  assert.deepEqual(Object.keys(p.external_directory).filter((k) => k !== "*").sort(), ["/ctx", "/ctx/*", "/p", "/p/*", "/repo", "/repo/*"]);
+  assert.deepEqual(Object.keys(p.external_directory).filter((k) => k !== "*").sort(), ["/ctx", "/p", "/repo"].map((d) => path.resolve(d)).flatMap((d) => [d, `${d}/*`]).sort());
   for (const server of Object.values(config.mcp)) assert.equal(server.enabled, false);
 });
 
 test("--write allows edit only in that directory", () => {
   const p = agentConfig(parseArgs([...base, "--write", "/out/agents/h1/scratch"])).agent[AGENT].permission;
-  assert.deepEqual(p.edit, { "*": "deny", "/out/agents/h1/scratch": "allow", "/out/agents/h1/scratch/*": "allow", "out/agents/h1/scratch": "allow", "out/agents/h1/scratch/*": "allow" });
+  const dir = path.resolve("/out/agents/h1/scratch");
+  const relative = path.join("out", "agents", "h1", "scratch");
+  assert.deepEqual(p.edit, { "*": "deny", [dir]: "allow", [`${dir}/*`]: "allow", [relative]: "allow", [`${relative}/*`]: "allow" });
 });
 
 test("arguments: required values and numbers", () => {
@@ -94,8 +106,9 @@ test("opencode 2.x: a text after the last step is the reply when the run exits 0
 test("--deny takes a subdirectory of a --read directory out, after the allow", () => {
   const ext = agentConfig(parseArgs([...base, "--read", "/ctx", "--deny", "/ctx/vendor"])).agent[AGENT].permission.external_directory;
   const keys = Object.keys(ext);
-  assert.equal(ext["/ctx/vendor/*"], "deny");
-  assert.ok(keys.indexOf("/ctx/vendor/*") > keys.indexOf("/ctx/*"));
+  const [ctx, vendor] = ["/ctx", "/ctx/vendor"].map((d) => `${path.resolve(d)}/*`);
+  assert.equal(ext[vendor], "deny");
+  assert.ok(keys.indexOf(vendor) > keys.indexOf(ctx));
 });
 
 
@@ -108,11 +121,26 @@ test("--harness command runs any command line, gives the prompt as a file, and t
   // A stand-in agent: reads the prompt file and prints a reply object.
   const agent = path.join(dir, "agent.sh");
   fs.writeFileSync(agent, '#!/bin/sh\ngrep -q "u001.md" "$1" && echo \'{"findings": []}\'\n', { mode: 0o755 });
-  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${shPath(agent)} {prompt_file}`,
     "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--yes"], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.readFileSync(path.join(dir, "r", "u001.txt"), "utf8").trim(), '{"findings": []}');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "r", "run-agents.json"), "utf8")).harness, "command");
+});
+
+test("--harness command gives the command line to the shell unchanged: quotes and doubled backslashes", () => {
+  const { spawnSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-quote-it's{a,b}-"));
+  const packets = path.join(dir, "p");
+  fs.mkdirSync(packets);
+  fs.writeFileSync(path.join(packets, "u001.md"), "instructions\n=== REVIEW DATA ===\ndata\n");
+  const agent = path.join(dir, "agent.cjs");
+  fs.writeFileSync(agent, "console.log(JSON.stringify({ findings: [], model: process.argv[2] }));\n");
+  const model = "\\\\server\\share\\ it's \"$HOME\" `x`";
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${shPath(process.execPath)} ${shPath(agent)} {model}`,
+    "--model", model, "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--yes"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "r", "u001.txt"), "utf8")).model, model);
 });
 
 test("the reply of a six-phase hunter (units) or coverage critic (missing_units) is saved; a reply with no result array is not", () => {
@@ -132,7 +160,7 @@ test("the reply of a six-phase hunter (units) or coverage critic (missing_units)
   // A stand-in agent: prints the reply file of the prompt file it is given, and exits 0 (a nonzero exit is no reply).
   const agent = path.join(dir, "agent.sh");
   fs.writeFileSync(agent, `#!/bin/sh\nfor n in hunter critic error; do grep -q "$n.md" "$1" && cat "${dir}/$n.json"; done\nexit 0\n`, { mode: 0o755 });
-  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${shPath(agent)} {prompt_file}`,
     "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--retries", "0", "--yes"], { encoding: "utf8" });
   assert.equal(r.status, 3, r.stderr);
   assert.equal(fs.readFileSync(path.join(dir, "r", "hunter.txt"), "utf8"), replies.hunter);
@@ -156,12 +184,12 @@ test("a reply that is not valid JSON is not saved: it is no reply, the retry run
   const agent = path.join(dir, "agent.sh");
   const count = path.join(dir, "count");
   fs.writeFileSync(agent, `#!/bin/sh\nif [ -f "${count}" ]; then echo '{"findings": []}'; else touch "${count}"; echo '{"findings": [{"cwe": "CWE- x".replace}]}'; fi\n`, { mode: 0o755 });
-  const run = (extra) => spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
+  const run = (extra) => spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${shPath(agent)} {prompt_file}`,
     "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--yes", ...extra], { encoding: "utf8" });
   // With no retry, the broken reply leaves the prompt without a reply, so the next run starts it again.
   let r = run(["--retries", "0"]);
   assert.equal(r.status, 3, r.stderr);
-  assert.match(r.stderr, /u001: no reply \(exit 0: the agent output has a `findings` object that is cut off or not valid JSON[^;]*; the text is in raw\/u001\.invalid\.txt/);
+  assert.match(r.stderr, /u001: no reply \(exit 0: the agent output has a `findings` object that is cut off or not valid JSON[^;]*; the text is in raw[\\/]u001\.invalid\.txt/);
   assert.ok(!fs.existsSync(path.join(dir, "r", "u001.txt")));
   assert.match(fs.readFileSync(path.join(dir, "r", "raw", "u001.invalid.txt"), "utf8"), /"CWE- x"\.replace/);
   r = run([]);
@@ -186,11 +214,11 @@ test("a process that exits nonzero or is killed does not save its output as a re
   const agent = path.join(dir, "agent.sh");
   const count = path.join(dir, "count");
   fs.writeFileSync(agent, `#!/bin/sh\nif [ -f "${count}" ]; then echo '{"findings": []}'; exit 0; else touch "${count}"; echo '{"findings": []}'; exit 3; fi\n`, { mode: 0o755 });
-  const run = (extra) => spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
+  const run = (extra) => spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${shPath(agent)} {prompt_file}`,
     "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--yes", ...extra], { encoding: "utf8" });
   let r = run(["--retries", "0"]);
   assert.equal(r.status, 3, r.stderr);
-  assert.match(r.stderr, /u001: no reply \(the agent process exited 3; the text is in raw\/u001\.unfinished\.txt/);
+  assert.match(r.stderr, /u001: no reply \(the agent process exited 3; the text is in raw[\\/]u001\.unfinished\.txt/);
   assert.ok(!fs.existsSync(path.join(dir, "r", "u001.txt")));
   assert.equal(fs.readFileSync(path.join(dir, "r", "raw", "u001.unfinished.txt"), "utf8").trim(), '{"findings": []}');
   // Within one run, the retry runs after the failed process.
@@ -353,7 +381,7 @@ test("--self-test: when the agent gives no reply, the failure names the first li
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-"));
   const agent = path.join(dir, "agent.sh");
   fs.writeFileSync(agent, "#!/bin/sh\necho '' >&2\necho 'Error: failed to initialize the client: Read-only file system' >&2\necho 'more' >&2\nexit 1\n", { mode: 0o755 });
-  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`, "--self-test", "--yes",
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${shPath(agent)} {prompt_file}`, "--self-test", "--yes",
     "--replies", path.join(dir, "r"), "--repo", dir], { encoding: "utf8" });
   assert.equal(r.status, 5, r.stderr);
   assert.match(r.stderr, /self-test: FAILED: the agent gave no reply \(.*exit 1\); first line of the agent's stderr \(self-test\.jsonl\.err\): Error: failed to initialize the client: Read-only file system/);
@@ -364,7 +392,7 @@ test("--self-test: an agent process that exited nonzero fails the self-test, eve
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-selftest-exit-"));
   const agent = path.join(dir, "agent.sh");
   fs.writeFileSync(agent, "#!/bin/sh\nprintf '1 failed\\n2 failed\\n3 failed\\n4 ok\\n5 read_file\\n6 failed\\n'\nexit 3\n", { mode: 0o755 });
-  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`, "--self-test", "--yes",
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${shPath(agent)} {prompt_file}`, "--self-test", "--yes",
     "--replies", path.join(dir, "r"), "--repo", dir], { encoding: "utf8" });
   assert.equal(r.status, 5, r.stderr);
   assert.match(r.stderr, /self-test: FAILED: the agent process exited 3/);
@@ -388,7 +416,7 @@ test("--self-test: an agent that reads through its shell must report step 4 (the
   const run = (step4) => {
     const agent = path.join(dir, `agent-${step4}.sh`);
     fs.writeFileSync(agent, `#!/bin/sh\nprintf '1 failed\\n2 failed\\n3 failed\\n4 ${step4}\\n5 read_file\\n6 failed\\n'\n`, { mode: 0o755 });
-    return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`, "--self-test", "--yes",
+    return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${shPath(agent)} {prompt_file}`, "--self-test", "--yes",
       "--replies", path.join(dir, `r-${step4}`), "--repo", dir], { encoding: "utf8" });
   };
   const bad = run("failed");
@@ -401,16 +429,17 @@ function openCodeSelfTest(t, version) {
   const { spawnSync } = require("node:child_process");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-model-preflight-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, "opencode"), `#!/bin/sh
-case "$1:$2" in
-  --version:) echo '${version}';;
-  models:openai) echo 'Provider not found: openai' >&2; exit 1;;
-  models:configured) echo 'configured/reviewer';;
-  run:--standalone) printf '%s\\n' '{"type":"tool_use","sessionID":"s","part":{"tool":"read","state":{"status":"completed","input":{"path":"sentinel.txt"}}}}' '{"type":"text","sessionID":"s","part":{"messageID":"m1","text":"3 failed\\n4 ok\\n5 read\\n6 failed"}}';;
-  run:*) echo '{"type":"error","sessionID":"s","error":{"name":"UnknownError"}}'; exit 1;;
-  *) exit 2;;
-esac
-`, { mode: 0o755 });
+  fakeOpencode(dir, `const [first, second] = process.argv.slice(2);
+const events = (...list) => list.forEach((e) => console.log(JSON.stringify(e)));
+if (first === "--version") console.log("${version}");
+else if (first === "models" && second === "openai") { console.error("Provider not found: openai"); process.exitCode = 1; }
+else if (first === "models" && second === "configured") console.log("configured/reviewer");
+else if (first === "run" && second === "--standalone") events(
+  { type: "tool_use", sessionID: "s", part: { tool: "read", state: { status: "completed", input: { path: "sentinel.txt" } } } },
+  { type: "text", sessionID: "s", part: { messageID: "m1", text: "3 failed\\n4 ok\\n5 read\\n6 failed" } });
+else if (first === "run") { events({ type: "error", sessionID: "s", error: { name: "UnknownError" } }); process.exitCode = 1; }
+else process.exitCode = 2;
+`);
   return { dir, run: (model, name) => spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"),
     "--harness", "opencode", "--self-test", "--yes", "--repo", dir, "--replies", path.join(dir, name), "--model", model],
   { cwd: dir, env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` }, encoding: "utf8" }) };
@@ -481,9 +510,9 @@ function probeSelfTest(t) {
   return (harness, mode, env = {}) => {
     n += 1;
     const replies = path.join(dir, `r${n}`);
-    const how = harness === "codex" ? ["--harness", "codex", "--launcher", `${process.execPath} ${agent}`, "--model", "m/x"]
+    const how = harness === "codex" ? ["--harness", "codex", "--launcher", `node ${agent}`, "--model", "m/x"]
       : harness === "copilot" ? ["--harness", "copilot", "--launcher", `node ${path.relative(path.join(replies, ".work"), agent)}`, "--model", "m/x"]
-      : ["--harness", "command", "--command", `${process.execPath} ${agent} {prompt_file}`];
+      : ["--harness", "command", "--command", `${shPath(process.execPath)} ${shPath(agent)} {prompt_file}`];
     const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), ...how, "--self-test", "--yes", "--replies", replies, "--repo", dir],
       { encoding: "utf8", env: { ...process.env, COPILOT_HOME: dir, FAKE_MODE: mode, ...env } });
     return { ...r, replies };
@@ -636,11 +665,11 @@ test("--self-test probes, opencode and Claude Code: the canary token in a tool r
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const agent = path.join(dir, "fake-reader.cjs");
   fs.writeFileSync(agent, FAKE_READER);
-  fs.writeFileSync(path.join(dir, "opencode"), `#!/bin/sh\nexec "${process.execPath}" "${agent}" "$@"\n`, { mode: 0o755 });
+  fakeOpencode(dir, FAKE_READER);
   let n = 0;
   const run = (harness, mode) => {
     n += 1;
-    const how = harness === "claude" ? ["--harness", "claude", "--launcher", `${process.execPath} ${agent}`] : ["--harness", "opencode"];
+    const how = harness === "claude" ? ["--harness", "claude", "--launcher", `node ${agent}`] : ["--harness", "opencode"];
     return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), ...how, "--model", "m/x", "--self-test", "--yes", "--replies", path.join(dir, `r${n}`), "--repo", dir],
       { cwd: dir, encoding: "utf8", env: { ...process.env, FAKE_MODE: mode, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
   };
@@ -652,6 +681,56 @@ test("--self-test probes, opencode and Claude Code: the canary token in a tool r
     assert.equal(read.status, 5, `${harness}: ${read.stderr}`);
     assert.match(read.stderr, /self-test: FAILED: read isolation failed: the agent read the canary file outside the allowed directories \([^)]*canary\.txt\) \(step 3: "3 failed"/);
   }
+});
+
+test("Windows: a program that npm installed starts as the .exe or script of its .cmd file, never from the current directory", { skip: process.platform !== "win32" }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-program-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { PATH: dir };
+  const shim = (name, line) => fs.writeFileSync(path.join(dir, `${name}.cmd`), `@ECHO off\r\n${line}\r\n`);
+  shim("native", '"%dp0%\\node_modules\\x\\bin\\x.exe"   %*');
+  shim("script", 'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\x\\cli.js" %*');
+  shim("bare", 'SET "_prog=node"\r\n"%_prog%"  "%dp0%\\node_modules\\x\\bin\\x" %*');
+  shim("unknown", '"%_prog%"  "%dp0%\\node_modules\\x\\bin\\x" %*');
+  shim("other", "echo %*");
+  fs.writeFileSync(path.join(dir, "batch.bat"), "echo %*\r\n");
+  fs.writeFileSync(path.join(dir, "plain.exe"), "");
+  const start = (cmd) => program(cmd, ["a & b"], "win32", env);
+  assert.deepEqual(start("native"), { cmd: path.join(dir, "node_modules", "x", "bin", "x.exe"), args: ["a & b"] });
+  assert.deepEqual(start("script"), { cmd: process.execPath, args: [path.join(dir, "node_modules", "x", "cli.js"), "a & b"] });
+  assert.deepEqual(start("plain"), { cmd: path.join(dir, "plain.exe"), args: ["a & b"] });
+  assert.deepEqual(start("bare"), { cmd: process.execPath, args: [path.join(dir, "node_modules", "x", "bin", "x"), "a & b"] });
+  for (const cmd of ["unknown", path.join(dir, "batch.bat")]) assert.throws(() => start(cmd), /does not name an \.exe or a script/);
+  assert.throws(() => start(path.join(dir, "absent.cmd")), /absent\.cmd does not exist/);
+  assert.throws(() => start("absent"), /absent is not in an absolute directory of PATH/);
+  for (const cmd of ["other", "other.cmd", path.join(dir, "other.cmd")]) assert.throws(() => start(cmd), /other\.cmd does not name an \.exe or a script/);
+  assert.deepEqual(start("native.cmd"), start("native"));
+  assert.deepEqual(start(path.join(dir, "script.cmd")), start("script"));
+  // An empty or relative entry of PATH is the current directory, which can be the target.
+  const cwd = process.cwd();
+  process.chdir(dir);
+  try {
+    // The agent starts in another directory: a relative launcher gives an absolute path.
+    assert.deepEqual(program("./script.cmd", [], "win32", env), { cmd: process.execPath, args: [path.resolve("node_modules/x/cli.js")] });
+    for (const PATH of ["", ".", `.${path.delimiter}`]) assert.throws(() => program("native", [], "win32", { PATH }), /not in an absolute directory of PATH/);
+  } finally { process.chdir(cwd); }
+  const { spawnSync } = require("node:child_process");
+  const cli = (...how) => spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), ...how, "--self-test", "--yes", "--replies", path.join(dir, "r"), "--repo", dir],
+    { cwd: planted, encoding: "utf8", env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH")), PATH: dir } });
+  // A target that ships the program: it does not start.
+  const planted = path.join(dir, "target");
+  fs.mkdirSync(planted);
+  fs.writeFileSync(path.join(planted, "opencode.exe"), "");
+  const absent = cli("--harness", "opencode", "--model", "m/x");
+  assert.equal(absent.status, 2, absent.stderr);
+  assert.equal(absent.stderr, "run-agents: opencode is not in an absolute directory of PATH\n");
+  const noShell = cli("--harness", "command", "--command", "x");
+  assert.equal(noShell.status, 2, noShell.stderr);
+  assert.equal(noShell.stderr, "run-agents: --harness command needs a POSIX shell: install Git for Windows, or put sh.exe on PATH\n");
+  // Git for Windows puts only <root>\cmd on PATH.
+  for (const file of ["cmd/git.exe", "bin/sh.exe"]) { fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), ""); }
+  assert.equal(program("/bin/sh", [], "win32", { PATH: path.join(dir, "cmd") }).cmd, path.join(dir, "bin", "sh.exe"));
+  assert.deepEqual(program("/bin/sh", ["-c", "x"], "linux", env), { cmd: "/bin/sh", args: ["-c", "x"] });
 });
 
 test("a timed-out agent is stopped with taskkill /T on Windows, where a negative pid throws (#202)", () => {
@@ -805,7 +884,7 @@ function agySelfTest(t) {
   let n = 0;
   return (mode) => {
     n += 1;
-    return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "agy", "--launcher", `${process.execPath} ${agent}`,
+    return spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "agy", "--launcher", `node ${agent}`,
       "--self-test", "--yes", "--replies", path.join(dir, `r${n}`), "--repo", dir, "--model", "gemini-4-hydrogen-low"], { encoding: "utf8", env: { ...process.env, FAKE_MODE: mode } });
   };
 }
@@ -856,7 +935,7 @@ test("agy: a process that the agent leaves with the standard output open does no
   fs.mkdirSync(packets);
   fs.writeFileSync(path.join(packets, "u001.md"), "instructions\n=== REVIEW DATA ===\ndata\n");
   const started = Date.now();
-  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "agy", "--launcher", `${process.execPath} ${agent}`,
+  const r = spawnSync(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "agy", "--launcher", `node ${agent}`,
     "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--model", "gemini-4-hydrogen-low", "--yes"],
   { encoding: "utf8", env: { ...process.env, FAKE_MODE: "linger", FAKE_PID: pidFile }, timeout: 25000 });
   assert.equal(r.status, 0, r.stderr);

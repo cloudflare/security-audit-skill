@@ -22,6 +22,7 @@
  *                     (OMP) has no harness here: use the native OMP reviewers (DELEGATION.md).
  *   --command <line>  for --harness command: the command line, with {prompt_file}, {prompt}, {model}, {workdir}; its
  *                     standard output is the reply. The command must apply the limits of DELEGATION.md itself.
+ *                     It runs in /bin/sh; on Windows, in the sh.exe of Git for Windows (write paths with / or in quotes).
  *   --launcher <cmd>  for --harness agy, claude, codex, or copilot: the command that starts the agent, for example
  *                     "~/.local/bin/agy" or "codex --profile my-profile" (split at spaces)
  *   --effort <level>  the reasoning effort of every agent (default high): opencode --variant, Claude Code --effort,
@@ -50,7 +51,7 @@
  * context: that file is data from the repository, and the prompt says so.
  *
  * Exit status: 0 every prompt has a reply. 3 at least one prompt has no reply (the log names it). 4 not approved:
- * give --yes after the user approves. 5 the self-test failed. 2 bad arguments.
+ * give --yes after the user approves. 5 the self-test failed. 2 bad arguments, or on Windows no program to start.
  */
 
 const childProcess = require("child_process");
@@ -65,11 +66,56 @@ const AGENT = "auditreader";
 const READ_TOOLS = ["read", "glob", "grep", "list"];
 const EXIT = Object.freeze({ missing: 3, notApproved: 4, selfTest: 5 });
 
+/** The first of the files that exists in an absolute directory of PATH, or null. The current directory can be the target. */
+function onPath(names, env = process.env) {
+  for (const dir of String(env.PATH || env.Path || "").split(path.delimiter).map((d) => d.replace(/^"|"$/g, ""))) {
+    if (!path.isAbsolute(dir)) continue;
+    for (const name of names) {
+      const file = path.join(dir, name);
+      if (fs.existsSync(file)) return file;
+    }
+  }
+  return null;
+}
+
+/**
+ * The program and arguments to start without a shell. Windows only: Node cannot start the .cmd file that npm installs
+ * for a program, and cmd.exe would read the prompt as shell syntax, so start the .exe or the script that it names.
+ * Throws when there is none: Windows looks for a bare name in the current directory first, which can be the target.
+ * /bin/sh is the sh.exe of Git for Windows, which is often not on PATH: only git.exe is.
+ */
+function program(cmd, args, platform = process.platform, env = process.env) {
+  if (platform !== "win32") return { cmd, args };
+  if (cmd === "/bin/sh") {
+    const git = onPath(["git.exe"], env);
+    const root = git && path.resolve(path.dirname(git), "..");
+    const sh = onPath(["sh.exe"], env) || (root && [path.join(root, "bin", "sh.exe"), path.join(root, "..", "bin", "sh.exe")].find((f) => fs.existsSync(f)));
+    if (!sh) throw new Error("--harness command needs a POSIX shell: install Git for Windows, or put sh.exe on PATH");
+    return { cmd: sh, args };
+  }
+  const file = /[\\/]/.test(cmd) ? cmd : onPath(/\.(exe|cmd)$/i.test(cmd) ? [cmd] : [`${cmd}.exe`, `${cmd}.cmd`], env);
+  if (!file) throw new Error(`${cmd} is not in an absolute directory of PATH`);
+  if (!/\.(cmd|bat)$/i.test(file)) return { cmd: file, args };
+  if (!fs.existsSync(file)) throw new Error(`${file} does not exist`);
+  const text = fs.readFileSync(file, "utf8");
+  // A script can have no extension (opencode 1.x): then the file must say that Node runs it.
+  const target = /"%(?:~dp0|dp0%)[\\/]*([^"%]+?(\.(?:exe|[cm]?js))?)"\s+%\*/i.exec(text);
+  if (!target || (!target[2] && !/SET "_prog=node"/i.test(text))) throw new Error(`${file} does not name an .exe or a script of Node in the form that npm writes: put the .exe on PATH, or name it with --launcher when the harness takes one`);
+  const full = path.resolve(path.dirname(file), target[1]);
+  return /\.exe$/i.test(full) ? { cmd: full, args } : { cmd: process.execPath, args: [full, ...args] };
+}
+
+function spawnProgramSync(cmd, args, options) {
+  let p;
+  try { p = program(cmd, args); } catch (error) { return { status: null, stdout: "", stderr: "", error }; }
+  return childProcess.spawnSync(p.cmd, p.args, options);
+}
+
 let opencodeMajorCache;
 /** The major version of the `opencode` on PATH, or null when it cannot be read. */
 function opencodeMajor() {
   if (opencodeMajorCache === undefined) {
-    const r = childProcess.spawnSync("opencode", ["--version"], { encoding: "utf8", timeout: 30000 });
+    const r = spawnProgramSync("opencode", ["--version"], { encoding: "utf8", timeout: 30000 });
     const m = /(\d+)\.\d+\.\d+/.exec(`${r.stdout || ""} ${r.stderr || ""}`);
     opencodeMajorCache = r.status === 0 && m ? Number(m[1]) : null;
   }
@@ -157,8 +203,8 @@ function agentConfig(opts) {
   for (const dir of opts.deny) { external[dir] = "deny"; external[`${dir}/*`] = "deny"; }
   const permission = { "*": "deny", ...Object.fromEntries(READ_TOOLS.map((t) => [t, "allow"])), external_directory: external };
   // opencode matches edit patterns against the path relative to the workspace root, and the work directory is not
-  // the repository: give each directory in both forms.
-  if (opts.write.length) permission.edit = { "*": "deny", ...Object.fromEntries(opts.write.flatMap((d) => [d, d.replace(/^\//, "")].flatMap((x) => [[x, "allow"], [`${x}/*`, "allow"]]))) };
+  // the repository: give each directory in both forms. On Windows the relative form has no drive letter.
+  if (opts.write.length) permission.edit = { "*": "deny", ...Object.fromEntries(opts.write.flatMap((d) => [d, d.replace(/^(?:[A-Za-z]:)?[\\/]/, "")].flatMap((x) => [[x, "allow"], [`${x}/*`, "allow"]]))) };
   const mcp = Object.fromEntries(Object.entries(mcpServers()).map(([name, type]) => [name,
     type === "local" ? { type: "local", command: ["true"], enabled: false } : { type: "remote", url: "https://invalid.invalid", enabled: false }]));
   return { $schema: "https://opencode.ai/config.json", mcp, agent: { [AGENT]: { mode: "primary", description: "Read-only security audit agent", permission } } };
@@ -176,7 +222,7 @@ function checkOpenCodeModel(opts) {
   fs.mkdirSync(cwd, { recursive: true });
   const model = opts.model;
   const provider = model.split("/", 1)[0];
-  const catalog = childProcess.spawnSync("opencode", ["models", provider], {
+  const catalog = spawnProgramSync("opencode", ["models", provider], {
     cwd, env: { ...process.env, ...opencodeEnv(opts) }, encoding: "utf8", timeout: 30000,
   });
   if (catalog.status === 0 && catalog.stdout.split(/\r?\n/).some((line) => line.trim() === model)) return true;
@@ -377,7 +423,11 @@ const HARNESSES = {
       fs.writeFileSync(promptFile, prompt);
       const line = opts.command.replace(/\{prompt_file\}/g, shellQuote(promptFile)).replace(/\{prompt\}/g, shellQuote(prompt))
         .replace(/\{model\}/g, shellQuote(opts.model || "")).replace(/\{effort\}/g, shellQuote(effortOf(opts))).replace(/\{workdir\}/g, shellQuote(work));
-      return { cmd: "/bin/sh", args: ["-c", line] };
+      if (process.platform !== "win32") return { cmd: "/bin/sh", args: ["-c", line] };
+      // The sh of Git for Windows changes its arguments (\\ to one backslash, quotes, braces): give it the line in a
+      // file of the work directory, by its plain name.
+      fs.writeFileSync(`${promptFile}.sh`, line);
+      return { cmd: "/bin/sh", args: [`./${path.basename(promptFile)}.sh`] };
     },
     reply: (raw) => {
       const text = fs.existsSync(raw) ? fs.readFileSync(raw, "utf8") : "";
@@ -441,6 +491,7 @@ function writeAgyAgent(work, opts) {
 /** The command and its first arguments: --launcher, or the default command of the harness. */
 function launch(opts, fallback) {
   const parts = (opts.launcher || fallback).split(/\s+/).filter(Boolean);
+  if (!parts.length) throw new Error("--launcher needs a command");
   return { cmd: parts[0], args: parts.slice(1) };
 }
 
@@ -497,8 +548,13 @@ async function runAgent(opts, prompt, rawFile) {
     await prev;
   }
   let spec;
-  try { spec = harness.start(opts, prompt, work, replyFile); } catch (error) { releaseGate(); throw error; }
-  const { cmd, args, env } = spec;
+  let cmd;
+  let args;
+  try {
+    spec = harness.start(opts, prompt, work, replyFile);
+    ({ cmd, args } = program(spec.cmd, spec.args));
+  } catch (error) { releaseGate(); throw error; }
+  const { env } = spec;
   return new Promise((resolve) => {
     const out = fs.openSync(rawFile, "w");
     const err = fs.openSync(`${rawFile}.err`, "w");
@@ -817,11 +873,15 @@ async function runSelfTest(opts, probes) {
 
 async function main(argv) {
   let opts;
-  try { opts = parseArgs(argv); } catch (error) { process.stderr.write(`run-agents: ${error.message}\n`); return 2; }
+  try {
+    opts = parseArgs(argv);
+    // On Windows, a program that cannot start fails here, before the first agent.
+    if (!opts.help) program(opts.harness === "command" ? "/bin/sh" : launch(opts, opts.harness).cmd, []);
+  } catch (error) { process.stderr.write(`run-agents: ${error.message}\n`); return 2; }
   if (opts.help) { process.stdout.write(fs.readFileSync(__filename, "utf8").split("*/")[0].replace(/^[\s\S]*?\/\*\*/, "").replace(/^ \* ?/gm, "")); return 0; }
   return opts.selfTest ? selfTest(opts) : runAll(opts);
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, agyEffortArgs, agySettings, copilotMcpServers, firstErrorLine, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, probeFindings, promptFor, runAgent, stepLine };
+module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, agyEffortArgs, agySettings, copilotMcpServers, firstErrorLine, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, probeFindings, program, promptFor, runAgent, stepLine };
