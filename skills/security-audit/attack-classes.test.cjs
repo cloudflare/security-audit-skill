@@ -260,6 +260,25 @@ test("configuration that one tenant of a shared system writes is not trusted inp
   }
 });
 
+test("a setting that the repository leaves off does not remove the path: one part, in each check prompt, and the six-phase rules say the same", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { promptPart, withParts } = require("./attack-classes.cjs");
+  const rule = promptPart("PATH_ABSENT");
+  assert.match(rule, /leaves off does not remove the path/);
+  assert.match(rule, /the setting is a condition of the finding/);
+  for (const name of ["unit-review/verify.md", "diff-review/verify.md"]) {
+    const text = fs.readFileSync(path.join(__dirname, name), "utf8");
+    assert.equal(text.split("{{PATH_ABSENT}}").length - 1, 1, name);
+    assert.ok(!text.includes(rule), `${name} holds the placeholder, not a copy`);
+    assert.equal(withParts(text).split(rule).length - 1, 1, name);
+  }
+  const flat = (name) => fs.readFileSync(path.join(__dirname, name), "utf8").replace(/\s+/g, " ");
+  assert.match(flat("HUNTING.md"), /off only in the checked-in configuration is not disproved/);
+  assert.match(flat("SKILL.md"), /only leaves a defect off today is not such a control/);
+  assert.match(flat("VALIDATION-AND-REPORTING.md"), /absent from the checked-in configuration, is not impossible/);
+});
+
 test("the broadened classes reach the packets: the ordinary bullets in every packet, and the promoted blocks in selectable sections", () => {
   const text = reviewerSection();
   for (const name of ["Values that a trusted hop sets", "Every path to the same effect", "State that outlives its request", "Plan and entitlement"]) {

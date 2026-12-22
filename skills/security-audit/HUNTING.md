@@ -118,6 +118,10 @@ The block is in [SKILL.md](SKILL.md#promotion-procedure). Copy it verbatim into 
    needs_validation. Name exact blockers; do not give it severity or speculative completion.
 5. A missing best practice with no affected principal/resource is excluded or hardening,
    not a finding. A candidate disproved by source is not needs_validation.
+   Code that is off only in the checked-in configuration is not disproved: when a
+   supported or documented option (flag, auth mode, route, credential source, topology)
+   reaches it, use needs_validation and name that option as the blocker. Hardening is
+   for a path that no supported configuration reaches, or one that a visible control stops.
 6. Use the same source-derived fingerprint for the same root cause in every state.
    It must match `^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$` and must not include a line,
    wave, agent, severity, or verdict.

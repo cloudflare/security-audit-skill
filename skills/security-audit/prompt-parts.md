@@ -54,7 +54,7 @@ The control exists. It is on the path, in a caller, in a wrapper or middleware, 
 
 ## PATH_ABSENT
 
-The path does not exist. The code is not reachable from an entry point, or a step between the input and the operation rejects or changes the input.
+The path does not exist. The code is not reachable from an entry point, or a step between the input and the operation rejects or changes the input. A setting that the configuration in this repository leaves off does not remove the path. When a supported or documented setting turns the path on (a flag, an authentication mode, a route, a deployment mode), the path exists, and the setting is a condition of the finding.
 
 ## TM_EXCLUDES
 
