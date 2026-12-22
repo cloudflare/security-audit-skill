@@ -373,8 +373,8 @@ const HARNESSES = {
   command: {
     tested: false,
     start: (opts, prompt, work) => {
-      const promptFile = path.join(work, `prompt-${process.pid}-${Date.now()}.txt`);
-      fs.writeFileSync(promptFile, prompt);
+      const promptFile = path.join(work, `prompt-${process.pid}-${crypto.randomBytes(8).toString("hex")}.txt`);
+      fs.writeFileSync(promptFile, prompt, { flag: "wx" });
       const line = opts.command.replace(/\{prompt_file\}/g, shellQuote(promptFile)).replace(/\{prompt\}/g, shellQuote(prompt))
         .replace(/\{model\}/g, shellQuote(opts.model || "")).replace(/\{effort\}/g, shellQuote(effortOf(opts))).replace(/\{workdir\}/g, shellQuote(work));
       return { cmd: "/bin/sh", args: ["-c", line] };
