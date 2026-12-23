@@ -213,6 +213,26 @@ test("private packages are never in the public set", () => {
   assert.equal(packages.find((p) => p.name === "tooling").dev, true);
 });
 
+test("a lockfile and an .npmrc in a directory with a name that is not ASCII are read", () => {
+  const lock = JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/@corp/x": { version: "1.0.0" }, "node_modules/left": { version: "1.0.0" } } });
+  const read = (files) => collect(parseArgs(["--repo", repoWith(files), "--out", os.tmpdir()]));
+  const { lockfiles, packages } = read({ "caf\u00e9/package-lock.json": lock });
+  assert.deepEqual(lockfiles, [{ file: "caf\u00e9/package-lock.json", packages: 2 }]);
+  assert.deepEqual(packages.map((p) => p.name), ["@corp/x", "left"]);
+  // The registry of the scope is in the directory: the name of the private package must not be sent.
+  const scoped = read({ "package-lock.json": lock, "caf\u00e9/.npmrc": "@corp:registry=https://npm.corp.example/\n" });
+  assert.deepEqual(scoped.packages.map((p) => [p.name, Boolean(p.private)]), [["@corp/x", true], ["left", false]]);
+});
+
+test("a control or direction character in the path of a lockfile is escaped in deps.md", { skip: process.platform === "win32" }, () => {
+  const repo = repoWith({ "a\n## Injected\u202e/package-lock.json": "{}" });
+  const { lockfiles, packages } = collect(parseArgs(["--repo", repo, "--out", os.tmpdir()]));
+  assert.equal(lockfiles.length, 1);
+  const text = render({ lockfiles, packages, errors: [] });
+  assert.match(text, /a\\u000a## Injected\\u202e\/package-lock\.json/);
+  assert.doesNotMatch(text, /^## Injected/m);
+});
+
 test("without --yes nothing is sent; with it, only public packages are sent and the report lists advisories", async () => {
   const repo = repoWith({
     ".npmrc": "@corp:registry=https://npm.corp.example/\n",

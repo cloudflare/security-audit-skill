@@ -77,6 +77,7 @@ const fs = require("fs");
 const path = require("path");
 const planner = require("../unit-review/plan-units.cjs");
 const targetFiles = require("../target-files.cjs");
+const { visible } = require("../diff-review/build-packet.cjs");
 const { gitTarget, rethrowRefused } = require("../safe-git.cjs");
 
 const OSV = "https://api.osv.dev/v1";
@@ -112,7 +113,8 @@ function parseArgs(argv) {
 
 function trackedFiles(repo) {
   try {
-    return gitTarget(repo, ["ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean)
+    // -z: without it git quotes a path that is not ASCII ("caf\\303\\251/yarn.lock"), and no file name below matches it.
+    return gitTarget(repo, ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean)
       .filter((f) => !/(^|\/)(node_modules|vendor|third_party)\//.test(f));
   } catch (error) {
     rethrowRefused(error);
@@ -1093,7 +1095,7 @@ const sizeText = (n) => (typeof n !== "number" ? "size unknown" : n >= 1048576 ?
 function render(result) {
   const lines = ["# Dependency check", ""];
   const pub = result.packages.filter((p) => !p.private);
-  lines.push(`- Lockfiles: ${result.lockfiles.map((l) => `\`${l.file}\`${l.error ? ` (not read: ${l.error})` : l.packages === 0 ? " (no package read)" : ""}`).join(", ") || "none"}.`);
+  lines.push(`- Lockfiles: ${result.lockfiles.map((l) => `\`${visible(l.file)}\`${l.error ? ` (not read: ${visible(l.error)})` : l.packages === 0 ? " (no package read)" : ""}`).join(", ") || "none"}.`);
   lines.push(`- Packages: ${result.packages.length} (${result.packages.filter((p) => p.direct).length} direct). Public: ${pub.length}. Not sent: ${result.packages.length - pub.length} (the reasons are in deps.json, field \`private\`).`);
   if ((result.own || []).length) lines.push(`- Packages of this repository, not dependencies (never sent): ${result.own.join(", ")}.`);
   if (result.advisories) lines.push(`- Advisories: ${result.advisories.length} for ${new Set(result.advisories.map((a) => `${a.package}@${a.version}`)).size} package versions.`);
