@@ -49,8 +49,8 @@
  *                         ecosystem private)
  *   --help                print this text
  *
- * Only public packages are sent: npm packages outside a scope or a registry that an .npmrc, .yarnrc, or .yarnrc.yml
- * maps elsewhere, Go modules on a public host and not in GOPRIVATE, crates from crates.io, Python packages from PyPI when
+ * Only public packages are sent: npm packages outside a scope or a registry that an .npmrc, .yarnrc, .yarnrc.yml, or
+ * pnpm-workspace.yaml maps elsewhere, Go modules on a public host and not in GOPRIVATE, crates from crates.io, Python packages from PyPI when
  * no other index is configured, Maven and Gradle packages when each repository and mirror that the checkout names is
  * Maven Central (google(), gradlePluginPortal(), mavenLocal() are not; a Gradle lockfile needs a visible repositories block), gems
  * of a GEM section whose only remote is rubygems.org, Composer packages that Packagist served (notification-url;
@@ -548,13 +548,47 @@ function yarnrcYml(text, out) {
   }
 }
 
-/** npm scopes and registries that an .npmrc, .yarnrc, or .yarnrc.yml of the checkout maps away from the public registry. */
+/**
+ * The registry settings of a pnpm-workspace.yaml (pnpm 10+): `registry`, and `registries` in both of its shapes, scope to
+ * URL (`"@corp": <url>`, `default: <url>`) and URL to scopes (`<url>: { scopes: ["@corp"] }`, where "@" is the default).
+ */
+function pnpmWorkspace(text, out) {
+  let inRegistries = false;
+  let entryIndent = null;
+  let isPrivateUrl = false; // the entry of this line is a registry URL that is not public
+  for (const raw of text.split(/\r?\n/)) {
+    if (/^\s*(#|$)/.test(raw)) continue;
+    const line = raw.replace(/\s#.*$/, "").trimEnd();
+    const indent = /^\s*/.exec(line)[0].length;
+    const m = /^\s*(["']?)(.+?)\1\s*:(?:\s+(.*))?$/.exec(line);
+    const [key, value] = m ? [m[2], m[3] || ""] : ["", ""];
+    if (indent === 0 && !/^-/.test(line)) {
+      inRegistries = key === "registries";
+      entryIndent = null;
+      if (key === "registry" && !isPublicNpmRegistry(value)) out.allPrivate = true;
+      if (inRegistries && value) out.allPrivate = true; // a flow mapping is not read
+      if (!m) out.allPrivate = true; // for example the JSON form
+      continue;
+    }
+    if (!inRegistries) continue;
+    if (entryIndent === null) entryIndent = indent;
+    if (indent === entryIndent && m) {
+      isPrivateUrl = /:\/\//.test(key) && !isPublicNpmRegistry(key);
+      if (key === "default" && !isPublicNpmRegistry(value)) out.allPrivate = true;
+      else if (/^@/.test(key) && !isPublicNpmRegistry(value)) out.scopes.add(key);
+    }
+    if (isPrivateUrl) for (const [scope] of line.replace(key, "").matchAll(/@[\w.~-]*/g)) if (scope === "@") out.allPrivate = true; else out.scopes.add(scope);
+  }
+}
+
+/** npm scopes and registries that an .npmrc, .yarnrc, .yarnrc.yml, or pnpm-workspace.yaml of the checkout maps away from the public registry. */
 function npmPrivate(src, files) {
   const out = { scopes: new Set(), allPrivate: false };
-  for (const file of files.filter((f) => /(^|\/)(\.npmrc|\.yarnrc|\.yarnrc\.yml)$/.test(f))) {
+  for (const file of files.filter((f) => /(^|\/)(\.npmrc|\.yarnrc|\.yarnrc\.yml|pnpm-workspace\.yaml)$/.test(f))) {
     let text;
     try { text = read(src, file).replace(/^\uFEFF/, ""); } catch { out.allPrivate = true; continue; } // not read: private, never public
     if (/\.yml$/.test(file)) { yarnrcYml(text, out); continue; }
+    if (/\.yaml$/.test(file)) { pnpmWorkspace(text, out); continue; }
     // .npmrc: `@scope:registry=<url>`, `registry=<url>`. .yarnrc (Yarn 1): `"@scope:registry" "<url>"`, `registry "<url>"`,
     // either with a colon, and the flag forms `--registry "<url>"`, `--install.registry "<url>"`.
     const sep = /\.yarnrc$/.test(file) ? "(?:\\s*:|\\s)" : "\\s*=";
@@ -701,9 +735,9 @@ function nugetPrivate(src, files) {
 function isPrivate(p, ctx) {
   if (ctx.userPrivate.some((x) => p.name === x || p.name.startsWith(x))) return "named private by --private";
   if (p.ecosystem === "npm") {
-    if (ctx.npm.allPrivate) return "an .npmrc or .yarnrc sets a registry that is not the public one";
+    if (ctx.npm.allPrivate) return "an .npmrc, .yarnrc, or pnpm-workspace.yaml sets a registry that is not the public one";
     const scope = p.name.startsWith("@") ? p.name.split("/")[0] : null;
-    if (scope && ctx.npm.scopes.has(scope)) return `an .npmrc or .yarnrc maps ${scope} to another registry`;
+    if (scope && ctx.npm.scopes.has(scope)) return `an .npmrc, .yarnrc, or pnpm-workspace.yaml maps ${scope} to another registry`;
     if (p.source && !/^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//.test(p.source)) return "resolved from another source";
     if (/^(git|github|gitlab|bitbucket|file|link|workspace|https?)[:+]/.test(p.version)) return "not a registry version";
     return null;
