@@ -9,7 +9,7 @@
  * script.
  *
  * Read: package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, bun.lock, go.mod, Cargo.lock, poetry.lock, uv.lock,
- * pdm.lock, requirements*.txt, Pipfile.lock, pom.xml (only a dependency with a literal version: a property, a range,
+ * pdm.lock, *requirements*.txt, the .txt files below a requirements directory, Pipfile.lock, pom.xml (only a dependency with a literal version: a property, a range,
  * or a version from a parent or a BOM is not known), gradle.lockfile, buildscript-gradle.lockfile,
  * gradle/dependency-locks/*.lockfile, Gemfile.lock, gems.locked, composer.lock, packages.lock.json, pubspec.lock,
  * Package.resolved, mix.lock. Maven has no common lockfile format: only pom.xml is read. The binary bun.lockb of older Bun
@@ -396,11 +396,15 @@ function mixLock(text) {
   return out;
 }
 
+// The pip requirements files: requirements.txt, requirements-dev.txt, dev-requirements.txt, and each .txt
+// file below a requirements directory.
+const REQUIREMENTS = /(^|\/)([^/]*requirements[^/]*|requirements\/.+)\.txt$/;
+
 const LOCKFILES = [
   [/(^|\/)pnpm-lock\.yaml$/, pnpmLock], [/(^|\/)package-lock\.json$/, npmLock], [/(^|\/)npm-shrinkwrap\.json$/, npmLock], [/(^|\/)yarn\.lock$/, yarnLock],
   [/(^|\/)bun\.lock$/, bunLock], [/(^|\/)bun\.lockb$/, bunLockb],
   [/(^|\/)go\.mod$/, goMod], [/(^|\/)Cargo\.lock$/, (t) => tomlPackages(t, "cargo")], [/(^|\/)(poetry|uv|pdm)\.lock$/, (t) => tomlPackages(t, "pypi")],
-  [/(^|\/)requirements[^/]*\.txt$/, requirements], [/(^|\/)Pipfile\.lock$/, pipfileLock],
+  [REQUIREMENTS, requirements], [/(^|\/)Pipfile\.lock$/, pipfileLock],
   [/(^|\/)pom\.xml$/, pomXml], [/(^|\/)((buildscript-)?gradle\.lockfile|gradle\/dependency-locks\/[^/]+\.lockfile)$/, gradleLock],
   [/(^|\/)(Gemfile\.lock|gems\.locked)$/, gemfileLock], [/(^|\/)composer\.lock$/, composerLock], [/(^|\/)packages\.lock\.json$/, nugetLock],
   [/(^|\/)pubspec\.lock$/, pubspecLock], [/(^|\/)Package\.resolved$/, packageResolved], [/(^|\/)mix\.lock$/, mixLock],
@@ -580,7 +584,7 @@ const TOML_KEY = /^\s*((?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-
 
 /** Does a requirements file, pip.conf, or pip.ini name an index that is not PyPI, or find-links? An option that is not read fails closed. */
 function pipOptionsPrivate(file, lines) {
-  if (/requirements[^/]*\.txt$/.test(file)) return lines.some((line) => {
+  if (REQUIREMENTS.test(file)) return lines.some((line) => {
     if (/^\s*(-f|--f)/.test(line)) return true; // -f, --find-links, and its prefixes
     // -i URL, -i=URL, -iURL; --index-url, --extra-index-url, and their prefixes (pip takes an unambiguous prefix).
     const index = /^\s*(?:-i\s*=?\s*|--(?:i|ex)[\w-]*(?:\s*=\s*|\s+))(\S+)/.exec(line);
@@ -649,7 +653,7 @@ function tomlIndexesPrivate(base, lines, pinned) {
  */
 function pypiPrivate(src, files) {
   const pinned = new Set();
-  const index = files.filter((f) => /(^|\/)(requirements[^/]*\.txt|pip\.conf|pip\.ini|pyproject\.toml|uv\.toml|\.?pdm\.toml|Pipfile)$/.test(f)).some((file) => {
+  const index = files.filter((f) => REQUIREMENTS.test(f) || /(^|\/)(pip\.conf|pip\.ini|pyproject\.toml|uv\.toml|\.?pdm\.toml|Pipfile)$/.test(f)).some((file) => {
     let text;
     try { text = read(src, file).replace(/^\uFEFF/, ""); } catch { return true; }
     const lines = text.split(/\r?\n/);
