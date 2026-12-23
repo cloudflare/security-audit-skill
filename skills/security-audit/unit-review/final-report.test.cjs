@@ -11,13 +11,13 @@ const f = (id, file, line, severity, extra = {}) => ({ id, file, line, severity,
 // F-1 is a confirmed high finding: it needs a variant search (UNIT-REVIEW.md), so the default audit has a merged one.
 const variantsPass = ["variants", { kind: "variants", findings: [], resolutions: [], missing: [] }];
 
-function audit({ passes = [], failed = 0, checkout, variants = true } = {}) {
+function audit({ passes = [], failed = 0, checkout, variants = true, rejected = 0 } = {}) {
   if (variants && !passes.some(([, d]) => d.kind === "variants")) passes = [...passes, variantsPass];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "final-"));
   fs.mkdirSync(path.join(dir, "report"));
   fs.writeFileSync(path.join(dir, "report", "findings.json"), JSON.stringify({
     commit: "abc", health: { model: "m/x", skill_version: "123", second_check: true },
-    summary: { units: { total: 3, reviewed: 3 - failed, failed } }, units: { failed: failed ? [{ id: "u003" }] : [] }, ...(checkout ? { checkout } : {}),
+    summary: { units: { total: 3, reviewed: 3 - failed, failed }, ...(rejected ? { rejected } : {}) }, units: { failed: failed ? [{ id: "u003" }] : [] }, ...(checkout ? { checkout } : {}),
     findings: [f("F-1", "src/a.py", 10, "medium", { check: { verdict: "confirmed", severity: "high" } }), f("F-2", "src/b.py", 5, "low", { check: { verdict: "refuted", reason: "guarded" } })],
   }));
   for (const [sub, data] of passes) {
@@ -506,4 +506,19 @@ test("--also: merged report with zero reviewed source units keeps status incompl
   const text = fs.readFileSync(path.join(one, "FINAL-REPORT.md"), "utf8");
   assert.equal(text.split("\n")[0], "# Security audit (INCOMPLETE) — 0 of 5 source units reviewed in 2 runs");
   assert.match(text, /No source unit was reviewed; source findings are unavailable\./);
+});
+
+test("gaps: findings that failed the output contract in the unit review or a pass make the report INCOMPLETE", () => {
+  const round1 = ["", { kind: "round1", findings: [], resolutions: [], missing: [], summary: { rejected_findings: 2, rejected: 5 } }];
+  const r = build({ out: audit({ rejected: 1, passes: [round1] }) });
+  assert.deepEqual(r.gaps, [
+    "1 finding of the unit review did not match the output contract and is not in this report.",
+    "2 new findings of the cross-unit pass did not match the output contract and are not in this report.",
+  ]);
+  assert.equal(r.status, "incomplete");
+  assert.match(render(r), /## Gaps\n\n- 1 finding of the unit review/);
+  // An older pass merge has only the total rejected reply-entry count, which also counts groups and resolutions.
+  const older = build({ out: audit({ passes: [["", { kind: "round1", findings: [], resolutions: [], missing: [], summary: { rejected: 5 } }]] }) });
+  assert.deepEqual(older.gaps, []);
+  assert.equal(older.status, "complete");
 });

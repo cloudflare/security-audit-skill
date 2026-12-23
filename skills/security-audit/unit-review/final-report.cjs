@@ -232,6 +232,8 @@ function build(opts) {
   if (unit.data.summary.units.failed) gaps.push(`${unit.data.summary.units.failed} units were not reviewed: ${(unit.data.units.failed || []).map((u) => u.id).join(", ")}.`);
   if (health.version_mismatch) gaps.push("The packets were planned with another version of the skill than the merge.");
   if (health.thin) gaps.push(`${health.thin_units} reviewers wrote almost nothing: check the model and the prompt.`);
+  const unitRejected = Number(unit.data.summary.rejected) || 0;
+  if (unitRejected) gaps.push(`${unitRejected} finding${unitRejected === 1 ? "" : "s"} of the unit review did not match the output contract and ${unitRejected === 1 ? "is" : "are"} not in this report.`);
   // Each finding of each step gets the second check (UNIT-REVIEW.md, `Second check of new findings`).
   const unchecked = all.filter((f) => !f.check);
   if (!checked) gaps.push("The second check did not run.");
@@ -259,7 +261,14 @@ function build(opts) {
   }
   // The code that the checkout does not hold (plan.json `checkout`, in findings.json of the merge).
   gaps.push(...planner.checkoutGaps(unit.data.checkout));
-  for (const p of passes) if ((p.data.missing || []).length) gaps.push(`${p.data.missing.length} prompts of the ${p.data.kind} have no reply.`);
+  for (const p of passes) {
+    if ((p.data.missing || []).length) gaps.push(`${p.data.missing.length} prompts of the ${p.data.kind} have no reply.`);
+    const passRejected = Number(p.data.summary && p.data.summary.rejected_findings) || 0;
+    if (passRejected) {
+      const label = (STEPS.find(([k]) => k === p.data.kind) || [null, p.data.kind || "pass"])[1];
+      gaps.push(`${passRejected} new finding${passRejected === 1 ? "" : "s"} of the ${label} did not match the output contract and ${passRejected === 1 ? "is" : "are"} not in this report.`);
+    }
+  }
   const lens = lenses(opts.out, passes);
   // A step with no merged pass either did not run, or its script ran and wrote no prompt (items.json with no packets):
   // it had nothing to do. The chain step has work only with two or more primitives.
