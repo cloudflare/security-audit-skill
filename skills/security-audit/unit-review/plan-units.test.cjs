@@ -451,3 +451,16 @@ test("a shallow clone is named in plan.json `checkout`; a full clone has no `che
   assert.equal("checkout" in full, false);
   assert.deepEqual(Object.keys(full.files), ["src/a.py"]);
 });
+
+test("--out and --baseline inside the repository are excluded even when their names start with two dots", () => {
+  const repo = repoWith({
+    "src/a.py": "a = 1\n",
+    "..out/old.py": "old = 1\n",
+    "..baseline.json": JSON.stringify({ files: {}, findings: [] }),
+  });
+  const out = path.join(repo, "..out");
+  const baseline = path.join(repo, "..baseline.json");
+  const p = build({ ...parseArgs(["--repo", repo, "--out", out, "--baseline", baseline]) });
+  assert.deepEqual(Object.keys(p.files), ["src/a.py"]);
+  assert.equal(fs.existsSync(path.join(out, "plan.json")), true);
+});
