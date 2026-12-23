@@ -1258,3 +1258,19 @@ test("keeps shared helpers aligned with the coverage-ledger validator", () => {
     );
   }
 });
+
+test("the CLI sets process.exitCode instead of calling process.exit, so piped diagnostics flush", () => {
+  withTemporaryDirectory("validate-findings-exit-", (directory) => {
+    const preload = path.join(directory, "observe-exit.cjs");
+    fs.writeFileSync(preload, [
+      "let called = false;",
+      "process.exit = (code) => { called = true; process.stderr.write('PROCESS_EXIT_CALLED\\n'); if (code !== undefined) process.exitCode = code; };",
+      "process.on('exit', () => { if (called) process.stderr.write('PROCESS_EXIT_OBSERVED\\n'); });",
+      "",
+    ].join("\n"));
+    const result = runCli("{}\n", { nodeArgs: ["--require", preload] });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /FAIL: \d+ validation error\(s\)/);
+    assert.doesNotMatch(result.stderr, /PROCESS_EXIT_CALLED|PROCESS_EXIT_OBSERVED/);
+  });
+});

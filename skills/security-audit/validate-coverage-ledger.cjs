@@ -1021,4 +1021,4 @@ module.exports = {
   validateDocument,
 };
 
-if (require.main === module) process.exit(run(process.argv.slice(2)));
+if (require.main === module) process.exitCode = run(process.argv.slice(2));

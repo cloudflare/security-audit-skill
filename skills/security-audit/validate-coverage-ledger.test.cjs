@@ -1404,3 +1404,19 @@ test("cross checks: block names, paths in the checkout, parent ownership, and fi
   assert.ok(errors.some((e) => /parent owns this unit/.test(e)));
   assert.ok(errors.some((e) => /a\/two/.test(e)));
 });
+
+test("the CLI sets process.exitCode instead of calling process.exit, so piped diagnostics flush", () => {
+  withTemporaryDirectory("validate-coverage-exit-", (directory) => {
+    const preload = path.join(directory, "observe-exit.cjs");
+    fs.writeFileSync(preload, [
+      "let called = false;",
+      "process.exit = (code) => { called = true; process.stderr.write('PROCESS_EXIT_CALLED\\n'); if (code !== undefined) process.exitCode = code; };",
+      "process.on('exit', () => { if (called) process.stderr.write('PROCESS_EXIT_OBSERVED\\n'); });",
+      "",
+    ].join("\n"));
+    const result = runCli("{}\n", { nodeArgs: ["--require", preload] });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /FAIL: 1 validation error\(s\)/);
+    assert.doesNotMatch(result.stderr, /PROCESS_EXIT_CALLED|PROCESS_EXIT_OBSERVED/);
+  });
+});
