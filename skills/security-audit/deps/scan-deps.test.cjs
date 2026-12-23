@@ -705,6 +705,24 @@ test("a .yarnrc.yml or .yarnrc that is skipped as a symbolic link makes npm priv
   }
 });
 
+test("pnpm-workspace.yaml registries are read as .npmrc is", () => {
+  const pnpm = "lockfileVersion: '9.0'\n\npackages:\n\n  '@corp/pkg@1.0.0':\n    resolution: {integrity: sha512-x}\n\n  lodash@4.17.21:\n    resolution: {integrity: sha512-x}\n";
+  const names = (yaml) => publicNames({ "pnpm-workspace.yaml": yaml, "pnpm-lock.yaml": pnpm });
+  const both = ["@corp/pkg", "lodash"];
+  assert.deepEqual(names("packages:\n  - packages/*\n- odd\ncatalog:\n  '@corp/pkg': ^1.0.0\n"), both, "no registry setting");
+  assert.deepEqual(names('registry: https://registry.npmjs.org/\nregistries:\n  default: https://registry.npmjs.org/\n  "@corp": https://registry.npmjs.org/ # public\n'), both);
+  assert.deepEqual(names('registries:\n  https://registry.npmjs.org/:\n    scopes: ["@corp", "@"]\n'), both);
+  // Scope to URL (pnpm 10 and later).
+  assert.deepEqual(names('packages:\n  - .\nregistries:\n  "@corp": https://npm.corp.internal/\n'), ["lodash"]);
+  assert.deepEqual(names("registries:\n  default: https://npm.corp.internal/\n"), []);
+  assert.deepEqual(names("registry: https://npm.corp.internal/\n"), []);
+  // URL to scopes (pnpm 11).
+  assert.deepEqual(names('registries:\n  https://npm.corp.internal/:\n    scopes: ["@corp"]\n  https://registry.npmjs.org/:\n    scopes: ["@"]\n'), ["lodash"]);
+  assert.deepEqual(names('registries:\n  "https://npm.corp.internal/":\n    scopes:\n      - "@corp"\n'), ["lodash"]);
+  assert.deepEqual(names('registries:\n  https://npm.corp.internal/:\n    scopes: ["@"]\n'), []);
+  assert.deepEqual(names('registries: { "@corp": "https://npm.corp.internal/" }\n'), [], "a flow mapping is not read");
+});
+
 test("uv.lock: an explicit extra index keeps the PyPI packages public and makes its own packages private", () => {
   const files = {
     "pyproject.toml": '[project]\nname = "me"\ndependencies = ["requests", "torch"]\n\n[[tool.uv.index]]\nname = "pytorch-cpu"\nurl = "https://download.pytorch.org/whl/cpu"\nexplicit = true\n\n[tool.uv.sources]\ntorch = [{ index = "pytorch-cpu" }]\n',
