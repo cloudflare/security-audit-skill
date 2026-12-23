@@ -716,6 +716,15 @@ test("uv.lock: an explicit extra index keeps the PyPI packages public and makes 
   assert.deepEqual(publicNames({ "requirements.txt": "numpy==2.2.6\n", "pyproject.toml": '[[tool.poetry.source]]\nname = "corp"\nurl = "https://pypi.corp.internal/simple"\npriority = "explicit"\n' }), ["numpy"]);
 });
 
+test("requirements/**/*.txt and *-requirements.txt are read, and so are the indexes that they name", () => {
+  const files = { "requirements.txt": "-r requirements/base.txt\n", "requirements/base.txt": "django==3.2.0\n", "requirements/prod.txt": "-r base.txt\ngunicorn==20.0.0\n",
+    "dev-requirements.txt": "jinja2==2.10\n", "requirements/edx/base.txt": "celery==4.0.0\n", "docs/notes.txt": "flask==0.1\n" };
+  assert.deepEqual(publicNames(files), ["celery", "django", "gunicorn", "jinja2"]);
+  for (const name of ["requirements/base.txt", "requirements/edx/base.txt", "dev-requirements.txt"]) {
+    assert.deepEqual(publicNames({ ...files, [name]: `--extra-index-url https://pypi.corp.internal/simple\n${files[name]}` }), [], name);
+  }
+});
+
 test("requirements, pip.conf, uv.toml, pdm.toml, Pipfile, and Pipfile.lock indexes; pdm.lock non-registry sources", () => {
   const req = "x==1.0.0\n";
   assert.deepEqual(publicNames({ "requirements.txt": `--index-url https://pypi.org/simple\n-i=https://pypi.python.org/simple\n${req}` }), ["x"]);
