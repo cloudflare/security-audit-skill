@@ -168,7 +168,7 @@ test("a finding in a dependency source is marked, not bad; a lockfile that gave 
   assert.deepEqual(r.gaps, []);
   let text = render(r);
   assert.match(text, /- Location check against the checkout: 1 ok, 0 soft, 0 bad, 1 in dependency source\./);
-  assert.match(text, /- Location: in dependency source \(`[^`]*deps\/src`\), not in the checkout\./);
+  assert.match(text, /- Location: in dependency source \(`[^`]*deps[\\/]src`\), not in the checkout\./);
   // A checkout whose lockfiles gave no package: the report names each, and it is not complete.
   fs.writeFileSync(path.join(dir, "deps", "deps.json"), JSON.stringify({ ...deps, lockfiles: [{ file: "bun.lockb", error: "binary bun.lockb is not readable" }, { file: "requirements.txt", packages: 0 }] }));
   r = build({ out: dir, repo });

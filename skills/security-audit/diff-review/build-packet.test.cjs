@@ -40,9 +40,14 @@ function git(repo, ...args) {
   return execFileSync("git", argv, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
+// Windows cannot create a file with one of these characters in its name: `commit` puts it only in the index.
+const indexOnly = [];
+const unwritable = (name) => process.platform === "win32" && /["\n]/.test(name);
+
 // `null` as the contents removes the file.
 function write(repo, files) {
   for (const [name, contents] of Object.entries(files)) {
+    if (unwritable(name)) { indexOnly.push([name, contents]); continue; }
     const target = path.join(repo, name);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     if (contents === null) fs.rmSync(target);
@@ -55,6 +60,10 @@ function commit(repo, change, message = "change") {
   if (typeof change === "function") change(repo);
   else write(repo, change);
   git(repo, "add", "-A");
+  for (const [name, contents] of indexOnly.splice(0)) {
+    const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: repo, input: contents, encoding: "utf8" }).trim();
+    execFileSync("git", ["-c", "core.protectNTFS=false", "update-index", "-z", "--index-info"], { cwd: repo, input: `100644 ${blob}\t${name}\0` });
+  }
   git(repo, "commit", "-q", "--allow-empty", "-m", message);
   return git(repo, "rev-parse", "HEAD");
 }
@@ -792,7 +801,10 @@ test("a rename into a path that is always reviewed is reviewed", (t) => {
 });
 
 test("states a change of the file mode", (t) => {
-  const repo = makeRepo(t, { "bin/run.sh": "#!/bin/sh\necho run\n" }, (checkout) => fs.chmodSync(path.join(checkout, "bin/run.sh"), 0o755));
+  const repo = makeRepo(t, { "bin/run.sh": "#!/bin/sh\necho run\n" }, (checkout) => {
+    fs.chmodSync(path.join(checkout, "bin/run.sh"), 0o755);
+    git(checkout, "update-index", "--chmod=+x", "bin/run.sh"); // Windows has no executable bit.
+  });
   const { meta, packet } = buildIn(repo);
   assert.equal(meta.review, true);
   assert.deepEqual(section(packet, "Files in the change"), ["- bin/run.sh [modified +0 -0, mode 100644 -> 100755] no lines changed"]);
@@ -869,7 +881,7 @@ test("--head WORKTREE reads a link as its target and does not read a large or bi
   const { meta, packet } = buildIn(repo, "--head", "WORKTREE");
   assert.deepEqual(meta.files.map((f) => [f.path, f.role, f.added]),
     [["src/blob.js", "skip", 0], ["src/empty.js", "review", 0], ["src/huge.js", "skip", 0], ["src/link.js", "review", 1]]);
-  assert.deepEqual(section(packet, "Diff").filter((line) => /^ +\d+ \+/.test(line)), ["    1 +/etc/hostname"]);
+  assert.deepEqual(section(packet, "Diff").filter((line) => /^ +\d+ \+/.test(line)), [`    1 +${process.platform === "win32" ? path.resolve("/etc/hostname") : "/etc/hostname"}`]);
 });
 
 test("a surface heading can be at level two, three, or four, and a deeper heading stays in the surface", () => {

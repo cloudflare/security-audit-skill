@@ -513,6 +513,8 @@ test("lens 3: at most 30 statements and 4 KB; a repository without such document
   assert.equal(statedInvariants(many).length, INVARIANTS.statements);
 });
 
+// The commands with each quoted Windows path in POSIX form.
+const posixPaths = (text) => text.replace(/'[A-Za-z]:([^']*)'/g, (_, rest) => rest.replace(/\\/g, "/"));
 const LOCKED = { packages: [
   { ecosystem: "npm", name: "jose", version: "5.9.6", direct: true, private: null },
   { ecosystem: "npm", name: "@scope/auth-kit", version: "2.1.0", direct: true, private: null },
@@ -570,8 +572,8 @@ test("dependency sources: at most 5 public packages that an item on a critical r
   const many = dependencySources(Array.from({ length: 8 }, (_, i) => ({ id: `O-${i + 1}`, verdict: "unresolved", decides: `the session check of pkg${i}-x` })), { packages: Array.from({ length: 8 }, (_, i) => ({ ecosystem: "npm", name: `pkg${i}-x`, version: "1.0.0", private: null })) });
   assert.equal(many.recommended.length, DEP_SOURCES.packages);
   const commands = depSourceCommands(plan, "/audit/deps/deps.json", { ...LOCKED, sources: { dir: "/audit/deps/src" } }, "/checkout");
-  assert.match(commands.sizes, /scan-deps\.cjs --repo \/checkout --out \/audit\/deps\/sizes --sizes --fetch-package github\.com\/caddyserver\/caddy\/v2 --fetch-package jose --yes$/);
-  assert.match(commands.fetch, /scan-deps\.cjs --repo \/checkout --out \/audit\/deps\/round2 --fetch-sources \/audit\/deps\/src --fetch-package github\.com\/caddyserver\/caddy\/v2 --fetch-package jose --yes$/);
+  assert.match(posixPaths(commands.sizes), /scan-deps\.cjs --repo \/checkout --out \/audit\/deps\/sizes --sizes --fetch-package github\.com\/caddyserver\/caddy\/v2 --fetch-package jose --yes$/);
+  assert.match(posixPaths(commands.fetch), /scan-deps\.cjs --repo \/checkout --out \/audit\/deps\/round2 --fetch-sources \/audit\/deps\/src --fetch-package github\.com\/caddyserver\/caddy\/v2 --fetch-package jose --yes$/);
   const text = depSourceLines(plan, commands).join("\n");
   assert.match(text, /fetching is optional/);
   assert.match(text, /- npm jose@5\.9\.6 \(244 KB\): would decide O-001/);
@@ -595,7 +597,7 @@ test("the round-1 merge with --deps names the packages to fetch, and --dep-sourc
   const merged = cli(["--report", path.join(dir, "findings.json"), "--packets", out, "--replies", replies, "--out", path.join(dir, "m"), "--repo", repo, "--deps", depsFile]);
   assert.equal(merged.status, 0, merged.stderr);
   assert.match(merged.stderr, /Recommended for round 2 \(on a critical route\), at most 5:\n {2}- npm jose@5\.9\.6 \(244 KB\): would decide O-001/);
-  assert.match(merged.stderr, /--fetch-sources \S+deps\/src --fetch-package jose --yes/);
+  assert.match(posixPaths(merged.stderr), /--fetch-sources \S+deps\/src --fetch-package jose --yes/);
   const result = JSON.parse(fs.readFileSync(path.join(dir, "m", "cross-unit.json"), "utf8"));
   assert.deepEqual(result.dependency_sources.recommended.map((e) => e.package), ["jose"]);
   assert.match(fs.readFileSync(path.join(dir, "m", "cross-unit.md"), "utf8"), /## Dependency sources[\s\S]*- npm jose@\u200b?5\.9\.6: would decide O-001\. Size: 244 KB\./);
