@@ -204,13 +204,24 @@ function unquoteGitPath(value) {
   if (!value.startsWith('"')) return value;
   const bytes = [];
   const body = value.slice(1, value.endsWith('"') ? -1 : undefined);
-  for (let i = 0; i < body.length; i += 1) {
-    if (body[i] !== "\\") { bytes.push(...Buffer.from(body[i], "utf8")); continue; }
-    const next = body[i += 1];
-    const simple = { n: 10, t: 9, r: 13, '"': 34, "\\": 92, a: 7, b: 8, f: 12, v: 11 };
-    if (hasOwn(simple, next)) bytes.push(simple[next]);
-    else if (/[0-7]/.test(next)) { bytes.push(parseInt(body.slice(i, i + 3), 8)); i += 2; }
-    else bytes.push(...Buffer.from(next, "utf8"));
+  const simple = { n: 10, t: 9, r: 13, '"': 34, "\\": 92, a: 7, b: 8, f: 12, v: 11 };
+  for (let i = 0; i < body.length;) {
+    if (body[i] !== "\\") {
+      // Copy a whole code point: an astral character (emoji, CJK extension) is two UTF-16 code units, and encoding
+      // each half on its own would replace it with U+FFFD.
+      const character = String.fromCodePoint(body.codePointAt(i));
+      bytes.push(...Buffer.from(character, "utf8"));
+      i += character.length;
+      continue;
+    }
+    i += 1;
+    const next = body[i];
+    if (hasOwn(simple, next)) { bytes.push(simple[next]); i += 1; }
+    else if (next !== undefined && /[0-7]/.test(next)) {
+      const octal = /^[0-7]{1,3}/.exec(body.slice(i))[0];
+      bytes.push(parseInt(octal, 8));
+      i += octal.length;
+    } else if (next !== undefined) { bytes.push(...Buffer.from(next, "utf8")); i += 1; }
   }
   return Buffer.from(bytes).toString("utf8");
 }
