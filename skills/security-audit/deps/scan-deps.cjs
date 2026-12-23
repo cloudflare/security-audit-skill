@@ -142,7 +142,9 @@ function pnpmLock(text) {
   for (const line of text.split(/\r?\n/)) {
     if (/^\S/.test(line)) { section = line.replace(/:.*$/, ""); continue; }
     if (section !== "packages") continue;
-    const m = /^ {2}'?\/?((?:@[^@/\s']+\/)?[^@\s'(]+)[@/]([0-9][^\s'(:]*)/.exec(line);
+    // pnpm 5/6 keys are `/name/version` or `/name/version_peer@x`; pnpm 8/9 keys are `name@version` or
+    // `name@version(peer@x)`. The peer suffix is not part of the version, and the name has no `/` after a scope.
+    const m = /^ {2}'?\/?((?:@[^@/\s']+\/)?[^@/\s'(]+)[@/]([0-9][^\s'(:_]*)/.exec(line);
     if (m) out.push({ ecosystem: "npm", name: m[1], version: m[2] });
   }
   return out;
@@ -157,7 +159,19 @@ function npmLock(text) {
     // `dev: true` marks a package that only development dependencies need (lockfile versions 1-3).
     out.push({ ecosystem: "npm", name, version: value.version, source: value.resolved || "", dev: value.dev === true });
   }
-  for (const [name, value] of Object.entries(data.dependencies || {})) if (!data.packages && value && value.version) out.push({ ecosystem: "npm", name, version: value.version, source: value.resolved || "", dev: value.dev === true });
+  if (!data.packages) {
+    // lockfileVersion 1 nests the dependencies of each package under its `dependencies` object.
+    const walk = (deps) => {
+      for (const [name, value] of Object.entries(deps || {})) {
+        if (!value || typeof value !== "object") continue;
+        if (typeof value.version === "string") {
+          out.push({ ecosystem: "npm", name: value.name || name, version: value.version, source: value.resolved || "", dev: value.dev === true });
+        }
+        if (value.dependencies && typeof value.dependencies === "object") walk(value.dependencies);
+      }
+    };
+    walk(data.dependencies);
+  }
   return out;
 }
 

@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
-const { EXIT, archiveUrl, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, latest, mixLock, nugetLock, packageResolved, parseArgs, pnpmLock, pomXml, pubspecLock, render, requirements, run,
+const { EXIT, archiveUrl, bunLock, collect, composerLock, gemfileLock, goMod, gradleLock, latest, mixLock, npmLock, nugetLock, packageResolved, parseArgs, pnpmLock, pomXml, pubspecLock, render, requirements, run,
   tomlPackages, yarnLock } = require("./scan-deps.cjs");
 
 // git runs without the user and system configuration.
@@ -784,4 +784,27 @@ test("pip options in any form, dotted TOML index keys, explicit only for uv and 
     a: { version: "==1.0.0" }, b: { version: "==1.0.0", git: "https://git.corp.internal/b.git", ref: "abc" }, c: { version: "==1.0.0", path: "./c" },
     d: { version: "==1.0.0", file: "https://corp.internal/d.whl" }, e: { version: "==1.0.0", editable: true, path: "." } } });
   assert.deepEqual(publicNames({ "Pipfile.lock": lock }), ["a"]);
+});
+
+test("pnpm 5/6 peer-suffixed package keys keep the real package name and version", () => {
+  const text = "lockfileVersion: '5.4'\npackages:\n\n"
+    + "  /react-dom/18.2.0_react@18.2.0:\n    resolution: {}\n"
+    + "  /react-use/17.4.0_biqbaboplfbrettd7655fr4n2y:\n    resolution: {}\n"
+    + "  '/@scope/pkg/1.2.3_peer@1.0.0':\n    resolution: {}\n"
+    + "  /plain/2.0.0:\n    resolution: {}\n";
+  assert.deepEqual(pnpmLock(text).map((p) => `${p.name}@${p.version}`), ["react-dom@18.2.0", "react-use@17.4.0", "@scope/pkg@1.2.3", "plain@2.0.0"]);
+});
+
+test("package-lock.json v1 walks nested dependencies; a lockfile with packages does not read the legacy tree twice", () => {
+  const v1 = { name: "app", lockfileVersion: 1, dependencies: {
+    a: { version: "1.0.0", resolved: "https://registry.npmjs.org/a/-/a-1.0.0.tgz", dependencies: {
+      b: { version: "2.0.0", dev: true, dependencies: { c: { version: "3.0.0" } } },
+    } },
+    d: { version: "4.0.0" },
+  } };
+  assert.deepEqual(npmLock(JSON.stringify(v1)).map((p) => `${p.name}@${p.version}${p.dev ? ":dev" : ""}:${p.source ? "src" : "nosrc"}`), [
+    "a@1.0.0:src", "b@2.0.0:dev:nosrc", "c@3.0.0:nosrc", "d@4.0.0:nosrc",
+  ]);
+  const v2 = { lockfileVersion: 2, packages: { "node_modules/x": { version: "1.0.0" } }, dependencies: { y: { version: "2.0.0" } } };
+  assert.deepEqual(npmLock(JSON.stringify(v2)).map((p) => `${p.name}@${p.version}`), ["x@1.0.0"]);
 });
