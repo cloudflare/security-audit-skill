@@ -220,6 +220,16 @@ test("splits a diff into files, hunks, and numbered lines, and decodes quoted pa
   assert.deepEqual(parseDiff(""), []);
   const quoted = [String.raw`"a\tb"`, String.raw`"line\nbreak"`, String.raw`"\342\202\254.txt"`, String.raw`"a\"b\\c"`, String.raw`"open`, "src/plain.js"];
   assert.deepEqual(quoted.map(unquoteGitPath), ["a\tb", "line\nbreak", "\u20ac.txt", "a\"b\\c", "open", "src/plain.js"]);
+  // A quoted path can carry a literal astral character next to an escaped one; octal UTF-8 bytes still decode.
+  assert.deepEqual(unquoteGitPath('"a/🚀\\tfile.txt"'), "a/🚀\tfile.txt");
+  assert.deepEqual(unquoteGitPath(String.raw`"\360\237\232\200.txt"`), "🚀.txt");
+  const [emoji] = parseDiff([
+    'diff --git "a/🚀\\tfile.txt" "b/🚀\\tfile.txt"',
+    '--- "a/🚀\\tfile.txt"',
+    '+++ "b/🚀\\tfile.txt"',
+    "@@ -1 +1 @@", "-old", "+new",
+  ].join("\n"));
+  assert.equal(emoji.path, "🚀\tfile.txt");
 });
 
 test("classifies files as review, test, document, or skipped", () => {
