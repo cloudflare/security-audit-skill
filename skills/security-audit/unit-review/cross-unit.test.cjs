@@ -95,6 +95,30 @@ test("step 2 merges replies, gives new ids, rejects unknown ids, and names a pro
   assert.match(md, /Decided by: the claims of the token/);
 });
 
+test("step 2 counts new findings that fail the output contract separately from other rejected entries", () => {
+  const { dir, repo } = fixture();
+  const out = path.join(dir, "x");
+  writePackets(parseArgs(["--report", path.join(dir, "findings.json"), "--plan", path.join(dir, "plan.json"), "--out", out, "--repo", repo]));
+  const replies = path.join(dir, "replies");
+  fs.mkdirSync(replies);
+  const index = JSON.parse(fs.readFileSync(path.join(out, "items.json"), "utf8"));
+  const first = index.packets[0];
+  const reply = {
+    resolutions: [{ id: "L-999", verdict: "defect" }, { id: "F-0000000001", verdict: "maybe" }],
+    groups: [{ ids: ["F-0000000001"] }],
+    findings: [{ title: "Missing severity and impact", file: "src/b.py", line: 1 }],
+  };
+  fs.writeFileSync(path.join(replies, `${first.name}.txt`), JSON.stringify(reply));
+  const reportDir = path.join(dir, "merged");
+  const code = mergeReplies(parseArgs(["--report", path.join(dir, "findings.json"), "--packets", out, "--replies", replies, "--out", reportDir, "--repo", repo]));
+  assert.equal(code, 0);
+  const result = JSON.parse(fs.readFileSync(path.join(reportDir, "cross-unit.json"), "utf8"));
+  assert.equal(result.summary.rejected, 4, "two bad resolutions, one bad group, and one bad finding");
+  assert.equal(result.summary.rejected_findings, 1);
+  const md = fs.readFileSync(path.join(reportDir, "cross-unit.md"), "utf8");
+  assert.match(md, /1 new finding did not match the output contract and is not in this report\./);
+});
+
 test("step 2 reads an opencode event stream as a reply", () => {
   const { dir, repo } = fixture();
   const out = path.join(dir, "x");

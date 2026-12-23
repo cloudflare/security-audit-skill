@@ -1185,6 +1185,7 @@ function mergeReplies(opts) {
   // `after`: the earlier merges that this pass read (--known, --unresolved); the final report applies this pass after them.
   const result = { version: 1, kind: items.kind || "round1", commit: report.commit || null, after: (items.known || []).map((f) => path.resolve(f)), packets: [], resolutions: [], groups: [], findings: [], notes: [], missing: [] };
   let rejected = 0;
+  let rejectedFindings = 0;
   let repeatedGroups = 0;
   for (const packet of items.packets || []) {
     const { reply, error } = readReply(opts.replies, packet.name);
@@ -1222,6 +1223,7 @@ function mergeReplies(opts) {
       } catch (e) {
         if (!(e instanceof gate.OutputError)) throw e;
         rejected += 1;
+        rejectedFindings += 1;
       }
     }
     if (typeof reply.notes === "string" && reply.notes.trim()) result.notes.push({ packet: packet.name, text: gate.cleanText(reply.notes, 3000) });
@@ -1283,7 +1285,7 @@ function mergeReplies(opts) {
   }
   const count = (v) => result.resolutions.filter((r) => r.verdict === v).length;
   result.summary = { prompts: (items.packets || []).length, replies: result.packets.length, missing: result.missing.length, new_findings: result.findings.length,
-    defect: count("defect"), no_defect: count("no-defect"), unresolved: count("unresolved"), unanswered: count("unanswered"), groups: result.groups.length, repeated_groups: repeatedGroups, out_of_scope: result.out_of_scope.length, rejected,
+    defect: count("defect"), no_defect: count("no-defect"), unresolved: count("unresolved"), unanswered: count("unanswered"), groups: result.groups.length, repeated_groups: repeatedGroups, out_of_scope: result.out_of_scope.length, rejected, rejected_findings: rejectedFindings,
     repeated: repeated.length, same_place: samePlace, notes_without_candidate: (items.packets || []).flatMap((p) => p.items).filter((id) => id.startsWith("N-") && !result.resolutions.some((r) => r.id === id)).length };
   fs.mkdirSync(opts.out, { recursive: true });
   fs.writeFileSync(path.join(opts.out, "cross-unit.json"), `${JSON.stringify(result, null, 2)}\n`);
@@ -1326,6 +1328,7 @@ function renderReport(result, report, earlier = []) {
   lines.push(`- Prompts: ${s.prompts}. With a usable reply: ${s.replies}.`);
   if (s.out_of_scope) lines.push(`- ${s.out_of_scope} new finding${s.out_of_scope === 1 ? " is" : "s are"} at a file outside the scope of the audit and ${s.out_of_scope === 1 ? "is" : "are"} dropped (cross-unit.json, \`out_of_scope\`).`);
   if (s.rejected || s.repeated) lines.push(`- ${s.rejected} reply entries did not match the contract and are not in this report; ${s.repeated} findings that an earlier round already gave are dropped.`);
+  if (s.rejected_findings) lines.push(`- ${s.rejected_findings} new finding${s.rejected_findings === 1 ? "" : "s"} did not match the output contract and ${s.rejected_findings === 1 ? "is" : "are"} not in this report.`);
   lines.push(`- Resolutions: ${s.defect} defect, ${s.no_defect} no defect, ${s.unresolved} unresolved, ${s.unanswered} not answered. Root-cause groups: ${s.groups}.`);
   lines.push("- The agent is a model. It does not execute code. A new finding is a source claim; a `no-defect` resolution names the line that decides: read it before you close an item.", "");
   if (result.missing.length) {
