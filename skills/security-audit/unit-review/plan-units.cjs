@@ -455,7 +455,7 @@ function loadBaseline(file) {
 /** Path of a file or directory relative to the repository, with `/`, or null when it is not in the repository. */
 function insideRepo(repo, target) {
   const rel = path.relative(repo, path.resolve(target));
-  return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : null;
+  return rel && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : null;
 }
 
 function build(opts) {
