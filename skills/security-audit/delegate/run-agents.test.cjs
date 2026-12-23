@@ -693,6 +693,9 @@ test("Windows: a program that npm installed starts as the .exe or script of its 
   shim("bare", 'SET "_prog=node"\r\n"%_prog%"  "%dp0%\\node_modules\\x\\bin\\x" %*');
   shim("unknown", '"%_prog%"  "%dp0%\\node_modules\\x\\bin\\x" %*');
   shim("other", "echo %*");
+  shim("broken", '"%dp0%\\node_modules\\gone\\gone.exe"   %*');
+  fs.mkdirSync(path.join(dir, "node_modules", "x", "bin"), { recursive: true });
+  for (const file of ["bin/x.exe", "bin/x", "cli.js"]) fs.writeFileSync(path.join(dir, "node_modules", "x", file), "");
   fs.writeFileSync(path.join(dir, "batch.bat"), "echo %*\r\n");
   fs.writeFileSync(path.join(dir, "plain.exe"), "");
   const start = (cmd) => program(cmd, ["a & b"], "win32", env);
@@ -702,6 +705,17 @@ test("Windows: a program that npm installed starts as the .exe or script of its 
   assert.deepEqual(start("bare"), { cmd: process.execPath, args: [path.join(dir, "node_modules", "x", "bin", "x"), "a & b"] });
   for (const cmd of ["unknown", path.join(dir, "batch.bat")]) assert.throws(() => start(cmd), /does not name an \.exe or a script/);
   assert.throws(() => start(path.join(dir, "absent.cmd")), /absent\.cmd does not exist/);
+  assert.throws(() => start(path.join(dir, "absent.exe")), /absent\.exe does not exist/);
+  assert.throws(() => start(path.join(dir, "absent")), /absent does not exist, also with \.com, \.exe, or \.cmd/);
+  for (const cmd of ["broken", path.join(dir, "broken.cmd")]) assert.throws(() => start(cmd), /broken\.cmd names .*gone\.exe, which does not exist/);
+  assert.deepEqual(start(path.join(dir, "plain")), start("plain"));
+  // A path can name a program with another extension; a directory, or a file with no extension, is not a program.
+  for (const file of ["tool.v3", "old.com", "noext"]) fs.writeFileSync(path.join(dir, file), "");
+  fs.mkdirSync(path.join(dir, "folder.exe"));
+  assert.equal(start(path.join(dir, "tool.v3")).cmd, path.join(dir, "tool.v3"));
+  assert.equal(start(path.join(dir, "old")).cmd, path.join(dir, "old.com"));
+  for (const name of ["noext", "folder.exe"]) assert.throws(() => start(path.join(dir, name)), /does not exist/);
+  assert.deepEqual(start(path.join(dir, "script")), start("script"));
   assert.throws(() => start("absent"), /absent is not in an absolute directory of PATH/);
   for (const cmd of ["other", "other.cmd", path.join(dir, "other.cmd")]) assert.throws(() => start(cmd), /other\.cmd does not name an \.exe or a script/);
   assert.deepEqual(start("native.cmd"), start("native"));
@@ -712,6 +726,7 @@ test("Windows: a program that npm installed starts as the .exe or script of its 
   try {
     // The agent starts in another directory: a relative launcher gives an absolute path.
     assert.deepEqual(program("./script.cmd", [], "win32", env), { cmd: process.execPath, args: [path.resolve("node_modules/x/cli.js")] });
+    for (const cmd of ["./plain.exe", ".\\plain.exe", "./plain"]) assert.deepEqual(program(cmd, [], "win32", env), { cmd: path.resolve("plain.exe"), args: [] });
     for (const PATH of ["", ".", `.${path.delimiter}`]) assert.throws(() => program("native", [], "win32", { PATH }), /not in an absolute directory of PATH/);
   } finally { process.chdir(cwd); }
   const { spawnSync } = require("node:child_process");
@@ -724,6 +739,13 @@ test("Windows: a program that npm installed starts as the .exe or script of its 
   const absent = cli("--harness", "opencode", "--model", "m/x");
   assert.equal(absent.status, 2, absent.stderr);
   assert.equal(absent.stderr, "run-agents: opencode is not in an absolute directory of PATH\n");
+  // A path that does not exist, and a .cmd file whose program is gone, stop before an agent starts too.
+  const noPath = cli("--harness", "claude", "--model", "m", "--launcher", "./tools/claude.exe");
+  assert.equal(noPath.status, 2, noPath.stderr);
+  assert.equal(noPath.stderr, `run-agents: ${path.join(planted, "tools", "claude.exe")} does not exist\n`);
+  const noTarget = cli("--harness", "claude", "--model", "m", "--launcher", "../broken.cmd");
+  assert.equal(noTarget.status, 2, noTarget.stderr);
+  assert.match(noTarget.stderr, /^run-agents: .*broken\.cmd names .*gone\.exe, which does not exist\n$/);
   const noShell = cli("--harness", "command", "--command", "x");
   assert.equal(noShell.status, 2, noShell.stderr);
   assert.equal(noShell.stderr, "run-agents: --harness command needs a POSIX shell: install Git for Windows, or put sh.exe on PATH\n");

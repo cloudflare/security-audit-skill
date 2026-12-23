@@ -66,13 +66,19 @@ const AGENT = "auditreader";
 const READ_TOOLS = ["read", "glob", "grep", "list"];
 const EXIT = Object.freeze({ missing: 3, notApproved: 4, selfTest: 5 });
 
+/** True for a file, also for the alias of a Microsoft Store program, which starts but which stat cannot read (EACCES). */
+function isFile(file) {
+  try { return fs.statSync(file).isFile(); } catch (error) { if (error.code !== "EACCES") return false; }
+  try { return !fs.lstatSync(file).isDirectory(); } catch { return false; }
+}
+
 /** The first of the files that exists in an absolute directory of PATH, or null. The current directory can be the target. */
 function onPath(names, env = process.env) {
   for (const dir of String(env.PATH || env.Path || "").split(path.delimiter).map((d) => d.replace(/^"|"$/g, ""))) {
     if (!path.isAbsolute(dir)) continue;
     for (const name of names) {
       const file = path.join(dir, name);
-      if (fs.existsSync(file)) return file;
+      if (isFile(file)) return file;
     }
   }
   return null;
@@ -82,6 +88,7 @@ function onPath(names, env = process.env) {
  * The program and arguments to start without a shell. Windows only: Node cannot start the .cmd file that npm installs
  * for a program, and cmd.exe would read the prompt as shell syntax, so start the .exe or the script that it names.
  * Throws when there is none: Windows looks for a bare name in the current directory first, which can be the target.
+ * A path is relative to the current directory of run-agents, not to the work directory in which the agent starts.
  * /bin/sh is the sh.exe of Git for Windows, which is often not on PATH: only git.exe is.
  */
 function program(cmd, args, platform = process.platform, env = process.env) {
@@ -93,15 +100,24 @@ function program(cmd, args, platform = process.platform, env = process.env) {
     if (!sh) throw new Error("--harness command needs a POSIX shell: install Git for Windows, or put sh.exe on PATH");
     return { cmd: sh, args };
   }
-  const file = /[\\/]/.test(cmd) ? cmd : onPath(/\.(exe|cmd)$/i.test(cmd) ? [cmd] : [`${cmd}.exe`, `${cmd}.cmd`], env);
-  if (!file) throw new Error(`${cmd} is not in an absolute directory of PATH`);
+  const named = /\.(exe|com|cmd|bat)$/i.test(cmd);
+  let file;
+  if (/[\\/]/.test(cmd)) {
+    const full = path.resolve(cmd);
+    // Windows starts a file with any extension, but not one with none, such as the shell script that npm puts beside a .cmd file.
+    file = [...(path.extname(full) ? [full] : []), ...(named ? [] : [`${full}.com`, `${full}.exe`, `${full}.cmd`])].find(isFile);
+    if (!file) throw new Error(`${full} does not exist${named ? "" : ", also with .com, .exe, or .cmd"}`);
+  } else {
+    file = onPath(named ? [cmd] : [`${cmd}.exe`, `${cmd}.cmd`], env);
+    if (!file) throw new Error(`${cmd} is not in an absolute directory of PATH`);
+  }
   if (!/\.(cmd|bat)$/i.test(file)) return { cmd: file, args };
-  if (!fs.existsSync(file)) throw new Error(`${file} does not exist`);
   const text = fs.readFileSync(file, "utf8");
   // A script can have no extension (opencode 1.x): then the file must say that Node runs it.
   const target = /"%(?:~dp0|dp0%)[\\/]*([^"%]+?(\.(?:exe|[cm]?js))?)"\s+%\*/i.exec(text);
   if (!target || (!target[2] && !/SET "_prog=node"/i.test(text))) throw new Error(`${file} does not name an .exe or a script of Node in the form that npm writes: put the .exe on PATH, or name it with --launcher when the harness takes one`);
   const full = path.resolve(path.dirname(file), target[1]);
+  if (!isFile(full)) throw new Error(`${file} names ${full}, which does not exist`);
   return /\.exe$/i.test(full) ? { cmd: full, args } : { cmd: process.execPath, args: [full, ...args] };
 }
 
