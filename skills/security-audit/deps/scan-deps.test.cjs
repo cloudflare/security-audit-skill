@@ -711,6 +711,13 @@ test("yarn.lock: a package from git, a URL, a workspace, or another registry is 
   }
 });
 
+test("yarn.lock: an __archiveUrl that cannot be decoded makes the package private, and its text is not kept", () => {
+  const text = '"left@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "left@npm:1.0.0::__archiveUrl=https%3A%2F%2Fuser%3ATOKEN%40npm.corp.example%2Fleft%ZZ.tgz"\n\n'
+    + '"right@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "right@npm:1.0.0"\n';
+  assert.deepEqual(publicNames({ "yarn.lock": text }), ["right"]);
+  assert.doesNotMatch(JSON.stringify(yarnLock(text)), /TOKEN/);
+});
+
 test("yarn.lock: a patched package does not hide the registry entry that the patch changes", () => {
   const text = '"left@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "left@npm:1.0.0"\n\n"left@patch:left@npm%3A^1.0.0#~/.yarn/patches/left.patch":\n  version: 1.0.0\n'
     + '  resolution: "left@patch:left@npm%3A1.0.0#~/.yarn/patches/left.patch::version=1.0.0&hash=abc"\n';

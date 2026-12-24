@@ -172,7 +172,10 @@ function yarnSource(key, value) {
   const range = key === "resolved" ? value : value.replace(YARN_NAME, "").slice(1);
   const archive = /::(?:.*&)?__archiveUrl=([^&]+)/.exec(range);
   if (/^npm:/.test(range) && !archive) return "";
-  return (archive ? decodeURIComponent(archive[1]) : range).replace(/\/\/[^/]*@/, "//***@");
+  let url = range;
+  // The raw text is not kept: a password in it is still encoded, so the replace below does not find it.
+  try { if (archive) url = decodeURIComponent(archive[1]); } catch { return "an __archiveUrl that cannot be decoded"; }
+  return url.replace(/\/\/[^/]*@/, "//***@");
 }
 
 function yarnLock(text) {
