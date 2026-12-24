@@ -161,16 +161,43 @@ function npmLock(text) {
   return out;
 }
 
+const YARN_NAME = /^(?:@[^@/]+\/)?[^@]+/;
+
+/**
+ * Where a yarn.lock entry comes from, or "" for the registry. Yarn 1: the `resolved` URL. Yarn 2+: the `resolution`
+ * without the package name (`npm:1.2.3`, `workspace:.`, a git URL); `__archiveUrl` names an archive that is not at the
+ * usual path of the registry. The user and password of a URL are left out: deps.json holds this text.
+ */
+function yarnSource(key, value) {
+  const range = key === "resolved" ? value : value.replace(YARN_NAME, "").slice(1);
+  const archive = /::(?:.*&)?__archiveUrl=([^&]+)/.exec(range);
+  if (/^npm:/.test(range) && !archive) return "";
+  let url = range;
+  // The raw text is not kept: a password in it is still encoded, so the replace below does not find it.
+  try { if (archive) url = decodeURIComponent(archive[1]); } catch { return "an __archiveUrl that cannot be decoded"; }
+  return url.replace(/\/\/[^/]*@/, "//***@");
+}
+
 function yarnLock(text) {
   const out = [];
-  let names = null;
+  let names = [];
+  let entry = [];
   for (const line of text.split(/\r?\n/)) {
-    if (/^\S.*:$/.test(line) && !line.startsWith("#")) {
-      names = line.slice(0, -1).split(",").map((s) => s.trim().replace(/^"|"$/g, "")).map((s) => s.replace(/@(npm:)?[^@]*$/, "")).filter(Boolean);
+    if (/^\S/.test(line)) {
+      entry = [];
+      // The range of a git or URL dependency can hold an `@` and a password: its name ends at the first `@`.
+      // A patched package (`patch:`) has a second entry for the package that the patch changes: that one is read.
+      names = !/:$/.test(line) || /^(#|__metadata:)/.test(line) ? [] : line.slice(0, -1).split(",").map((s) => s.trim().replace(/^"|"$/g, ""))
+        .filter((s) => !/^.[^@]*@patch:/.test(s)).map((s) => (/^.[^@]*@npm:/.test(s) ? s.replace(/@(npm:)?[^@]*$/, "") : (YARN_NAME.exec(s) || [""])[0])).filter(Boolean);
       continue;
     }
-    const m = /^ {2}version:? "?([^"\s]+)"?/.exec(line);
-    if (m && names) { for (const name of new Set(names)) out.push({ ecosystem: "npm", name, version: m[1] }); names = null; }
+    const m = /^ {2}(version|resolved|resolution):? "?([^"\s]+)"?/.exec(line);
+    if (!m) continue;
+    if (m[1] === "version") {
+      entry = [...new Set(names)].map((name) => ({ ecosystem: "npm", name, version: m[2] }));
+      out.push(...entry);
+      names = [];
+    } else for (const p of entry) p.source = yarnSource(m[1], m[2]);
   }
   return out;
 }

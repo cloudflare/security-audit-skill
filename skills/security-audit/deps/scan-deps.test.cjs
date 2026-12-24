@@ -694,6 +694,37 @@ test(".yarnrc.yml and .yarnrc registries are read as .npmrc is", () => {
   assert.deepEqual(publicNames({ ".yarnrc.yml": 'npmScopes: { corp: { npmRegistryServer: "https://npm.corp.internal" } }\n', "yarn.lock": yarn }), [], "a flow mapping is not read");
 });
 
+test("yarn.lock: a package from git, a URL, a workspace, or another registry is private, and no password is kept", () => {
+  // Yarn 1. The git entry is as Yarn 1.22.22 writes it.
+  const classic = '# yarn lockfile v1\n\n\n"@corp/auth@^1.0.0":\n  version "1.2.3"\n  resolved "https://npm.corp.example/@corp/auth/-/auth-1.2.3.tgz#abc"\n\n'
+    + '"billing@git+https://TOKEN:x-oauth-basic@git.corp.example/billing.git#v2.0.0":\n  version "2.0.0"\n  resolved "git+https://TOKEN:x-oauth-basic@git.corp.example/billing.git#3665eb9"\n\n'
+    + 'left@^1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/left/-/left-1.0.0.tgz#abc"\n';
+  // Yarn 4.9.1.
+  const berry = '__metadata:\n  version: 8\n  cacheKey: 10c0\n\n"@corp/auth@npm:^1.0.0":\n  version: 1.2.3\n  resolution: "@corp/auth@npm:1.2.3::__archiveUrl=https%3A%2F%2Fnpm.corp.example%2Fauth.tgz"\n\n'
+    + '"billing@git+https://TOKEN:x-oauth-basic@git.corp.example/billing.git#v2.0.0":\n  version: 2.0.0\n  resolution: "billing@git+https://TOKEN:x-oauth-basic@git.corp.example/billing.git#commit=3665eb9"\n\n'
+    + '"left@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "left@npm:1.0.0"\n\n"ui@workspace:packages/ui":\n  version: 0.0.0-use.local\n  resolution: "ui@workspace:packages/ui"\n';
+  for (const text of [classic, berry]) {
+    const { packages } = collect(parseArgs(["--repo", repoWith({ "yarn.lock": text }), "--out", os.tmpdir()]));
+    assert.deepEqual(packages.filter((p) => !p.private).map((p) => `${p.name}@${p.version}`), ["left@1.0.0"]);
+    assert.deepEqual(packages.filter((p) => p.private && p.name !== "ui").map((p) => `${p.name}@${p.version}`), ["@corp/auth@1.2.3", "billing@2.0.0"]);
+    assert.doesNotMatch(JSON.stringify(packages), /TOKEN|oauth/);
+  }
+});
+
+test("yarn.lock: an __archiveUrl that cannot be decoded makes the package private, and its text is not kept", () => {
+  const text = '"left@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "left@npm:1.0.0::__archiveUrl=https%3A%2F%2Fuser%3ATOKEN%40npm.corp.example%2Fleft%ZZ.tgz"\n\n'
+    + '"right@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "right@npm:1.0.0"\n';
+  assert.deepEqual(publicNames({ "yarn.lock": text }), ["right"]);
+  assert.doesNotMatch(JSON.stringify(yarnLock(text)), /TOKEN/);
+});
+
+test("yarn.lock: a patched package does not hide the registry entry that the patch changes", () => {
+  const text = '"left@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "left@npm:1.0.0"\n\n"left@patch:left@npm%3A^1.0.0#~/.yarn/patches/left.patch":\n  version: 1.0.0\n'
+    + '  resolution: "left@patch:left@npm%3A1.0.0#~/.yarn/patches/left.patch::version=1.0.0&hash=abc"\n';
+  assert.deepEqual(yarnLock(text).map((p) => `${p.name}@${p.version}`), ["left@1.0.0"]);
+  assert.deepEqual(publicNames({ "yarn.lock": text }), ["left"]);
+});
+
 test("a .yarnrc.yml or .yarnrc that is skipped as a symbolic link makes npm private", () => {
   const yarn = 'lodash@^4.17.21:\n  version "4.17.21"\n';
   for (const name of [".yarnrc.yml", ".yarnrc"]) {
