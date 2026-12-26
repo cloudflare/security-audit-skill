@@ -11,7 +11,7 @@ Drop it only in these cases, and name the line that decides:
 - The documentation of the project gives the duty to the caller or to the operator, and no default setting and no documented use breaks it. An unsafe default or an unsafe documented example stays a finding.
 - The party that controls the input is the operator, the configuration, or the application that calls a library, and this party can already cause the same result. Data that an application gets from a remote party and passes on is not in this case. {{TENANT_CONFIG}}
 - The attacker already gets the same result by another path that the design gives them. Name that path with its file and line. It must give the same attacker the same capability against the same victim, object, or application. Control of the other fields of the same request is not such a path. Work far above the size of one request is not the same result.
-- {{NOT_SHIPPED}}
+- {{NOT_SHIPPED}} Less-trusted input reaching it where it runs is an exception.
 - The threat model of the repository excludes it, and the exception for serious defects in its instructions does not apply.
 
 These are not reasons to drop:
