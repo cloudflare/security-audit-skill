@@ -28,7 +28,7 @@ For each finding:
    - The behaviour is documented and intended. The project documents the duty of the caller or the operator, or the code or a document gives a written reason for the behaviour (for example a fail-open with its reason), and the finding shows no documented or default use that breaks it.
    - A panic or an error is caught (a recover, an error handler, a supervisor), and it ends only the one request or task that caused it. State changed before the error still counts.
    - {{TM_EXCLUDES}}
-   - {{NOT_SHIPPED}}
+   - {{NOT_SHIPPED}} Input from a less-trusted party reaching it where it runs still counts.
 4. Decide:
    - `confirmed`: the defect can be exploited now. You read every step of the path, the `gain` is real, and none of the facts of step 3 holds.
    - `primitive`: a real weakness that an attacker cannot exploit alone. It needs another defect or a condition that the code does not give. Give `would_need` (that defect or condition) and `would_give` (what the attacker gets when they have it).
