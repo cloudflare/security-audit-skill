@@ -21,7 +21,7 @@ The dependency under `Your dependency` below parses data of a format that can co
    - **Unbounded allocation or recursion**: nesting depth, the count of elements, attributes, parts, headers, or entries, an expansion (an entity, an alias, an archive that decompresses to a large size), a size field that the input gives and the parser trusts.
    - **Missing limits**: a limit that the library has but that is off by default or not set by this repository, and a limit that the library does not have at all.
    - **Behaviour that this use assumes but the library does not guarantee**: a value that the repository treats as validated, decoded, normalised, or unique (an address, a path, a host, a header, a signature, a type) when the library returns it raw, gives the first or the last of repeated values, keeps unknown fields, follows external references, or accepts a laxer syntax than the check that follows it.
-3. **Check each candidate against this repository.** A candidate is a defect only when a less-trusted party reaches the call with that input, and no limit of this repository (a body size, a timeout, a check before the call) stops it. {{OPEN_CANDIDATE}}
+3. **Check each candidate against this repository.** A candidate is a defect only when a less-trusted party reaches the call with that input, and no limit of this repository (a body size, a timeout, a check before the call) stops it. {{OPEN_CANDIDATE}} A build or test tool in continuous integration, or on a developer machine, is also a reach path.
 
 ## Severity and confidence
 
@@ -29,7 +29,7 @@ Judge the result on this repository, with this scale:
 
 {{SEVERITY}}
 
-A slow request that a limit of this repository bounds is `low` or no finding.
+A slow request that a limit of this repository bounds is `low` or no finding. A cost far above the input size is amplification, even inside a limit.
 
 {{CONFIDENCE}}
 - The steps of the path are in this repository and in the dependency.
