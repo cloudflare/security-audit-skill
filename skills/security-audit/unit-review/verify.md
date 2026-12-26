@@ -26,7 +26,7 @@ For each finding:
    - {{PATH_ABSENT}}
    - The `gain` is `nothing`: the same party gets the same result by a path that the design gives them.
    - The behaviour is documented and intended. The project documents the duty of the caller or the operator, or the code or a document gives a written reason for the behaviour (for example a fail-open with its reason), and the finding shows no documented or default use that breaks it.
-   - A panic or an error is caught (a recover, an error handler, a supervisor), and it ends only the one request or task that caused it.
+   - A panic or an error is caught (a recover, an error handler, a supervisor), and it ends only the one request or task that caused it. State changed before the error still counts.
    - {{TM_EXCLUDES}}
    - {{NOT_SHIPPED}}
 4. Decide:
