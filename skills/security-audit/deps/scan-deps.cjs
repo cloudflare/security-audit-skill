@@ -922,10 +922,11 @@ function majorOf(v) { const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(v
 // (^0.1.2 is <0.2.0, ^0.0.1 is <0.1.0). The other ecosystems (PyPI, Maven, RubyGems, NuGet, Go, Hex) keep major.minor.
 const CARET = Object.freeze({ cargo: 2, npm: 2, packagist: 2, pub: 1 });
 
-/** How far the locked version is behind the latest: major (a breaking update for the ecosystem), minor, patch, or unknown. */
+/** How far the locked version is behind the latest: major (a breaking update for the ecosystem), minor, patch, or unknown. Null when it is newer. */
 function behindOf(ecosystem, version, latestVersion) {
   const [a, b] = [majorOf(version), majorOf(latestVersion)];
   if (!a || !b) return "unknown";
+  if ((a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0) return null;
   if (b[0] > a[0]) return "major";
   const zeros = Object.prototype.hasOwnProperty.call(CARET, ecosystem) ? CARET[ecosystem] : 0;
   if (b[0] === a[0] && a[0] === 0 && zeros >= 1 && b[1] > a[1]) return "major";
@@ -942,7 +943,8 @@ async function outdated(fetch, packages) {
       let v;
       try { v = await latest(fetch, p); } catch (error) { failed.push(`${p.name}: ${error.message.slice(0, 100)}`); continue; }
       if (!v || v === p.version || `v${v}` === p.version) continue;
-      out.push({ ecosystem: p.ecosystem, package: p.name, version: p.version, latest: v, behind: behindOf(p.ecosystem, p.version, v), dev: p.dev });
+      const behind = behindOf(p.ecosystem, p.version, v);
+      if (behind) out.push({ ecosystem: p.ecosystem, package: p.name, version: p.version, latest: v, behind, dev: p.dev });
     }
   }));
   out.sort((x, y) => ["major", "minor", "patch", "unknown"].indexOf(x.behind) - ["major", "minor", "patch", "unknown"].indexOf(y.behind) || (x.package < y.package ? -1 : 1));
