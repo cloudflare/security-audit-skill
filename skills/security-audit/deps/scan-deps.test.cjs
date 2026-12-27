@@ -183,6 +183,18 @@ test("the registry lookups of the new ecosystems", async () => {
   assert.deepEqual(asked, ["https://pub.dev/api/packages/http/versions/1.1.0", "https://repo.packagist.org/p2/monolog/monolog.json"], "only pub and packagist ask an API before the archive");
 });
 
+test("Cargo.toml names a direct dependency as a table, with a quoted or dotted key, and by the name of a renamed package", () => {
+  const locked = ["serde", "insta", "nix", "rand", "tokio", "serde_json", "log", "itoa"];
+  const { packages } = collect(parseArgs(["--repo", repoWith({
+    "Cargo.toml": '[package]\nname = "app"\n\n[dependencies]\n"rand" = "0.8"\ntokio.workspace = true\njson = { package = "serde_json", version = "1" }\n\n'
+      + '[dependencies.serde]\nversion = "1"\nfeatures = ["derive"]\n\n[dev-dependencies.insta]\nversion = "1"\n\n[target.\'cfg(unix)\'.dependencies.nix]\nversion = "0.29"\n\n'
+      + '[dependencies.logger]\npackage = "log"\nversion = "0.4"\n',
+    "Cargo.lock": locked.map((n) => `[[package]]\nname = "${n}"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n`).join("\n"),
+  }), "--out", os.tmpdir()]));
+  const flags = Object.fromEntries(packages.map((p) => [p.name, `${p.direct}:${p.dev}`]));
+  assert.deepEqual(flags, { serde: "true:false", insta: "true:true", nix: "true:false", rand: "true:false", tokio: "true:false", serde_json: "true:false", log: "true:false", itoa: "false:false" });
+});
+
 test("a .gem archive is unpacked from its inner data.tar.gz", async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "scan-gem-"));
   fs.mkdirSync(path.join(work, "src", "lib"), { recursive: true });

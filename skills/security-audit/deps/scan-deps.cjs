@@ -417,15 +417,26 @@ function directNames(src, files) {
     for (const n of [...Object.keys(pkg.dependencies || {}), ...Object.keys(pkg.optionalDependencies || {})]) { direct.add(`npm ${n}`); prod.add(`npm ${n}`); }
     for (const n of Object.keys(pkg.devDependencies || {})) { direct.add(`npm ${n}`); dev.add(`npm ${n}`); }
   }
+  const crates = [];
   for (const file of files.filter((f) => /(^|\/)Cargo\.toml$/.test(f))) {
     let section = "";
     for (const line of read(src, file).split("\n")) {
       const s = /^\[([^\]]+)\]/.exec(line);
-      if (s) { section = s[1]; continue; }
-      const m = /^([A-Za-z0-9_-]+)\s*=/.exec(line);
-      if (m && /(^|\.)(dev-|build-)?dependencies$/.test(section)) { direct.add(`cargo ${m[1]}`); (/dev-/.test(section) ? dev : prod).add(`cargo ${m[1]}`); }
+      if (s) section = s[1].trim();
+      // [dependencies] has a line for each dependency; [dependencies.<name>] is the table of one.
+      const d = /(?:^|\.)(dev-|build-)?dependencies(?:\.["']?([A-Za-z0-9_-]+)["']?)?$/.exec(section);
+      if (!d) continue;
+      const forDev = d[1] === "dev-";
+      if (s) { if (d[2]) crates.push({ name: d[2], dev: forDev }); continue; }
+      const m = /^["']?([A-Za-z0-9_-]+)["']?(?:\.[A-Za-z0-9_-]+)?\s*=/.exec(line);
+      if (!m) continue;
+      // Cargo.lock has the name of `package`. The key is only the name that the code uses.
+      const renamed = /\bpackage\s*=\s*["']([^"']+)["']/.exec(line);
+      if (!d[2]) crates.push({ name: renamed ? renamed[1] : m[1], dev: forDev });
+      else if (renamed) crates.at(-1).name = renamed[1];
     }
   }
+  for (const c of crates) { direct.add(`cargo ${c.name}`); (c.dev ? dev : prod).add(`cargo ${c.name}`); }
   for (const file of files.filter((f) => /(^|\/)pyproject\.toml$/.test(f))) {
     for (const m of read(src, file).matchAll(/^\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)\s*[<>=~!^"]/gm)) direct.add(`pypi ${m[1].toLowerCase()}`);
   }
