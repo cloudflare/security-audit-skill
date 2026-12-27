@@ -92,6 +92,7 @@ const SKIP_RULES = [
   ["binary", /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|pdf|woff2?|ttf|otf|eot|mp[34]|mov|avi|wav|ogg|zip|gz|tgz|bz2|xz|7z|jar|war|class|so|dylib|dll|exe|bin|wasm|pyc|o|a|keystore|jks)$/i],
   ["translation", /\.(po|pot|xlf|xliff|resx)$/i],
 ];
+const BINARY_PATH = SKIP_RULES.find(([reason]) => reason === "binary")[1];
 // Test and document paths. The directory names ignore case. The file-name suffixes do not: `FooTest.java`
 // is a test, and `Contest.java`, `Audit.kt`, and `edit.php` are source files.
 const TEST_DIR = /(^|\/)(tests?|__tests__|testing|testdata|test-data|fixtures|e2e|integration-tests?|test-fixtures|testsuite|src\/test)(\/|$)/i;
@@ -299,6 +300,31 @@ function parseDiff(text) {
   }
   for (const f of files) if (!f.path) f.path = f.oldPath;
   return files.filter((f) => f.path);
+}
+
+/** The bytes that decide whether the changed side of `file` is binary: like Git, a NUL in the first 8000 bytes. */
+function changeContentBytes(git, top, headSha, from, file) {
+  if (file.status !== "deleted") {
+    if (headSha) {
+      const data = git(["show", `${headSha}:${file.path}`], { allowFail: true, raw: true });
+      return Buffer.isBuffer(data) ? data : null;
+    }
+    try {
+      const full = path.join(top, file.path);
+      const stat = fs.lstatSync(full);
+      if (stat.isSymbolicLink()) return Buffer.from(fs.readlinkSync(full));
+      if (!stat.isFile()) return null;
+      const fd = fs.openSync(full, "r");
+      try {
+        const size = Math.min(stat.size, 8000);
+        const buffer = Buffer.alloc(size);
+        const read = fs.readSync(fd, buffer, 0, size, 0);
+        return buffer.subarray(0, read);
+      } finally { fs.closeSync(fd); }
+    } catch (_) { return null; }
+  }
+  const data = git(["show", `${from}:${file.oldPath || file.path}`], { allowFail: true, raw: true });
+  return Buffer.isBuffer(data) ? data : null;
 }
 
 function classify(file) {
@@ -536,7 +562,7 @@ function untrackedFile(top, rel) {
     const stat = fs.lstatSync(full);
     // Like git, a link is its target path. The file that the link names is not read.
     if (stat.isSymbolicLink()) { text = fs.readlinkSync(full); file.link = true; } else if (!stat.isFile()) return null;
-    else if (stat.size > LIMITS.untrackedFileBytes) { file.binary = true; return file; }
+    else if (stat.size > LIMITS.untrackedFileBytes) { file.binary = true; file.tooLarge = true; return file; }
     else {
       const data = fs.readFileSync(full);
       if (data.subarray(0, 8000).includes(0)) { file.binary = true; return file; }
@@ -643,6 +669,37 @@ function build(opts) {
     if (added.length > 0) { files.push(...added); files.sort(byteOrder); }
   }
 
+  // Git's binary marker trusts the repository's .gitattributes: a changed file marked -diff or binary is reported as
+  // "Binary files ... differ" even when its content is text. Binary status comes from the path extension or a NUL byte
+  // in the changed content, and a text file that Git called binary gets a forced textual diff instead of skip:binary.
+  const forcedText = [];
+  for (const file of files) {
+    if (file.link) { file.binary = false; continue; }
+    if (file.tooLarge || BINARY_PATH.test(file.path)) { file.binary = true; continue; }
+    const bytes = changeContentBytes(git, top, worktree ? null : headSha, from, file);
+    const binary = Boolean(bytes) && bytes.subarray(0, 8000).includes(0);
+    if (file.binary && !binary) forcedText.push(file);
+    file.binary = binary;
+  }
+  if (forcedText.length > 0) {
+    const parsed = new Map();
+    for (let start = 0; start < forcedText.length; start += 100) {
+      const batch = forcedText.slice(start, start + 100);
+      const paths = [...new Set(batch.flatMap((f) => [f.oldPath, f.path].filter(Boolean)))];
+      const text = git(["diff", "-M", `-U${opts.context}`, "--text", ...range, "--", ...paths.map((p) => `:(literal)${p}`)]);
+      for (const entry of parseDiff(text)) parsed.set(entry.path, entry);
+    }
+    const forcedSet = new Set(forcedText);
+    for (let i = 0; i < files.length; i += 1) {
+      if (!forcedSet.has(files[i])) continue;
+      const file = files[i];
+      const entry = parsed.get(file.path);
+      if (!entry) throw new UsageError(`git refused: cannot read the textual diff of ${visible(file.path)} although its content is text; audit a fresh clone`);
+      entry.gitBinary = true;
+      files[i] = entry;
+    }
+  }
+
   for (const file of files) {
     Object.assign(file, classify(file));
     // A rename keeps the review of its old path: a reviewed file that moves to a test, document, or skipped path is
@@ -654,6 +711,12 @@ function build(opts) {
     // A rename can move a file from a path that is not reviewed to a path that is, with or without a change of content.
     file.promoted = file.status === "renamed" && file.role === "review" && file.oldPath !== null
       && (classify({ path: file.oldPath, binary: file.binary }).role !== "review" || (ALWAYS_REVIEW.test(file.path) && !ALWAYS_REVIEW.test(file.oldPath)));
+  }
+  const markedBinary = files.filter((f) => f.gitBinary && f.role === "review");
+  if (markedBinary.length > 0) {
+    const names = markedBinary.map((f) => f.path);
+    const shown = names.slice(0, 5).map(visible).join(", ") + (names.length > 5 ? `, and ${names.length - 5} more` : "");
+    warnings.push(`git reported ${names.length === 1 ? "a reviewable text file" : `${names.length} reviewable text files`} as binary because the repository marks ${names.length === 1 ? "it" : "them"} -diff or binary (for example in .gitattributes); the packet classifies ${names.length === 1 ? "it" : "them"} from path and content and shows the textual diff: ${shown}`);
   }
   const review = files.filter((f) => f.role === "review" && (f.hunks.length > 0 || f.modeChange || f.promoted));
 
@@ -866,6 +929,7 @@ function build(opts) {
     else notes.push(`diff not shown (budget); ${missingText(f)}`);
     if (f.promoted) notes.push("moved from a path that is not reviewed: read the whole file at head");
     if (f.demoted) notes.push("moved from a reviewed path: review it as source");
+    if (f.gitBinary) notes.push("git marked it binary (-diff/binary in .gitattributes); textual diff shown");
     if (f.link) notes.push(`symbolic link to ${linkTarget(f)}, not followed`);
     const name = f.status === "renamed" ? `${visible(f.oldPath)} -> ${visible(f.path)}` : visible(f.path);
     const mode = f.modeChange ? `, mode ${f.oldMode || "?"} -> ${f.newMode || "?"}` : "";
