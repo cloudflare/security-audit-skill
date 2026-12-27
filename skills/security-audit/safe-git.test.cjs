@@ -27,6 +27,28 @@ function tempDir(t, prefix) {
 
 const markers = (dir) => fs.readdirSync(dir).sort();
 const clear = (dir) => { for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f)); };
+const shQuote = (value) => `'${value.replace(/'/g, "'\\''")}'`;
+
+/** A `git` shim on PATH that logs every call and answers --version with `version`. Other calls run the real git. */
+function fakeGit(t, version) {
+  const base = tempDir(t, "safe-git-shim-");
+  const bin = path.join(base, "bin");
+  fs.mkdirSync(bin);
+  const log = path.join(base, "git.log");
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const script = [
+    "#!/bin/sh",
+    `printf '%s\\n' "$*" >> ${shQuote(log)}`,
+    'if [ "$1" = "--version" ]; then',
+    `  printf '%s\\n' ${shQuote(version)}`,
+    "  exit 0",
+    "fi",
+    `exec ${shQuote(real)} "$@"`,
+    "",
+  ].join("\n");
+  fs.writeFileSync(path.join(bin, "git"), script, { mode: 0o755 });
+  return { bin, log, env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` } };
+}
 
 /**
  * A copied repository whose .git/config names programs: core.fsmonitor, a textconv driver and a clean filter whose
@@ -246,6 +268,73 @@ test("build-packet reads the diff of a repository with color.diff=always", (t) =
   const packet = fs.readFileSync(out, "utf8");
   assert.match(packet, /export const a = 2/);
   assert.ok(!packet.includes("\u001b["), "no color escape codes");
+});
+
+test("gitTarget refuses Git older than 2.31 before any read command, and caches the version probe", (t) => {
+  if (WINDOWS) return t.skip("POSIX shell shim");
+  const h = hostileConfig(t);
+  if (!h) return;
+  const fake = fakeGit(t, "git version 2.30.2");
+  const env = { ...process.env, ...fake.env };
+  const probe = spawnSync(process.execPath, ["-e", [
+    `const { GitRefused, gitTarget } = require(${JSON.stringify(path.join(__dirname, "safe-git.cjs"))});`,
+    `for (let i = 0; i < 2; i += 1) {`,
+    `  try { gitTarget(${JSON.stringify(h.repo)}, ["ls-files"]); process.exit(3); }`,
+    `  catch (error) { if (!(error instanceof GitRefused) || !/git 2\\.30 is older than 2\\.31/.test(error.message)) { console.error(error); process.exit(4); } }`,
+    `}`,
+  ].join("\n")], { env, encoding: "utf8" });
+  assert.equal(probe.status, 0, probe.stderr);
+  assert.deepEqual(fs.readFileSync(fake.log, "utf8").trim().split("\n"), ["--version"], "the probe runs once and no read command runs");
+  assert.deepEqual(markers(h.marks), []);
+
+  // A script stops with exit 2 and writes no packet.
+  fs.writeFileSync(fake.log, "");
+  const result = spawnSync(process.execPath, [
+    path.join(__dirname, "diff-review/build-packet.cjs"), "--repo", h.repo, "--base", "HEAD~1", "--out", path.join(h.out, "packet.md"),
+  ], { env, encoding: "utf8", timeout: CLI_TIMEOUT_MS });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /^build-packet: git refused: git 2\.30 is older than 2\.31/m);
+  assert.equal(fs.existsSync(path.join(h.out, "packet.md")), false);
+  assert.deepEqual(fs.readFileSync(fake.log, "utf8").trim().split("\n"), ["--version"]);
+  assert.deepEqual(markers(h.marks), []);
+});
+
+test("gitTarget fails closed on an unparseable git version and caches the refusal", (t) => {
+  if (WINDOWS) return t.skip("POSIX shell shim");
+  const base = tempDir(t, "safe-git-version-");
+  const repo = path.join(base, "repo");
+  fs.mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  const fake = fakeGit(t, "git version not-a-version");
+  const result = spawnSync(process.execPath, ["-e", [
+    `const { GitRefused, gitTarget } = require(${JSON.stringify(path.join(__dirname, "safe-git.cjs"))});`,
+    `for (let i = 0; i < 2; i += 1) {`,
+    `  try { gitTarget(${JSON.stringify(repo)}, ["ls-files"]); process.exit(3); }`,
+    `  catch (error) { if (!(error instanceof GitRefused) || !/cannot parse the git version/.test(error.message)) { console.error(error); process.exit(4); } }`,
+    `}`,
+  ].join("\n")], { env: { ...process.env, ...fake.env }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(fs.readFileSync(fake.log, "utf8").trim().split("\n"), ["--version"]);
+});
+
+test("gitTarget accepts Git 2.31 and probes its version only once per process", (t) => {
+  if (WINDOWS) return t.skip("POSIX shell shim");
+  const base = tempDir(t, "safe-git-231-");
+  const repo = path.join(base, "repo");
+  fs.mkdirSync(repo);
+  fs.writeFileSync(path.join(repo, "a.js"), "export const a = 1;\n");
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "init");
+  const fake = fakeGit(t, "git version 2.31.0.windows.1");
+  const result = spawnSync(process.execPath, ["-e", [
+    `const { gitTarget } = require(${JSON.stringify(path.join(__dirname, "safe-git.cjs"))});`,
+    `for (let i = 0; i < 2; i += 1) if (gitTarget(${JSON.stringify(repo)}, ["ls-files"]).toString("utf8").trim() !== "a.js") process.exit(3);`,
+  ].join("\n")], { env: { ...process.env, ...fake.env }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const calls = fs.readFileSync(fake.log, "utf8").trim().split("\n");
+  assert.equal(calls.filter((line) => line === "--version").length, 1, calls.join("\n"));
+  assert.equal(calls.filter((line) => line.endsWith(" ls-files")).length, 2, calls.join("\n"));
 });
 
 test("an include.path that names a FIFO stops git fast with a refusal", (t) => {

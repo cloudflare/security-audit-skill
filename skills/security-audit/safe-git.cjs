@@ -9,6 +9,9 @@
  * gitTarget(). Node built-ins only.
  *
  * What gitTarget does:
+ * - Git 2.31 or later is required: older versions silently ignore GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n/GIT_CONFIG_VALUE_n,
+ *   so a hostile repository configuration would run its programs. The version probe runs `git --version` (which reads
+ *   no repository configuration or hooks) once and is cached; an older or unparseable version throws GitRefused.
  * - Config overrides go in GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n/GIT_CONFIG_VALUE_n, not `-c`: `-c` splits at the first
  *   "=", so a driver name with "=" (filter.a=b.clean) escapes a `-c` override. The environment has the key and the
  *   value apart. This "command" scope is above every configuration file, so a key that is set here cannot be set by
@@ -111,6 +114,37 @@ const run = (repo, args, env) => execFileSync("git", ["-C", repo, ...args], { en
 const timedOut = (error) => error.code === "ETIMEDOUT" || Boolean(error.signal);
 const slow = () => new GitRefused(`git refused: git did not answer in ${LIMITS.prepareMs / 1000} s (an include.path in the repository configuration can name a FIFO); audit a fresh clone`);
 
+// Git before 2.31 ignores GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n/GIT_CONFIG_VALUE_n. The probe reads no repository
+// configuration or hooks, and its result (including a refusal) is cached for the process.
+let versionCheck = null;
+
+function requireGitVersion() {
+  if (!versionCheck) {
+    let version = null;
+    let refusal = null;
+    try {
+      const out = execFileSync("git", ["--version"], { stdio: ["ignore", "pipe", "ignore"], timeout: LIMITS.prepareMs, maxBuffer: 64 * 1024 }).toString("utf8").trim();
+      const m = /^git version (\d+)\.(\d+)(?:\.(\d+))?/.exec(out);
+      if (!m) refusal = new GitRefused(`git refused: cannot parse the git version "${out.slice(0, 80)}"; git 2.31 or later is required`);
+      else {
+        const major = Number(m[1]);
+        const minor = Number(m[2]);
+        if (major < 2 || (major === 2 && minor < 31)) {
+          refusal = new GitRefused(`git refused: git ${major}.${minor} is older than 2.31 and ignores the configuration overrides that disable the repository's programs; install git 2.31 or later`);
+        } else version = { major, minor };
+      }
+    } catch (error) {
+      if (START_ERRORS.test(error.code || "")) throw error;
+      refusal = timedOut(error)
+        ? new GitRefused(`git refused: git --version did not answer in ${LIMITS.prepareMs / 1000} s; install git 2.31 or later`)
+        : new GitRefused(`git refused: cannot read the git version to check the minimum version 2.31 (${error.code || error.message})`);
+    }
+    versionCheck = { version, refusal };
+  }
+  if (versionCheck.refusal) throw versionCheck.refusal;
+  return versionCheck.version;
+}
+
 /**
  * The overrides of the drivers in the repository and worktree configuration of `repo`. A git without --show-scope
  * (before 2.26) gets the overrides of the drivers of every scope. Throws GitRefused when the list fails.
@@ -166,6 +200,7 @@ function worktreeRefusal(key, base) {
 
 /** The config overrides for git on `repo`, or a GitRefused. Throws the error of a git that did not start. */
 function prepare(repo) {
+  requireGitVersion();
   const key = path.resolve(repo);
   if (prepared.has(key)) return prepared.get(key);
   // A directory that does not exist: the command fails, as without gitTarget.

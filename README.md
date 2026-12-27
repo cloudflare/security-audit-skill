@@ -28,7 +28,7 @@ What to expect:
 - Findings are strong leads from reading the code, not proof: the default audit runs no code. Confirm them before you act.
 - Two runs find different defects. For important code, let the agent run it twice; it merges both runs into one report.
 
-Needs: a coding agent with sub-agents (OpenCode, Claude Code, Codex, GitHub Copilot, or Pi / oh-my-pi; see the table under Install), Node.js 18 or later, and git.
+Needs: a coding agent with sub-agents (OpenCode, Claude Code, Codex, GitHub Copilot, or Pi / oh-my-pi; see the table under Install), Node.js 18 or later, and git 2.31 or later.
 
 To install it, give your agent this README and ask it to install the skill (`For agents`, `Install`).
 
@@ -66,7 +66,7 @@ ls "$SKILLS/security-audit/SKILL.md"   # check: the harness reads this file
 
 In a container, copy the skill files into the image in the same way: `containers/Dockerfile` copies them.
 
-If your harness version uses another directory, check its documentation; then start a new session and ask the agent which skills it has: `security-audit` must be in the list. To update, pull and copy again. The scripts need Node 18 or later and git; they have no other dependencies.
+If your harness version uses another directory, check its documentation; then start a new session and ask the agent which skills it has: `security-audit` must be in the list. To update, pull and copy again. The scripts need Node 18 or later and git 2.31 or later; they have no other dependencies.
 
 Tested on one small repository (5 units), with `gpt-6.1-sol` and `claude-opus-5-5` at effort `medium`, every step from the unit review to the final report, reviewers started by `delegate/run-agents.cjs`:
 

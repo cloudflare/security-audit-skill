@@ -8,7 +8,7 @@ The installable skill is in `skills/security-audit/`. Everything that an agent l
 
 ## Run the tests
 
-You need Node.js 18 or later, git, and Python 3. CI uses Node.js 20 and 22. The scripts have no dependencies, so there is no install step.
+You need Node.js 18 or later, git 2.31 or later, and Python 3. CI uses Node.js 20 and 22. The scripts have no dependencies, so there is no install step.
 
 Run these commands from the repository root. The tests make git repositories. An empty git config keeps your own settings (for example commit signing or hooks) out of them. The parentheses keep that setting out of your shell.
 
