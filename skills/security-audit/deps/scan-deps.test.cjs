@@ -199,6 +199,16 @@ test("a .gem archive is unpacked from its inner data.tar.gz", async () => {
   assert.deepEqual(fs.readdirSync(path.join(sources, "rubygems-rack-3.0.8")), ["lib"]);
 });
 
+test("the Pipfile names the direct dependencies of a Pipfile.lock", () => {
+  const lock = { default: { "flask-cors": { version: "==4.0.0" }, requests: { version: "==2.31.0" }, urllib3: { version: "==2.0.0" } }, develop: { pytest: { version: "==8.0.0" }, pluggy: { version: "==1.4.0" } } };
+  const { packages } = collect(parseArgs(["--repo", repoWith({
+    Pipfile: '[[source]]\nurl = "https://pypi.org/simple"\nname = "pypi"\n\n[packages]\nFlask_Cors = "*"\n\n[packages.requests]\nversion = "*"\nextras = ["socks"]\n\n[dev-packages]\n"pytest" = ">=8"\n\n[requires]\npython_version = "3.12"\n',
+    "Pipfile.lock": JSON.stringify(lock),
+  }), "--out", os.tmpdir()]));
+  const flags = Object.fromEntries(packages.map((p) => [p.name, `${p.direct}:${p.dev}`]));
+  assert.deepEqual(flags, { "flask-cors": "true:false", requests: "true:false", urllib3: "false:false", pytest: "true:true", pluggy: "false:true" });
+});
+
 test("private packages are never in the public set", () => {
   const repo = repoWith({
     ".npmrc": "@corp:registry=https://npm.corp.example/\n",
