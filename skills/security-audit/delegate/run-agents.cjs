@@ -372,8 +372,12 @@ const HARNESSES = {
   // shell. The standard output is the reply. The command must apply the limits of DELEGATION.md itself.
   command: {
     tested: false,
-    start: (opts, prompt, work) => {
-      const promptFile = path.join(work, `prompt-${process.pid}-${Date.now()}.txt`);
+    start: (opts, prompt, work, replyFile) => {
+      // Name the prompt file after the packet's reply file, which is already
+      // unique per packet and attempt; pid + Date.now() collides for workers
+      // started in the same millisecond.
+      const suffix = replyFile ? path.basename(replyFile) : `${process.pid}-${Date.now()}-${crypto.randomUUID()}`;
+      const promptFile = path.join(work, `prompt-${suffix}.txt`);
       fs.writeFileSync(promptFile, prompt);
       const line = opts.command.replace(/\{prompt_file\}/g, shellQuote(promptFile)).replace(/\{prompt\}/g, shellQuote(prompt))
         .replace(/\{model\}/g, shellQuote(opts.model || "")).replace(/\{effort\}/g, shellQuote(effortOf(opts))).replace(/\{workdir\}/g, shellQuote(work));

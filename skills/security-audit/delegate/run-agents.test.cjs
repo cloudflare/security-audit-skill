@@ -115,6 +115,27 @@ test("--harness command runs any command line, gives the prompt as a file, and t
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "r", "run-agents.json"), "utf8")).harness, "command");
 });
 
+test("parallel command harness prompts get distinct files even in one millisecond", () => {
+  const { HARNESSES } = require("./run-agents.cjs");
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "run-prompts-"));
+  const realNow = Date.now;
+  const fixed = realNow();
+  Date.now = () => fixed;
+  try {
+    const a = HARNESSES.command.start({ command: "cat {prompt_file}", harness: "command" }, "prompt for hunter", work, "/r/raw/hunter.jsonl.reply");
+    const b = HARNESSES.command.start({ command: "cat {prompt_file}", harness: "command" }, "prompt for critic", work, "/r/raw/critic.jsonl.reply");
+    assert.notEqual(a.args[1], b.args[1]);
+    const promptFiles = fs.readdirSync(work).filter((f) => f.startsWith("prompt-"));
+    assert.equal(promptFiles.length, 2);
+    assert.deepEqual(
+      promptFiles.map((f) => fs.readFileSync(path.join(work, f), "utf8")).sort(),
+      ["prompt for critic", "prompt for hunter"],
+    );
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test("the reply of a six-phase hunter (units) or coverage critic (missing_units) is saved; a reply with no result array is not", () => {
   const { spawnSync } = require("node:child_process");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-six-"));
