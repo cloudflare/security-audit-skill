@@ -429,6 +429,18 @@ function directNames(src, files) {
   for (const file of files.filter((f) => /(^|\/)pyproject\.toml$/.test(f))) {
     for (const m of read(src, file).matchAll(/^\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)\s*[<>=~!^"]/gm)) direct.add(`pypi ${m[1].toLowerCase()}`);
   }
+  for (const file of files.filter((f) => /(^|\/)Pipfile$/.test(f))) {
+    let text;
+    try { text = read(src, file); } catch { continue; }
+    let inPackages = false;
+    for (const line of text.split("\n")) {
+      const s = /^\s*\[([^\]]+)\]/.exec(line);
+      const table = s && /^(?:dev-)?packages(?:\.["']?([A-Za-z0-9._-]+)["']?)?$/.exec(s[1].trim());
+      if (s) inPackages = Boolean(table) && !table[1]; // below [packages.<name>] are the settings of that package
+      const name = s ? table?.[1] : inPackages && (/^\s*["']?([A-Za-z0-9][A-Za-z0-9._-]*)["']?\s*=/.exec(line) || [])[1];
+      if (name) direct.add(`pypi ${pyName(name)}`);
+    }
+  }
   for (const file of files.filter((f) => /(^|\/)composer\.json$/.test(f))) {
     let pkg;
     try { pkg = JSON.parse(read(src, file)); } catch { continue; }
