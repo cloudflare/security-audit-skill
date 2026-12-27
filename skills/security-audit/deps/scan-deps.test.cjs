@@ -149,6 +149,16 @@ test("the manifests name the direct and dev dependencies of Composer, Gradle, an
   assert.equal(flags.credo, "true:true");
 });
 
+test("a tracked manifest that is not in the checkout does not stop the check", () => {
+  const lock = '[[package]]\nname = "serde"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n';
+  for (const name of ["Cargo.toml", "pyproject.toml", "build.gradle", "mix.exs", "Dockerfile"]) {
+    const repo = repoWith({ "Cargo.lock": lock, [name]: "x\n" });
+    fs.rmSync(path.join(repo, name));
+    const { packages } = collect(parseArgs(["--repo", repo, "--out", os.tmpdir()]));
+    assert.deepEqual(packages.map((p) => p.name), ["serde"], name);
+  }
+});
+
 test("the registry lookups of the new ecosystems", async () => {
   const asked = [];
   const reply = { "maven-metadata.xml": "<metadata><versioning><latest>2.0-SNAPSHOT</latest><release>1.9</release></versioning></metadata>", "latest.json": { version: "3.1.0" },
