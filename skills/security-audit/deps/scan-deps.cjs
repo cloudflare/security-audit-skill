@@ -134,6 +134,11 @@ function read(src, file) {
   return r.text;
 }
 
+/** The text of a manifest that only adds detail to the locked packages, or "" when it cannot be read. */
+function readManifest(src, file) {
+  try { return read(src, file); } catch { return ""; }
+}
+
 // --- parsers: each returns [{ ecosystem, name, version, source? }] ---
 
 function pnpmLock(text) {
@@ -419,7 +424,7 @@ function directNames(src, files) {
   }
   for (const file of files.filter((f) => /(^|\/)Cargo\.toml$/.test(f))) {
     let section = "";
-    for (const line of read(src, file).split("\n")) {
+    for (const line of readManifest(src, file).split("\n")) {
       const s = /^\[([^\]]+)\]/.exec(line);
       if (s) { section = s[1]; continue; }
       const m = /^([A-Za-z0-9_-]+)\s*=/.exec(line);
@@ -427,7 +432,7 @@ function directNames(src, files) {
     }
   }
   for (const file of files.filter((f) => /(^|\/)pyproject\.toml$/.test(f))) {
-    for (const m of read(src, file).matchAll(/^\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)\s*[<>=~!^"]/gm)) direct.add(`pypi ${m[1].toLowerCase()}`);
+    for (const m of readManifest(src, file).matchAll(/^\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)\s*[<>=~!^"]/gm)) direct.add(`pypi ${m[1].toLowerCase()}`);
   }
   for (const file of files.filter((f) => /(^|\/)composer\.json$/.test(f))) {
     let pkg;
@@ -437,12 +442,12 @@ function directNames(src, files) {
   }
   // A Gradle build names a dependency as "group:artifact:version" (or "group:artifact" in a version catalog).
   for (const file of files.filter((f) => /\.gradle(\.kts)?$|(^|\/)libs\.versions\.toml$/.test(f))) {
-    for (const line of read(src, file).split("\n")) for (const m of line.matchAll(/["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)(:[^"'\s]*)?["']/g)) {
+    for (const line of readManifest(src, file).split("\n")) for (const m of line.matchAll(/["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)(:[^"'\s]*)?["']/g)) {
       direct.add(`maven ${m[1]}:${m[2]}`); (/^\s*(test|androidTest)\w*\b/.test(line) ? dev : prod).add(`maven ${m[1]}:${m[2]}`);
     }
   }
   for (const file of files.filter((f) => /(^|\/)mix\.exs$/.test(f))) {
-    for (const m of read(src, file).matchAll(/\{:(\w+),([^}]*)\}/g)) { direct.add(`hex ${m[1]}`); (/\bonly:/.test(m[2]) ? dev : prod).add(`hex ${m[1]}`); }
+    for (const m of readManifest(src, file).matchAll(/\{:(\w+),([^}]*)\}/g)) { direct.add(`hex ${m[1]}`); (/\bonly:/.test(m[2]) ? dev : prod).add(`hex ${m[1]}`); }
   }
   for (const key of prod) dev.delete(key); // a package that the product also uses is not dev-only
   return { direct, dev };
@@ -775,7 +780,7 @@ function collect(opts) {
     }
   }
   // The Go of the build is the image of the Dockerfile when one names it: go.mod names only the lowest version.
-  const images = files.filter((f) => /(^|\/)Dockerfile[^/]*$/.test(f)).flatMap((f) => [...read(src, f).matchAll(/^\s*FROM\s+\S*golang:(\d+\.\d+(?:\.\d+)?)/gim)].map((m) => m[1]));
+  const images = files.filter((f) => /(^|\/)Dockerfile[^/]*$/.test(f)).flatMap((f) => [...readManifest(src, f).matchAll(/^\s*FROM\s+\S*golang:(\d+\.\d+(?:\.\d+)?)/gim)].map((m) => m[1]));
   if (images.length) {
     const newest = images.sort((x, y) => y.localeCompare(x, undefined, { numeric: true }))[0];
     for (const p of seen.values()) if (p.ecosystem === "go" && p.name === "stdlib") { p.go_mod = p.version; p.version = newest; p.from = "Dockerfile"; delete p.minimum; }
