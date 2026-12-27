@@ -579,6 +579,19 @@ test("--outdated: a change of the left-most non-zero part is major for Cargo, np
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).outdated.map((o) => [o.package, o.behind]), [["libgit2-sys", "major"]]);
 });
 
+test("--outdated does not list a locked version that is newer than the latest release", async () => {
+  const locked = { "ahead-major": "19.0.0-rc.1", "ahead-patch": "1.2.4", candidate: "2.0.0-rc.1", behind: "1.2.2" };
+  const latestOf = { "ahead-major": "18.3.1", "ahead-patch": "1.2.3", candidate: "2.0.0", behind: "1.2.3" };
+  const repo = repoWith({
+    "package.json": JSON.stringify({ dependencies: locked }),
+    "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(Object.entries(locked).map(([n, version]) => [`node_modules/${n}`, { version }])) }),
+  });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  const fakeFetch = async (url) => ({ ok: true, status: 200, json: async () => ({ latest: latestOf[String(url).split("/").at(-2)] }) });
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--outdated", "--yes"]), fakeFetch), 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8")).outdated.map((o) => [o.package, o.behind]), [["behind", "patch"], ["candidate", "patch"]]);
+});
+
 test("--outdated with a strange locked version asks by name and completes (exit 0)", async () => {
   const repo = repoWith({ "package.json": JSON.stringify({ dependencies: { a: "1" } }), "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/a": { version: "1.0.0/../x" } } }) });
   const asked = [];
