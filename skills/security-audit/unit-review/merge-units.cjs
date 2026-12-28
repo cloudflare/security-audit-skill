@@ -53,7 +53,7 @@ const fs = require("fs");
 const path = require("path");
 const classes = require("../attack-classes.cjs");
 const gate = require("../diff-review/gate.cjs");
-const { SHALLOW_NOTE, checkoutGaps, scopeParts, scopeText } = require("./plan-units.cjs");
+const { SHALLOW_NOTE, checkoutGaps, inScope, scopeParts, scopeText } = require("./plan-units.cjs");
 const targetFiles = require("../target-files.cjs");
 
 const BASELINE_VERSION = 1;
@@ -355,8 +355,11 @@ function merge(opts) {
   const reviewed = new Set(units.reviewed);
   const again = new Map();
   for (const k of old ? old.findings : []) {
-    const now = k && typeof k.file === "string" ? plan.files[k.file] : null;
-    if (now && reviewed.has(now.unit) && typeof k.id === "string" && FINDING_ID.test(k.id)) again.set(k.id, { ...k, unit: now.unit });
+    if (!k || typeof k.file !== "string" || typeof k.id !== "string" || !FINDING_ID.test(k.id)) continue;
+    const now = Object.prototype.hasOwnProperty.call(plan.files, k.file) ? plan.files[k.file] : null;
+    // A file of the scope with no unit was renamed or deleted, or it is now skipped: no reviewer got the finding. The
+    // report names it. The merge does not look for the new path: that would be a guess.
+    if (now ? reviewed.has(now.unit) : inScope(k.file, plan.scope)) again.set(k.id, { ...k, unit: now ? now.unit : null });
   }
   const used = new Set(findings.filter((f) => f.carried && f.id).map((f) => f.id));
   // When two findings give the same id, the one with the category of the old finding keeps it, then the first in the order of the report.
@@ -383,10 +386,12 @@ function merge(opts) {
     }
     f.first_seen = firstSeen.has(f.id) ? firstSeen.get(f.id) : plan.commit || null;
   }
-  // Findings of the last audit in the units of this audit that no reviewer reported again.
-  const notSeenAgain = [...again.values()].filter((k) => !used.has(k.id))
+  // Findings of the last audit that no reviewer reported again: in the units of this audit, and in a file without a unit.
+  const listOld = (inUnit) => [...again.values()].filter((k) => !used.has(k.id) && (k.unit !== null) === inUnit)
     .map((k) => ({ id: k.id, file: gate.cleanText(k.file, 400), line: Number.isInteger(k.line) && k.line > 0 ? k.line : null,
-      severity: gate.SEVERITIES.includes(k.severity) ? k.severity : "low", title: gate.cleanText(typeof k.title === "string" ? k.title : "", 200) }));
+      severity: gate.SEVERITIES.includes(k.severity) ? k.severity : "low", title: gate.cleanText(typeof k.title === "string" ? k.title : "", 200),
+      ...(k.check && CHECK_VERDICTS.includes(k.check.verdict) ? { verdict: k.check.verdict } : {}) }));
+  const notSeenAgain = listOld(true);
 
   // Second check. The groups are the same in step 1 and in step 2, because the ids and the order are.
   let secondCheck = null;
@@ -440,7 +445,7 @@ function merge(opts) {
   };
   const result = { version: BASELINE_VERSION, health, commit: plan.commit || null, scope: plan.scope || [], threat_model: plan.threat_model || null,
     ...(targetFiles.linkSummary(plan.symlinks) ? { symlinks: targetFiles.linkSummary(plan.symlinks) } : {}),
-    ...(plan.checkout && typeof plan.checkout === "object" ? { checkout: plan.checkout } : {}), summary, units, findings, not_seen_again: notSeenAgain, leads: openLeads, open, notes };
+    ...(plan.checkout && typeof plan.checkout === "object" ? { checkout: plan.checkout } : {}), summary, units, findings, not_seen_again: notSeenAgain, no_unit: listOld(false), leads: openLeads, open, notes };
   const files = {};
   for (const [file, record] of Object.entries(plan.files)) if (!failed.has(record.unit)) files[file] = { blob: record.blob, unit: record.unit };
   const baseline = {
@@ -550,9 +555,11 @@ function renderReport(result, showLow = "high") {
     for (const f of dismissed.slice(0, LIMITS.reportFindings)) lines.push(`- ${code(f.id)} ${code(`${f.file}:${f.line}`)} ${f.check.verdict}: ${gate.md(f.title)}. ${gate.md(f.check.reason || "No reason given.")}${f.check.evidence ? ` (${code(f.check.evidence)})` : ""}`);
     lines.push("");
   }
-  if (result.not_seen_again && result.not_seen_again.length) {
-    lines.push("## Not reported again", "", "The last audit had these findings in files that changed. No reviewer of this audit reported them. Read the change before you close one: a finding that is absent is not proof of a fix.", "");
-    for (const k of result.not_seen_again.slice(0, LIMITS.reportLeads)) lines.push(`- ${code(k.id)} ${code(k.line ? `${k.file}:${k.line}` : k.file)} ${k.severity}: ${gate.md(k.title)}`);
+  const old = [...(result.not_seen_again || []), ...(result.no_unit || []).map((k) => ({ ...k, no_unit: true }))];
+  if (old.length) {
+    lines.push("## Not reported again", "", "The last audit had these findings in files that changed, or in files that are not in a unit of this audit (renamed, deleted, or skipped). No reviewer of this audit reported them. Read the change before you close one: a finding that is absent is not proof of a fix.", "");
+    for (const k of old.slice(0, LIMITS.reportLeads)) lines.push(`- ${code(k.id)} ${code(k.line ? `${k.file}:${k.line}` : k.file)} ${k.severity}: ${gate.md(k.title)}${k.verdict ? ` (second check of the last audit: ${k.verdict})` : ""}${k.no_unit ? " (this file is not in a unit of this audit)" : ""}`);
+    if (old.length > LIMITS.reportLeads) lines.push(`- ${old.length - LIMITS.reportLeads} more findings of the last audit are in findings.json.`);
     lines.push("");
   }
   if (result.leads.length) {
