@@ -115,6 +115,41 @@ test("--harness command runs any command line, gives the prompt as a file, and t
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "r", "run-agents.json"), "utf8")).harness, "command");
 });
 
+test("an interrupted runner stops its running agent instead of leaving it detached (#301)", async (t) => {
+  if (process.platform === "win32") { t.skip("signals to the runner are a POSIX path here"); return; }
+  const { spawn } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-int-"));
+  const packets = path.join(dir, "p");
+  fs.mkdirSync(packets);
+  fs.writeFileSync(path.join(packets, "u001.md"), "instructions\n=== REVIEW DATA ===\ndata\n");
+  const pidFile = path.join(dir, "agent.pid");
+  const agent = path.join(dir, "agent.sh");
+  fs.writeFileSync(agent, '#!/bin/sh\necho $$ > "$AGENT_PID_FILE"\nsleep 30\n', { mode: 0o755 });
+  const runner = spawn(process.execPath, [path.join(__dirname, "run-agents.cjs"), "--harness", "command", "--command", `${agent} {prompt_file}`,
+    "--packets", packets, "--replies", path.join(dir, "r"), "--repo", dir, "--marker", "=== REVIEW DATA ===", "--yes"],
+    { env: { ...process.env, AGENT_PID_FILE: pidFile }, stdio: ["ignore", "ignore", "pipe"] });
+  let agentPid = 0;
+  try {
+    for (let i = 0; i < 100 && !agentPid; i += 1) {
+      if (fs.existsSync(pidFile)) agentPid = Number(fs.readFileSync(pidFile, "utf8").trim());
+      if (!agentPid) await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(agentPid, "the agent started");
+    runner.kill("SIGINT");
+    const status = await new Promise((resolve) => runner.on("exit", (code) => resolve(code)));
+    assert.equal(status, 130);
+    let alive = true;
+    for (let i = 0; i < 40 && alive; i += 1) {
+      try { process.kill(agentPid, 0); } catch { alive = false; }
+      if (alive) await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(alive, false, "the agent is stopped with the runner");
+  } finally {
+    if (agentPid) { try { process.kill(-agentPid, "SIGKILL"); } catch { try { process.kill(agentPid, "SIGKILL"); } catch { /* gone */ } } }
+    runner.kill("SIGKILL");
+  }
+});
+
 test("the reply of a six-phase hunter (units) or coverage critic (missing_units) is saved; a reply with no result array is not", () => {
   const { spawnSync } = require("node:child_process");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-six-"));
