@@ -453,17 +453,18 @@ const IDENT_WINDOW = 40;
 const REPO_INDEX_FILES = 200000;
 const repoIndexes = new Map();
 
-/** The files of a checkout by base name, and their extensions. Symbolic links and .git/node_modules are not read. `complete` is false when the limit stopped the walk. */
+/** The files of a checkout by base name, and their extensions. Symbolic links and .git/node_modules are not read. `complete` is false when the limit stopped the walk, or a directory cannot be read. */
 function repoIndex(root) {
   if (repoIndexes.has(root)) return repoIndexes.get(root);
   const byName = new Map();
   const extensions = new Set();
   const stack = [""];
   let count = 0;
+  let unread = false;
   while (stack.length && count < REPO_INDEX_FILES) {
     const rel = stack.pop();
     let entries;
-    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (error) { continue; }
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (error) { unread = true; continue; }
     for (const e of entries) {
       const child = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) { if (e.name !== ".git" && e.name !== "node_modules") stack.push(child); continue; }
@@ -474,7 +475,7 @@ function repoIndex(root) {
       extensions.add(path.extname(e.name).toLowerCase());
     }
   }
-  const index = { byName, extensions, complete: !stack.length };
+  const index = { byName, extensions, complete: !stack.length && !unread };
   repoIndexes.set(root, index);
   return index;
 }
@@ -482,12 +483,13 @@ function repoIndex(root) {
 /**
  * The path in the checkout for a cited `file` that is the name of an SQL migration without its timestamp: `init.sql`,
  * or `db/migrations/init.sql`, for `db/migrations/20260101000000_init.sql`. Returns `file` unchanged when that is not
- * sure: `file` is in the checkout, a file of the checkout has that exact name, no migration or more than one matches,
+ * sure: `file` is in the checkout or in `sources`, a file of the checkout has that exact name, not exactly one numbered
+ * file matches (in any directory, and that one must be in `migrations`),
  * a directory of `sources` has a file of either name in any place or cannot be read, or an index is not complete.
  * Each script calls it when it reads a citation, before it compares files (scope, sameDefect, fingerprint).
  */
 function migrationPath(repo, file, sources = []) {
-  if (!/\.sql$/i.test(file) || resolveInRepo(repo, file)) return file;
+  if (!/\.sql$/i.test(file) || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
   let indexes;
   try { indexes = [repo, ...sources].map((dir) => repoIndex(fs.realpathSync(dir))); } catch (error) { return file; }
   if (!indexes.every((index) => index.complete)) return file;
@@ -498,10 +500,10 @@ function migrationPath(repo, file, sources = []) {
   const [own, ...others] = indexes;
   if (others.some((index) => index.byName.has(name) || numbered(index).length)) return file;
   if ((own.byName.get(name) || []).some((rel) => rel.endsWith(`/${cited}`))) return file;
-  const hits = numbered(own).filter((rel) => path.posix.basename(path.posix.dirname(rel)) === "migrations");
+  const hits = numbered(own);
   const same = hits.filter((rel) => path.posix.dirname(rel) === dir);
   const found = same.length ? same : hits.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
-  return found.length === 1 ? found[0] : file;
+  return found.length === 1 && path.posix.basename(path.posix.dirname(found[0])) === "migrations" ? found[0] : file;
 }
 
 /**
@@ -602,8 +604,9 @@ function locate(finding, opts, meta) {
       || (opts.repo && resolveInRepo(opts.repo, file)));
     if (!known(finding.file) && known(stripped)) finding.file = stripped;
   }
-  // A file that the change deletes is not at head, but its path is no short name.
-  if (opts.repo && !(meta && Array.isArray(meta.files) && meta.files.some((f) => f.path === finding.file))) finding.file = migrationPath(opts.repo, finding.file);
+  // The citation can mean a file that the change deletes: that file is not at head.
+  const deleted = (f) => !resolveInRepo(opts.repo, f.path) && path.posix.basename(f.path).endsWith(path.posix.basename(finding.file));
+  if (opts.repo && !(meta && Array.isArray(meta.files) && meta.files.some(deleted))) finding.file = migrationPath(opts.repo, finding.file);
   finding.location = "unchecked";
   if (opts.repo) {
     const real = resolveInRepo(opts.repo, finding.file);
