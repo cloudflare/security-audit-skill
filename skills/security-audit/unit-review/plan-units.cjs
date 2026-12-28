@@ -13,7 +13,7 @@
  *
  *   --scope <path>          review only this directory or file (repeat for more). Default: the scope of the
  *                           baseline when --baseline is given, and the repository when it is not. `--scope .` is
- *                           the repository.
+ *                           the repository. A path that matches no file is an error.
  *   --exclude <path>        do not review this directory or file (repeat for more), for example a large UI tree. It
  *                           applies after --scope. plan.json and the baseline record it in `scope` as `!<path>`, so
  *                           every later pass and an incremental audit keep to it.
@@ -45,7 +45,8 @@
  * plan.json records the decision on symbolic links (`symlinks`: { accepted, skipped, links }); the later scripts read it.
  * plan.json `checkout` names what the checkout does not hold (issue #177), only when there is some: `sparse` (the files
  * of the scope that git tracks with the skip-worktree bit and that are not in the worktree, skipped as SKIP_SPARSE) and
- * `lfs_pointers` (the files that are Git LFS pointer files, skipped as SKIP_LFS), which merge-units.cjs and
+ * `lfs_pointers` (the files that are Git LFS pointer files, skipped as SKIP_LFS), and `unmatched_scope` (the paths of
+ * the scope of the baseline that match no file: renamed or deleted since that audit), which merge-units.cjs and
  * final-report.cjs name as gaps; and `shallow` (a shallow clone), which they name in a note: the units read the
  * worktree, a baseline compares blobs, and only the optional history lens reads the history.
  * Exit status: 0 packets written. 10 no packet written: no file is left to review, or with --stale-only every unit
@@ -207,6 +208,11 @@ function checkoutGaps(checkout) {
   const gaps = [];
   if (n(c.sparse)) gaps.push(`${c.sparse} tracked file${c.sparse === 1 ? " is" : "s are"} not in the worktree (sparse checkout): no unit reads ${c.sparse === 1 ? "it" : "them"}.`);
   if (n(c.lfs_pointers)) gaps.push(`${c.lfs_pointers} file${c.lfs_pointers === 1 ? " is a Git LFS pointer" : "s are Git LFS pointers"}, not the content: no unit reads ${c.lfs_pointers === 1 ? "it" : "them"}.`);
+  const gone = Array.isArray(c.unmatched_scope) ? c.unmatched_scope : [];
+  if (gone.length) {
+    const names = gone.slice(0, 5).map((s) => `\`${gate.cleanText(s, 400).replace(/`/g, "'")}\``).join(", ");
+    gaps.push(`${gone.length} path${gone.length === 1 ? "" : "s"} of the scope of the last audit match${gone.length === 1 ? "es" : ""} no file: ${names}${gone.length > 5 ? ", and more in plan.json" : ""}. No unit reads code that moved out of the scope. Plan again in a new output directory, and give the whole scope: each --scope, with the new path, and each --exclude.`);
+  }
   return gaps;
 }
 
@@ -478,6 +484,20 @@ function build(opts) {
   const own = [opts.out, opts.baseline].filter(Boolean).map((p) => insideRepo(repo, p)).filter(Boolean);
   const listed = listFiles(repo);
   const state = checkoutState(repo);
+  // A path of --scope that matches no file is a wrong path: the reports would name it as audited. A path of the
+  // baseline was right at the last audit, so it does not stop the plan: it is a gap (checkoutGaps). git also lists a
+  // file that was deleted without `git add`, a submodule (a directory), and a link to a directory: no unit can read
+  // these. A file that exists and cannot be read is skipped as `not readable`, and a link without a target as a link.
+  const present = (f) => {
+    const file = path.join(repo, f);
+    try { return !fs.statSync(file).isDirectory(); } catch (error) { if (!["ENOENT", "ENOTDIR"].includes(error.code) || state.skipWorktree.has(f)) return true; }
+    try { fs.lstatSync(file); return true; } catch (_) { return false; }
+  };
+  const unmatchedScope = scopeParts(scopes).include.filter((s) => !listed.files.some((f) => inScope(f, [s]) && present(f)));
+  // A path that the change under review deleted is right for diff review (linkStop false).
+  if (unmatchedScope.length && !scopeFromBaseline && opts.linkStop !== false) {
+    throw new Error(`--scope ${unmatchedScope.map((s) => JSON.stringify(s)).join(", ")} match${unmatchedScope.length === 1 ? "es" : ""} no file of the repository (a file that git ignores or a file of a submodule does not count): give the path of a file or a directory, relative to --repo`);
+  }
   const reviewed = [];
   const skipped = {};
   const named = new Set(scopeParts(scopes).include);
@@ -500,6 +520,7 @@ function build(opts) {
     ...(state.shallow ? { shallow: true } : {}),
     ...(skipped[SKIP_SPARSE] ? { sparse: skipped[SKIP_SPARSE].length } : {}),
     ...(skipped[SKIP_LFS] ? { lfs_pointers: skipped[SKIP_LFS].length } : {}),
+    ...(unmatchedScope.length ? { unmatched_scope: unmatchedScope } : {}),
   };
   const unmatched = [];
   for (const s of surfaces) {

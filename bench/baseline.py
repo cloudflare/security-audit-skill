@@ -111,6 +111,7 @@ def base_paths(case, scratch):
 def plan_case(case, skill, scratch, opts):
     paths = base_paths(case, scratch)
     ws = caselib.make_workspace(case, scratch / "ws", only_base=True)
+    paths = [p for p in paths if (ws / p).is_symlink() or not (ws / p).is_dir()]  # a submodule: the planner has no file of it
     plan_dir = scratch / "plan"
     if not paths:
         return ws, plan_dir, None, paths
