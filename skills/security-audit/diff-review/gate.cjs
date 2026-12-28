@@ -499,7 +499,7 @@ function migrationsNamed(root, cited) {
  * Each script calls it when it reads a citation, before it compares files (scope, sameDefect, fingerprint).
  */
 function migrationPath(repo, file, sources = []) {
-  if (typeof file !== "string" || !/\.sql$/i.test(file) || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
+  if (!/\.sql$/i.test(file) || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
   const roots = [];
   for (const dir of [repo, ...sources]) { try { roots.push(fs.realpathSync(dir)); } catch (error) { if (dir === repo) return file; } }
   if (!roots.every((root) => repoIndex(root).complete)) return file;
