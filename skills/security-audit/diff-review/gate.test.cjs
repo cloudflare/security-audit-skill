@@ -349,6 +349,31 @@ test("checkLocation: ok, a line past the end, a missing path reference, an ident
   });
 });
 
+test("checkLocation: the name of a migration without its timestamp is the one migration with that name", () => {
+  withDirectory((directory) => {
+    const repo = path.join(directory, "repo");
+    const put = (rel) => { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), "one\ntwo\nthree\n"); };
+    ["db/migrations/20260101000000_admin_auth.sql", "db/migrations/20260102000000_users.sql", "other/migrations/20260103000000_users.sql",
+      "db/seeds/20260104000000_seed.sql", "db/migrations/old_notes.sql", "src/handler.js"].forEach(put);
+    const at = (overrides) => checkLocation(repo, finding({ file: "src/handler.js", line: 1, title: "t", path: "", ...overrides }));
+    const resolved = "db/migrations/20260101000000_admin_auth.sql";
+    assert.deepEqual(at({ file: "admin_auth.sql", line: 3 }), { status: "ok", problems: [], resolved });
+    assert.deepEqual(at({ file: "db/migrations/admin_auth.sql", line: 3 }), { status: "ok", problems: [], resolved });
+    assert.deepEqual(at({ file: resolved, line: 3 }), { status: "ok", problems: [] }, "a full path has no resolved path");
+    assert.equal(at({ file: "admin_auth.sql", line: 4 }).status, "bad", "the line is checked in the migration");
+    assert.equal(at({ file: "other/migrations/admin_auth.sql" }).status, "bad", "a directory in the name must match");
+    assert.equal(at({ file: "auth.sql" }).status, "bad", "only the timestamp can be missing");
+    assert.equal(at({ file: "notes.sql" }).status, "bad", "the prefix must be digits");
+    assert.equal(at({ file: "seed.sql" }).status, "bad", "not in a migrations directory");
+    assert.equal(at({ file: "users.sql" }).status, "bad", "two migrations have this name");
+    assert.equal(at({ file: "db/migrations/users.sql" }).resolved, "db/migrations/20260102000000_users.sql", "the directory selects one of the two");
+    // The same rule for a reference in `path`.
+    assert.equal(at({ path: "src/handler.js:1 -> admin_auth.sql:3" }).status, "ok");
+    assert.equal(at({ path: "src/handler.js:1 -> admin_auth.sql:4" }).status, "bad");
+    assert.equal(at({ path: "src/handler.js:1 -> users.sql:1" }).status, "bad");
+  });
+});
+
 test("checkLocation: a file in a dependency source directory is not a bad location; its line is checked there", () => {
   withDirectory((directory) => {
     const repo = locationCheckout(directory);

@@ -474,6 +474,7 @@ function render(r) {
     lines.push(`### ${i + 1}. ${gate.md(f.title)}`, "", `${f.severity}${f.reported_severity ? ` (reported ${f.reported_severity})` : ""}${f.holds_if ? " · conditional" : ""} · confidence ${f.confidence} · ${verdict} · ${code(`${f.file}:${f.line}`)} · ${f.step} · ${f.id}`, "");
     if (f.holds_if) lines.push(`- **Holds if:** ${gate.md(f.holds_if)}`);
     const loc = f.location_check;
+    if (loc && loc.resolved) lines.push(`- Location: ${code(f.file)} is ${code(loc.resolved)} in the checkout.`);
     if (loc && loc.status === "dependency") lines.push(`- Location: in dependency source (${code(loc.source)}), not in the checkout. Find the call in this repository before you act.`);
     else if (loc && loc.status !== "ok") lines.push(`- **Location check: ${loc.status}.** ${loc.problems.slice(0, 4).map((p) => gate.md(p)).join("; ")}${loc.problems.length > 4 ? `; and ${loc.problems.length - 4} more` : ""}.`);
     for (const [k, label] of [["attacker", "Attacker"], ["path", "Path"], ["missing_control", "Missing control"], ["impact", "Impact"], ["fix", "Fix"]]) if (f[k]) lines.push(`- ${label}: ${gate.md(f[k])}`);

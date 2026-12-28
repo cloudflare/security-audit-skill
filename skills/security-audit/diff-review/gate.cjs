@@ -480,15 +480,37 @@ function repoIndex(root) {
 }
 
 /**
+ * The migration that a name without its timestamp means: `init.sql`, or `db/migrations/init.sql`, for
+ * `db/migrations/20260101000000_init.sql`. Only a file `<digits>_<name>` in a directory `migrations` matches.
+ * Returns { real, rel }, or null when no file or more than one file matches.
+ */
+function resolveMigration(root, file) {
+  const name = path.posix.basename(file);
+  const dir = path.posix.dirname(file);
+  const hits = [];
+  for (const [base, rels] of repoIndex(root).byName) {
+    if (!base.endsWith(`_${name}`) || !/^\d+$/.test(base.slice(0, -name.length - 1))) continue;
+    for (const rel of rels) {
+      const parent = path.posix.dirname(rel);
+      if (path.posix.basename(parent) === "migrations" && (dir === "." || `/${parent}`.endsWith(`/${dir}`))) hits.push(rel);
+    }
+  }
+  const real = hits.length === 1 ? resolveInRepo(root, hits[0]) : null;
+  return real && { real, rel: hits[0] };
+}
+
+/**
  * Checks the locations that a finding cites against the checkout, with no model: `file` must be a file in the
  * checkout (a symbolic link must not leave it), `line` must be in it, and each `file:line` reference in `path`
  * must name a file of the checkout and a line in it. A reference can be a base name or the end of a path
  * (`handler.ts:273`): it holds when one file of that name has the line. A token whose extension no file of the
- * checkout has is not a reference (`api.example.com:443`). An identifier in backticks in `title` or `path` must be
- * in the cited file within IDENT_WINDOW lines of the cited line, or near a `path` reference; else it is a soft problem.
+ * checkout has is not a reference (`api.example.com:443`). `file` and a reference can also be the name of one migration
+ * without its timestamp (resolveMigration); for `file`, `resolved` is then the path of that migration. An identifier
+ * in backticks in `title` or `path` must be in the cited file within IDENT_WINDOW lines of the cited line, or near a
+ * `path` reference; else it is a soft problem.
  * `sources` are dependency source and context directories: a file that is not in the checkout but is in one of them
  * is not a bad location. Its status is "dependency", with `source` the directory; its line is checked in that file.
- * Returns { status: "ok" | "soft" | "dependency" | "bad", problems: [text], source? }.
+ * Returns { status: "ok" | "soft" | "dependency" | "bad", problems: [text], source?, resolved? }.
  */
 function checkLocation(repo, finding, sources = []) {
   const problems = [];
@@ -497,7 +519,10 @@ function checkLocation(repo, finding, sources = []) {
   const file = String(finding.file || "");
   const inRepo = resolveInRepo(repo, file) || resolveInRepo(repo, file.replace(/^[ab]\//, ""));
   const dep = inRepo ? null : resolveInSources(sources, file);
-  const real = inRepo || (dep && dep.real);
+  let root = null;
+  try { root = fs.realpathSync(repo); } catch (error) { root = null; }
+  const migration = root && file && !inRepo && !dep ? resolveMigration(root, file) : null;
+  const real = inRepo || (dep && dep.real) || (migration && migration.real);
   const contents = new Map();
   const linesOf = (f) => {
     if (!contents.has(f)) {
@@ -515,8 +540,6 @@ function checkLocation(repo, finding, sources = []) {
     if (finding.line > count) fail(`line ${finding.line} is past the end of ${cleanText(file, 200)} (${count} lines)`);
     else near.push([real, finding.line]);
   }
-  let root = null;
-  try { root = fs.realpathSync(repo); } catch (error) { root = null; }
   const text = String(finding.path || "");
   const seen = new Set();
   for (const m of root ? text.matchAll(PATH_REF) : []) {
@@ -538,6 +561,8 @@ function checkLocation(repo, finding, sources = []) {
       const r = d && resolveInSources(dep ? [dep.dir, ...sources] : sources, d);
       if (r) candidates.add(r.real);
     }
+    const named = candidates.size ? null : resolveMigration(root, ref);
+    if (named) candidates.add(named.real);
     if (!candidates.size && !index.extensions.has(path.extname(ref).toLowerCase())) continue;
     if (!candidates.size) { fail(`path reference ${cleanText(label, 200)}: no such file in the checkout`); continue; }
     const fits = [...candidates].filter((c) => first >= 1 && last <= countLines(c));
@@ -562,7 +587,7 @@ function checkLocation(repo, finding, sources = []) {
     }
   }
   if (dep && !bad) return { status: "dependency", problems: [`in dependency source: ${cleanText(dep.dir, 300)}`, ...problems], source: dep.dir };
-  return { status: bad ? "bad" : problems.length ? "soft" : "ok", problems };
+  return { status: bad ? "bad" : problems.length ? "soft" : "ok", problems, ...(migration ? { resolved: migration.rel } : {}) };
 }
 
 function locate(finding, opts, meta) {

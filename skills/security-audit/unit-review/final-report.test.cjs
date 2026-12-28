@@ -99,6 +99,21 @@ test("--repo: each finding gets a location check; a bad one stays in the list, h
   assert.doesNotMatch(render(plain), /Location check/);
 });
 
+test("--repo: a finding that cites a migration without its timestamp is not a gap, and the report gives the path of the migration", () => {
+  const dir = audit({ passes: [["", { kind: "round1", findings: [f("X-2", "admin_auth.sql", 2, "medium", { ...checked })], resolutions: [], missing: [] }]] });
+  const repo = path.join(dir, "checkout");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "db", "migrations"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "src", "a.py"), "x\n".repeat(20));
+  fs.writeFileSync(path.join(repo, "db", "migrations", "20260101000000_admin_auth.sql"), "x\n".repeat(3));
+  const r = build({ out: dir, repo });
+  assert.deepEqual(r.gaps, []);
+  const text = render(r);
+  assert.doesNotMatch(text, /INCOMPLETE/);
+  assert.match(text, /- Location: `admin_auth\.sql` is `db\/migrations\/20260101000000_admin_auth\.sql` in the checkout\./);
+  assert.equal(text.match(/- Location: /g).length, 1, "no line for a full path");
+});
+
 test("gaps: a unit without review and a missing cross-unit pass make the report INCOMPLETE", () => {
   const r = build({ out: audit({ failed: 1 }) });
   assert.ok(r.gaps.some((g) => /1 units were not reviewed: u003/.test(g)));
