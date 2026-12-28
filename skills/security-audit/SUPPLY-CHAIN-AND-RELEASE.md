@@ -11,7 +11,7 @@ Split large targets into dependency resolution, CI isolation, artifact provenanc
 ## Core discipline (include in every agent prompt for this domain)
 
 ```
-- A mutable or known-vulnerable dependency is not a finding by itself. Show who can influence resolution, which build consumes it, and what execution or release boundary follows.
+- A mutable or known-vulnerable dependency is not a finding by itself. For dependency substitution, show who can influence resolution, which build consumes it, and what execution or release boundary follows; for known-vulnerable code, show a reachable vulnerable operation on attacker-influenced input.
 - Follow integrity across every handoff: source identity, resolved inputs, build worker, artifact identity, test result, signature/attestation, promotion, and update consumer.
 - CI configuration is authorization code. Establish which event triggered a workflow, whose code runs, which secrets and tokens exist, and what it may publish or mutate.
 - A checksum fetched from the same untrusted location as the artifact does not establish independent integrity. Identify the trusted root and failure behavior.
@@ -134,7 +134,7 @@ Look at plugin update, downgrade, disable, and uninstall paths. An update that d
 ## Validation rules (apply before reporting ANY finding here)
 
 1. Name the lower-trust actor, controllable source/cache/artifact/metadata, consuming trusted job or updater, and resulting unauthorized publication, code inclusion, secret disclosure, or privileged execution.
-2. Prove artifact identity across the broken handoff. A different mutable name or unbound digest must reach a real consumer.
+2. When the finding involves an artifact handoff, prove artifact identity across the broken handoff: a different mutable name or unbound digest must reach a real consumer.
 3. Verify built-in package-manager, repository-host, registry, and signing defaults for the pinned version. Unknown hosted controls require `needs_validation`.
 4. Keep local validation bounded: use a harmless fixture repository, dummy credential marker, local registry/config, and non-production artifact namespace. Do not publish or alter a real release.
 5. Return `confirmed` only with a complete source-visible handoff and meaningful result. Return `needs_validation` with the precise branch, runner, registry, signing, or deployment fact an owner must observe.
