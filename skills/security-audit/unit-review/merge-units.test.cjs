@@ -208,6 +208,60 @@ test("a finding that a reviewer saw again keeps its id, and the others of the la
   assert.match(renderReport(second.result), /also in the last audit/);
 });
 
+test("a finding of the last audit in a file that is not in a unit any more is listed", () => {
+  const repo = repoWith({ ...FILES, "lib/d.py": "def d():\n    return 4\n", "constructor": "#!/bin/sh\necho 1\n", "README.md": "# r\n" });
+  const planned = planOf(repo).plan;
+  const at = (file, title) => ({ findings: [finding(file, 1, { title })] });
+  const replies = Object.fromEntries(planned.units.map((u) => [u.id, { findings: u.files.flatMap((f) => at(f, `In ${f}`).findings) }]));
+  replies.u001.findings.push(finding("README.md", 1, { title: "In README.md" }), finding("README.md", 1, { title: "Again in README.md", category: "ssrf" }));
+  const first = run(repo, replies);
+  const baselineFile = path.join(first.out, "baseline.json");
+  // The second check of the last audit refuted one of them. A verdict that is not one of the checker is not shown.
+  const old = (title) => first.baseline.findings.find((f) => f.title === title);
+  old("In src/a.py").check = { verdict: "refuted" };
+  old("In lib/d.py").check = { verdict: "<b>" };
+  fs.writeFileSync(baselineFile, JSON.stringify(first.baseline));
+  const id = (title) => first.result.findings.find((f) => f.title === title).id;
+  // a.py is renamed, d.py is deleted, constructor is now empty (skipped). b.py is edited, and c.py is current.
+  fs.renameSync(path.join(repo, "src/a.py"), path.join(repo, "src/new.py"));
+  fs.rmSync(path.join(repo, "lib/d.py"));
+  fs.writeFileSync(path.join(repo, "constructor"), "");
+  fs.writeFileSync(path.join(repo, "src/b.py"), "def b():\n    return 20\n");
+  const next = (planArgs, reply) => {
+    const { plan } = planOf(repo, ["--baseline", baselineFile, ...planArgs]);
+    const results = Object.fromEntries(plan.units.filter((u) => u.packet).map((u) => [u.id, { findings: reply.filter((f) => u.files.includes(f.file) || f.in === u.files[0]) }]));
+    return run(repo, results, { planArgs: ["--baseline", baselineFile, ...planArgs], opts: { baseline: baselineFile } }).result;
+  };
+  const listed = (result) => Object.fromEntries([...result.not_seen_again.map((k) => [k.title, false]), ...result.no_unit.map((k) => [k.title, true])]);
+  const result = next(["--stale-only"], [finding("src/new.py", 1, { title: "In src/a.py" }), { ...finding("README.md", 1, { title: "Again in README.md", category: "ssrf" }), in: "src/b.py" }]);
+  assert.deepEqual(listed(result), { "In src/a.py": true, "In lib/d.py": true, "In constructor": true, "In README.md": true, "In src/b.py": false });
+  const report = renderReport(result);
+  // The finding at the new path is a new one, and the old ones are not in the count. The current unit is carried over.
+  assert.match(report, new RegExp(`^# Security audit: ${result.findings.length} findings\\n`));
+  assert.deepEqual(result.findings.map((f) => f.file).sort(), ["README.md", "src/c.py", "src/new.py"]);
+  assert.equal(result.findings.find((f) => f.file === "README.md").id, id("Again in README.md"));
+  assert.ok(report.includes(`- \`${id("In src/a.py")}\` \`src/a.py:1\` high: In src/a.py (second check of the last audit: refuted) (this file is not in a unit of this audit)\n`));
+  assert.match(report, /`lib\/d\.py:1` high: In lib\/d\.py \(this file/);
+  assert.match(report, /`src\/b\.py:1` high: In src\/b\.py\n/);
+  // A unit without a review is under `Not reviewed`: its finding is not listed here.
+  const failed = run(repo, {}, { planArgs: ["--baseline", baselineFile, "--stale-only"], opts: { baseline: baselineFile } }).result;
+  assert.equal(failed.units.failed.length, 2);
+  assert.deepEqual(listed(failed), { "In src/a.py": true, "In lib/d.py": true, "In constructor": true, "In README.md": true, "Again in README.md": true });
+  // A file outside the scope of this audit is not listed, and an entry of the baseline without a valid id is not read.
+  assert.deepEqual(listed(next(["--scope", "src"], [])), { "In src/a.py": true, "In src/b.py": false, "In src/c.py": false });
+  assert.equal(listed(next(["--exclude", "lib"], []))["In lib/d.py"], undefined);
+  fs.writeFileSync(baselineFile, JSON.stringify({ ...first.baseline, findings: [null, { id: "x", file: "gone.py" }, { id: id("In lib/d.py"), file: 3 }] }));
+  assert.deepEqual(listed(next([], [])), {});
+  // Every file with a finding is gone and no unit is stale: the plan has no packet, and the findings are still listed. A long list is cut.
+  const many = Array.from({ length: 205 }, (_, n) => ({ ...first.baseline.findings[0], id: `F-${String(n).padStart(10, "0")}`, file: `gone/${n}.py` }));
+  const carried = run(repo, Object.fromEntries(planOf(repo).plan.units.map((u) => [u.id, { findings: [] }])));
+  fs.writeFileSync(baselineFile, JSON.stringify({ ...carried.baseline, findings: many }));
+  assert.equal(planOf(repo, ["--baseline", baselineFile, "--stale-only"]).plan.packets, 0);
+  const gone = next(["--stale-only"], []);
+  assert.deepEqual([gone.no_unit.length, gone.summary.not_seen_again], [205, 0]);
+  assert.match(renderReport(gone), /^- \d+ more findings of the last audit are in findings\.json\.$/m);
+});
+
 test("a baseline entry gets the checks of a reviewer output before it is carried over", () => {
   const repo = repoWith(FILES);
   const first = run(repo, { u001: { findings: [finding("src/a.py", 1)] }, u002: { findings: [] }, u003: { findings: [] } });
