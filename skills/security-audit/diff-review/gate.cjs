@@ -481,8 +481,8 @@ function repoIndex(root) {
   return index;
 }
 
-/** True when a citation of `name` can mean the file `base`: the same name, also after a version (`1_`, `V2__`, `2026_01_01_`). */
-const canMean = (base, name) => base.endsWith(name) && /^(v?\d[\d_.-]*)?$/i.test(base.slice(0, -name.length));
+/** True when a citation of `name` can mean the file `base`: the same name in any case, also after a version (`1_`, `V2__`, `R__`, `20260101T120000_`). */
+const canMean = (base, name) => base.toLowerCase().endsWith(name.toLowerCase()) && /^([vur]?[\dtz_.-]*[_.-])?$/i.test(base.slice(0, -name.length));
 
 /**
  * The path in the checkout for a cited `file` that is the name of an SQL migration without its timestamp: `init.sql`,
@@ -502,8 +502,7 @@ function migrationPath(repo, file, sources = []) {
   if (indexes.some((index) => !index.complete || index.links.some((base) => canMean(base, name)))) return file;
   const [own, ...others] = indexes.map((index) => [...index.byName].filter(([base]) => canMean(base, name)).flatMap(([, rels]) => rels));
   if (others.some((rels) => rels.length)) return file;
-  const same = own.filter((rel) => path.posix.dirname(rel) === dir);
-  const found = same.length ? same : own.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
+  const found = own.filter((rel) => dir === "." || `/${path.posix.dirname(rel)}`.endsWith(`/${dir}`));
   return found.length === 1 && /(^|\/)migrations\/\d+_$/.test(found[0].slice(0, -name.length)) ? found[0] : file;
 }
 
