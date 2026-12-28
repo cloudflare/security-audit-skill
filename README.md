@@ -56,6 +56,7 @@ Copy the skill directory into the skills directory of your harness. Copy it, wit
 | Antigravity (`agy`) | `~/.gemini/config/skills/` |
 | GitHub Copilot | `~/.copilot/skills/` (or `.github/skills/` per repository) |
 | Pi / oh-my-pi (`omp`) | `~/.omp/agent/skills/` |
+| AtomCode | `~/.agents/skills/` |
 
 ```bash
 SKILLS=~/.config/opencode/skills   # the directory of your harness, from the table
@@ -78,6 +79,7 @@ Tested on one small repository (5 units), with `gpt-6.1-sol` and `claude-opus-5-
 | Antigravity (`agy`) | - | not tested by the maintainers | not tested by the maintainers | `run-agents.cjs --harness agy`; run its self-test first and read the reply (`DELEGATION.md`) |
 | GitHub Copilot | - | not tested by the maintainers | not tested by the maintainers | `run-agents.cjs --harness copilot`; run its self-test first and read the reply (`DELEGATION.md`) |
 | Pi / oh-my-pi (`omp`) | 18.16.0 | done, 37 min | not tested yet | this run started the reviewers with `run-agents.cjs --harness opencode`; use the native OMP reviewers of `DELEGATION.md` instead |
+| AtomCode | - | not tested by the maintainers | not tested by the maintainers | copy `skills/security-audit/delegate/atomcode-audit-reader.md` to `~/.atomcode/agents/`; read-only reviewer (`read_file`, `grep`, `glob`, `list_directory`), no MCP servers; not tested by the maintainers — read `DELEGATION.md` before a large audit |
 
 All finished runs found the same core defects. Run time and findings vary between runs.
 
