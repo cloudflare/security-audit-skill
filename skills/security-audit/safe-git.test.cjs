@@ -424,3 +424,72 @@ test("gitTarget accepts a subdirectory, a linked worktree, and a submodule", (t)
   assert.match(gitTarget(path.join(base, "linked"), ["ls-files"]).toString("utf8"), /src\/app\.js/);
   assert.equal(gitTarget(path.join(repo, "vendor", "lib"), ["ls-files"]).toString("utf8"), "lib.js\n");
 });
+
+/** A normal repository plus another repository outside it that holds a canary. */
+function outsideRepository(t, prefix) {
+  const base = tempDir(t, prefix);
+  const other = path.join(base, "other");
+  const repo = path.join(base, "repo");
+  fs.mkdirSync(other);
+  fs.mkdirSync(repo);
+  fs.writeFileSync(path.join(other, "secret.js"), `export const secret = "${CANARY}";\n`);
+  git(other, "init", "-q", "-b", "main");
+  git(other, "add", "-A");
+  git(other, "commit", "-qm", `secret ${CANARY}`);
+  fs.writeFileSync(path.join(repo, "app.js"), "export const a = 1;\n");
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "init");
+  return { base, other, repo };
+}
+
+test("gitTarget refuses a .git file pointing to another repository and runs no read command against it", (t) => {
+  if (WINDOWS) return t.skip("POSIX paths and shell shim");
+  const { other, base } = outsideRepository(t, "safe-git-hostile-gitfile-");
+  const target = path.join(base, "target");
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, "app.js"), "export const a = 1;\n");
+  fs.writeFileSync(path.join(target, ".git"), `gitdir: ${path.join(other, ".git")}\n`);
+  // The fixture is live: plain git from the target reads the external repository.
+  assert.match(execFileSync("git", ["-C", target, "ls-files"], { encoding: "utf8" }), /secret\.js/);
+  const fake = fakeGit(t, "git version 2.31.0");
+  const result = spawnSync(process.execPath, ["-e", [
+    `const { GitRefused, gitTarget } = require(${JSON.stringify(path.join(__dirname, "safe-git.cjs"))});`,
+    `try { gitTarget(${JSON.stringify(target)}, ["ls-files"]); process.exit(3); }`,
+    `catch (error) { if (!(error instanceof GitRefused) || !/points outside the repository/.test(error.message)) { console.error(error); process.exit(4); } }`,
+  ].join("\n")], { env: { ...process.env, ...fake.env }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(fs.readFileSync(fake.log, "utf8").trim().split("\n"), ["--version"], "only the version probe runs");
+});
+
+test("gitTarget refuses a .git symlink pointing to another repository's git directory", (t) => {
+  if (WINDOWS) return t.skip("POSIX symlinks");
+  const { other, repo } = outsideRepository(t, "safe-git-hostile-symlink-");
+  fs.rmSync(path.join(repo, ".git"), { recursive: true, force: true });
+  fs.symlinkSync(path.join(other, ".git"), path.join(repo, ".git"), "dir");
+  const { GitRefused, gitTarget } = require("./safe-git.cjs");
+  assert.throws(() => gitTarget(repo, ["ls-files"]), (e) => e instanceof GitRefused && /\.git is a symbolic link/.test(e.message));
+});
+
+test("gitTarget refuses objects/info/alternates outside the repository (absolute and relative)", (t) => {
+  if (WINDOWS) return t.skip("POSIX paths");
+  const { GitRefused, gitTarget } = require("./safe-git.cjs");
+  for (const [name, relative] of [["absolute", false], ["relative", true]]) {
+    const { other, repo } = outsideRepository(t, `safe-git-alt-${name}-`);
+    const objects = path.join(repo, ".git", "objects");
+    fs.mkdirSync(path.join(objects, "info"), { recursive: true });
+    const otherObjects = path.join(other, ".git", "objects");
+    const entry = relative ? path.relative(objects, otherObjects) : otherObjects;
+    if (relative) assert.ok(entry.startsWith(".."), "the relative entry escapes the repository");
+    fs.writeFileSync(path.join(objects, "info", "alternates"), `${entry}\n`);
+    assert.throws(() => gitTarget(repo, ["ls-files"]), (e) => e instanceof GitRefused && /alternates names .* outside the repository/.test(e.message));
+  }
+});
+
+test("gitTarget refuses a commondir outside the repository", (t) => {
+  if (WINDOWS) return t.skip("POSIX paths");
+  const { other, repo } = outsideRepository(t, "safe-git-commondir-");
+  fs.writeFileSync(path.join(repo, ".git", "commondir"), `${path.join(other, ".git")}\n`);
+  const { GitRefused, gitTarget } = require("./safe-git.cjs");
+  assert.throws(() => gitTarget(repo, ["ls-files"]), (e) => e instanceof GitRefused && /commondir points outside the repository/.test(e.message));
+});

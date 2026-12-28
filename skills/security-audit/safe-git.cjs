@@ -30,6 +30,13 @@
  * - GIT_ALLOW_PROTOCOL="" allows no transport: it is above protocol.<name>.allow=always in the repository
  *   configuration, which protocol.allow=never is not. GIT_NO_LAZY_FETCH=1 also stops the lazy fetch. A partial clone
  *   then fails on a missing object: the callers say so.
+ * - The .git entry is validated before any git read command. A .git symlink or other special file is refused. A .git
+ *   directory must be contained in the repository. A .git file (gitdir: ...) may point outside the repository only
+ *   when it is a linked worktree (the gitdir's gitdir backlink points to this worktree's .git file) or a submodule
+ *   (the gitdir's core.worktree points to this repository). A commondir file must stay in the repository (or be the
+ *   validated linked worktree's worktrees parent), object directories may not be symlinks outside the allowed
+ *   repository directories, and each objects/info/alternates entry (relative or absolute) must resolve inside the
+ *   repository, gitdir, or common dir. Missing files are safe; malformed or escaping pointers throw GitRefused.
  * - core.worktree: the work tree must be the directory where git found the repository (the first ancestor of the
  *   repository directory, or the directory itself, that has a .git entry). A directory that is a git directory itself
  *   (HEAD, objects, refs; no .git entry) and has a work tree is refused. Else gitTarget throws GitRefused, and the
@@ -95,6 +102,273 @@ function discoveryRoot(dir) {
     try { fs.lstatSync(path.join(d, ".git")); return d; } catch (_) { /* go up */ }
     if (path.dirname(d) === d) return null;
   }
+}
+
+const lstatOrNull = (p) => {
+  try { return fs.lstatSync(p); } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    throw new GitRefused(`git refused: cannot inspect ${p} (${error.code || error.message}); audit a fresh clone`);
+  }
+};
+
+/** Whether `child` (an absolute real path) is `parent` or below it. */
+function isInside(parent, child) {
+  const a = process.platform === "win32" ? parent.toLowerCase() : parent;
+  const b = process.platform === "win32" ? child.toLowerCase() : child;
+  const rel = path.relative(a, b);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/** Resolves a path even when its leaf does not exist: the existing ancestor is realpath'd. */
+function canonicalPath(p) {
+  const abs = path.resolve(p);
+  const real = realOrNull(abs);
+  if (real) return real;
+  const parent = path.dirname(abs);
+  if (parent === abs) return abs;
+  return path.join(canonicalPath(parent), path.basename(abs));
+}
+
+/** Reads a small regular file, refusing symlinks and other special files. Returns null when absent. */
+function readRegularFile(file, label, maxBytes) {
+  const st = lstatOrNull(file);
+  if (!st) return null;
+  if (st.isSymbolicLink() || !st.isFile()) throw new GitRefused(`git refused: ${label} is not a regular file; audit a fresh clone`);
+  if (st.size > maxBytes) throw new GitRefused(`git refused: ${label} is too large; audit a fresh clone`);
+  let text;
+  try { text = fs.readFileSync(file, "utf8"); } catch (error) {
+    throw new GitRefused(`git refused: cannot read ${label} (${error.code || error.message}); audit a fresh clone`);
+  }
+  return { text, real: realOrNull(file) };
+}
+
+/** The path in a `gitdir: <path>` file. Throws GitRefused on an unreadable or malformed file. */
+function readGitFile(file) {
+  const fileInfo = readRegularFile(file, file, 64 * 1024);
+  if (!fileInfo) throw new GitRefused(`git refused: cannot read ${file}; audit a fresh clone`);
+  const line = fileInfo.text.replace(/\r?\n$/, "");
+  if (/[\r\n]/.test(line)) throw new GitRefused(`git refused: ${file} is malformed; audit a fresh clone`);
+  const m = /^gitdir:[ \t]+(.+)$/.exec(line);
+  if (!m) throw new GitRefused(`git refused: ${file} has no gitdir line; audit a fresh clone`);
+  const target = m[1].trim();
+  if (!target) throw new GitRefused(`git refused: ${file} has an empty gitdir line; audit a fresh clone`);
+  return target;
+}
+
+/** A quoted or bare value of a git config key, or null when it cannot be parsed. */
+function configValue(raw) {
+  const v = raw.trim();
+  if (!v) return "";
+  if (v.startsWith('"')) {
+    let out = "";
+    for (let i = 1; i < v.length; i += 1) {
+      const c = v[i];
+      if (c === '"') return out;
+      if (c === "\\") {
+        i += 1;
+        if (i >= v.length) return null;
+        const map = { n: "\n", t: "\t", b: "\b", r: "\r", f: "\f", v: "\v", "\\": "\\", '"': '"' };
+        if (!(v[i] in map)) return null;
+        out += map[v[i]];
+      } else out += c;
+    }
+    return null;
+  }
+  return v.replace(/\s+[#;].*$/, "").trim();
+}
+
+/** The direct core.worktree value of a git config file (no includes), or null when absent/invalid. */
+function coreWorktreeValue(text) {
+  let section = null;
+  let value = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+    if (line.startsWith("[")) {
+      const close = line.indexOf("]");
+      const header = close < 0 ? "" : line.slice(1, close).trim();
+      section = /^[A-Za-z0-9-]+$/.test(header) ? header.toLowerCase() : null;
+      continue;
+    }
+    if (section !== "core") continue;
+    const m = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$/.exec(line);
+    if (!m || m[1].toLowerCase() !== "worktree" || m[2] === undefined) continue;
+    const parsed = configValue(m[2]);
+    if (parsed === null) return null;
+    value = parsed;
+  }
+  return value || null;
+}
+
+/** A .git file in a linked worktree has a backlink file in the gitdir that points to this worktree's .git file. */
+function hasLinkedBacklink(root, gitDir) {
+  const info = readRegularFile(path.join(gitDir, "gitdir"), path.join(gitDir, "gitdir"), 64 * 1024);
+  if (!info || !info.real || !isInside(gitDir, info.real)) return false;
+  const line = info.text.replace(/\r?\n$/, "");
+  if (!line || /[\r\n]/.test(line)) return false;
+  const target = path.resolve(gitDir, line);
+  const expected = path.join(root, ".git");
+  if (samePath(target, expected)) return true;
+  const realTarget = realOrNull(target);
+  return Boolean(realTarget && samePath(realTarget, expected));
+}
+
+/** A submodule gitdir has core.worktree pointing to the submodule work tree (this repository root). */
+function hasSubmoduleWorktree(root, gitDir) {
+  const info = readRegularFile(path.join(gitDir, "config"), path.join(gitDir, "config"), 1024 * 1024);
+  if (!info || !info.real || !isInside(gitDir, info.real)) return false;
+  const value = coreWorktreeValue(info.text);
+  if (!value) return false;
+  const target = realOrNull(path.resolve(gitDir, value));
+  return Boolean(target && samePath(target, root));
+}
+
+/** An unquoted or C-quoted alternates entry, or null when malformed. */
+function unquoteAlternate(line) {
+  if (!line.startsWith('"')) return line;
+  if (line.length < 2 || !line.endsWith('"')) return null;
+  let out = "";
+  for (let i = 1; i < line.length - 1; i += 1) {
+    const c = line[i];
+    if (c !== "\\") { out += c; continue; }
+    i += 1;
+    if (i >= line.length - 1) return null;
+    const map = { n: "\n", t: "\t", b: "\b", r: "\r", f: "\f", v: "\v", "\\": "\\", '"': '"' };
+    if (line[i] in map) { out += map[line[i]]; continue; }
+    if (/[0-7]/.test(line[i])) {
+      let oct = line[i];
+      while (oct.length < 3 && i + 1 < line.length - 1 && /[0-7]/.test(line[i + 1])) {
+        i += 1;
+        oct += line[i];
+      }
+      out += String.fromCharCode(parseInt(oct, 8));
+      continue;
+    }
+    return null;
+  }
+  return out;
+}
+
+/** Refuse objects/info/alternates entries that resolve outside the allowed repository directories. */
+function checkAlternates(objectsReal, allowed) {
+  const file = path.join(objectsReal, "info", "alternates");
+  const info = readRegularFile(file, file, 1024 * 1024);
+  if (!info) return;
+  if (!info.real || !isInside(objectsReal, info.real)) {
+    throw new GitRefused(`git refused: ${file} resolves outside the object directory; audit a fresh clone`);
+  }
+  for (const raw of info.text.split(/\r?\n/)) {
+    if (!raw || raw.startsWith("#")) continue;
+    const entry = unquoteAlternate(raw);
+    if (!entry) throw new GitRefused(`git refused: ${file} has an entry that cannot be parsed; audit a fresh clone`);
+    const target = canonicalPath(path.resolve(objectsReal, entry));
+    if (!allowed.some((dir) => isInside(dir, target))) {
+      throw new GitRefused(`git refused: ${file} names ${entry} outside the repository; audit a fresh clone`);
+    }
+  }
+}
+
+/** Validate the common dir and object directories of a gitdir: kind is contained, linked, or submodule. */
+function validateGitDir(root, gitDir, kind) {
+  let commonDir = gitDir;
+  const commonFile = path.join(gitDir, "commondir");
+  const commonInfo = readRegularFile(commonFile, commonFile, 64 * 1024);
+  if (commonInfo) {
+    if (!commonInfo.real || !isInside(gitDir, commonInfo.real)) {
+      throw new GitRefused(`git refused: ${commonFile} resolves outside the git directory; audit a fresh clone`);
+    }
+    const line = commonInfo.text.replace(/\r?\n$/, "");
+    if (!line || /[\r\n]/.test(line)) throw new GitRefused(`git refused: ${commonFile} is malformed; audit a fresh clone`);
+    const resolved = realOrNull(path.resolve(gitDir, line));
+    if (!resolved) throw new GitRefused(`git refused: ${commonFile} points to a missing directory; audit a fresh clone`);
+    let st;
+    try { st = fs.statSync(resolved); } catch (_) { st = null; }
+    if (!st || !st.isDirectory()) throw new GitRefused(`git refused: ${commonFile} does not point to a directory; audit a fresh clone`);
+    commonDir = resolved;
+    if (kind === "contained") {
+      if (!isInside(root, commonDir)) {
+        throw new GitRefused(`git refused: ${commonFile} points outside the repository to ${commonDir}; audit a fresh clone`);
+      }
+    } else if (kind === "linked") {
+      const expected = path.join(commonDir, "worktrees");
+      const parent = realOrNull(path.dirname(gitDir)) || path.dirname(gitDir);
+      if (!samePath(parent, expected)) {
+        throw new GitRefused(`git refused: ${commonFile} points to an unexpected common directory (${commonDir}); audit a fresh clone`);
+      }
+    } else if (!samePath(commonDir, gitDir) && !isInside(root, commonDir)) {
+      throw new GitRefused(`git refused: ${commonFile} points outside the repository to ${commonDir}; audit a fresh clone`);
+    }
+  }
+  const allowed = [...new Set([root, gitDir, commonDir])];
+  for (const dir of new Set([gitDir, commonDir])) {
+    const objects = path.join(dir, "objects");
+    const st = lstatOrNull(objects);
+    if (!st) continue;
+    const objectsReal = realOrNull(objects);
+    if (!objectsReal) throw new GitRefused(`git refused: ${objects} cannot be resolved; audit a fresh clone`);
+    let dirStat;
+    try { dirStat = fs.statSync(objectsReal); } catch (_) { dirStat = null; }
+    if (!dirStat || !dirStat.isDirectory()) throw new GitRefused(`git refused: ${objects} is not a directory; audit a fresh clone`);
+    if (!allowed.some((base) => isInside(base, objectsReal))) {
+      throw new GitRefused(`git refused: ${objects} points outside the repository; audit a fresh clone`);
+    }
+    checkAlternates(objectsReal, allowed);
+  }
+}
+
+/** Validate root/.git before any git read command on root. Refuses symlinks, escaping gitdirs, and alternates. */
+function validateGitEntry(root) {
+  const entry = path.join(root, ".git");
+  let st;
+  try { st = fs.lstatSync(entry); } catch (_) { return; }
+  if (st.isSymbolicLink()) throw new GitRefused(`git refused: ${entry} is a symbolic link; audit a fresh clone`);
+  let gitDir;
+  let kind = "contained";
+  if (st.isDirectory()) {
+    gitDir = realOrNull(entry);
+    if (!gitDir || !isInside(root, gitDir)) {
+      throw new GitRefused(`git refused: ${entry} is not contained in the repository; audit a fresh clone`);
+    }
+  } else if (st.isFile()) {
+    const target = readGitFile(entry);
+    const realTarget = realOrNull(path.resolve(root, target));
+    if (!realTarget) throw new GitRefused(`git refused: ${entry} points to a missing git directory (${target}); audit a fresh clone`);
+    let dst;
+    try { dst = fs.statSync(realTarget); } catch (_) { dst = null; }
+    if (!dst || !dst.isDirectory()) throw new GitRefused(`git refused: ${entry} does not point to a git directory (${target}); audit a fresh clone`);
+    gitDir = realTarget;
+    if (!isInside(root, gitDir)) {
+      if (hasLinkedBacklink(root, gitDir)) kind = "linked";
+      else if (hasSubmoduleWorktree(root, gitDir)) kind = "submodule";
+      else throw new GitRefused(`git refused: ${entry} points outside the repository to ${gitDir}; audit a fresh clone`);
+    }
+  } else {
+    throw new GitRefused(`git refused: ${entry} is not a directory or a regular file; audit a fresh clone`);
+  }
+  validateGitDir(root, gitDir, kind);
+}
+
+/** Validate a target that is a git directory itself (HEAD, objects, refs; no .git entry). */
+function validateGitDirTarget(real) {
+  const head = lstatOrNull(path.join(real, "HEAD"));
+  if (!head || head.isSymbolicLink() || !head.isFile()) return;
+  const objects = lstatOrNull(path.join(real, "objects"));
+  const refs = lstatOrNull(path.join(real, "refs"));
+  if (!objects || !refs) return;
+  validateGitDir(real, real, "contained");
+}
+
+/** The .git containment check, or null when there is no .git entry to validate. */
+function layoutRefusal(key) {
+  const real = realOrNull(key);
+  if (!real) return null;
+  let st;
+  try { st = fs.statSync(real); } catch (_) { return null; }
+  if (!st.isDirectory()) return null;
+  const root = discoveryRoot(real);
+  if (root) validateGitEntry(root);
+  else validateGitDirTarget(real);
+  return null;
 }
 
 /** The environment of a git process: `config` pairs appended to the GIT_CONFIG_COUNT entries of `base`. */
@@ -206,7 +480,12 @@ function prepare(repo) {
   // A directory that does not exist: the command fails, as without gitTarget.
   if (!fs.existsSync(key)) return FIXED_CONFIG;
   const base = configEnv(process.env, FIXED_CONFIG);
-  let result = worktreeRefusal(key, base);
+  let result = null;
+  try { layoutRefusal(key); } catch (error) {
+    if (!(error instanceof GitRefused)) throw error;
+    result = error;
+  }
+  if (!result) result = worktreeRefusal(key, base);
   if (!result) {
     try { result = [...FIXED_CONFIG, ...driverOverrides(key, base)]; } catch (error) {
       if (!(error instanceof GitRefused)) throw error;
