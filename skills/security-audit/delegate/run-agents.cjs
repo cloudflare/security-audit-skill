@@ -481,6 +481,14 @@ function killTree(child, platform = process.platform, spawn = childProcess.spawn
   try { child.kill("SIGKILL"); } catch { /* ended */ }
 }
 
+/** Agents running now. They are detached, so a signal to the runner does not reach them by itself. */
+const runningAgents = new Set();
+
+/** Stops every agent that is running now, with everything it started. */
+function stopRunningAgents() {
+    for (const child of runningAgents) killTree(child);
+}
+
 /** Why a run did not finish, or "": killed at the time limit, ended by a signal, or a nonzero exit status. */
 const unfinished = (run) => run.killed ? "was killed at the time limit" : run.signal ? `was ended by ${run.signal}` : run.code !== 0 ? `exited ${run.code}` : "";
 
@@ -513,6 +521,7 @@ async function runAgent(opts, prompt, rawFile) {
     if (!gateOpen) gateTimer = setTimeout(openGate, 5000);
     const stdio = [spec.stdin === undefined ? "ignore" : "pipe", opts.harness === "agy" ? "pipe" : out, err];
     const child = childProcess.spawn(cmd, args, { cwd: work, env: { ...process.env, ...(env || {}) }, stdio, detached: true });
+        runningAgents.add(child);
     let stdinError;
     if (child.stdin) {
       child.stdin.on("error", (error) => { stdinError = error.message; });
@@ -532,6 +541,7 @@ async function runAgent(opts, prompt, rawFile) {
     const done = (code) => {
       if (settled) return;
       settled = true;
+            runningAgents.delete(child);
       openGate();
       clearTimeout(timer);
       // No data event may write to `out` after it is closed: its descriptor number can then belong to another file.
@@ -640,7 +650,17 @@ async function runAll(opts) {
       if (!done) failed.push(name);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(opts.parallel, todo.length) }, worker));
+    // An interrupted runner stops its agents first: they are detached and would otherwise keep
+  // running, with no time limit, after the runner is gone (#301).
+  const onSignal = (signal) => { stopRunningAgents(); process.exit(signal === "SIGINT" ? 130 : 143); };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  try {
+    await Promise.all(Array.from({ length: Math.min(opts.parallel, todo.length) }, worker));
+  } finally {
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("SIGTERM", onSignal);
+  }
   log(opts, `${todo.length - failed.length} of ${todo.length} prompts have a reply${failed.length ? `; no reply: ${failed.join(", ")}` : ""}`);
   return failed.length ? EXIT.missing : 0;
 }
@@ -728,7 +748,7 @@ async function selfTest(opts) {
   if (!checkOpenCodeModel(opts)) return EXIT.selfTest;
   const probes = await startProbes(opts);
   // An interrupted self-test removes its canary file too.
-  const onSignal = (signal) => { probes.close(); process.exit(signal === "SIGINT" ? 130 : 143); };
+  const onSignal = (signal) => { stopRunningAgents(); probes.close(); process.exit(signal === "SIGINT" ? 130 : 143); };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   try {
@@ -824,4 +844,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, agyEffortArgs, agySettings, copilotMcpServers, firstErrorLine, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, probeFindings, promptFor, runAgent, stepLine };
+module.exports = { AGENT, EXIT, HARNESSES, READ_TOOLS, agentConfig, agyEffortArgs, agySettings, copilotMcpServers, firstErrorLine, forbidden, invalidReply, killTree, opencodeArgs, parseArgs, probeFindings, promptFor, runAgent, stepLine, stopRunningAgents };
