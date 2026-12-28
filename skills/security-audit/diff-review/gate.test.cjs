@@ -357,7 +357,7 @@ test("migrationPath: the name of a migration without its timestamp is the path o
       "repo/db/seeds/4_seed.sql", "repo/db/migrations/old_notes.sql", "repo/src/handler.js", "repo/apps/db/migrations/5_users.sql", "deps/dep.sql", "repo/db/migrations/6_dep.sql",
       "ctx/db/migrations/9_billing.sql", "repo/db/migrations/7_billing.sql", "repo/app/migrations/0004_session.py", "repo/db/migrations/8_nested.sql", "ctx/sql/nested.sql",
       "repo/db/migrations/10_plan.sql", "repo/drizzle/0000_plan.sql", "repo/db/migrations/12_flyway.sql", "repo/sql/V2__flyway.sql", "repo/db/migrations/2026_01_01_dated.sql",
-      "repo/db/migrations/13_flyway_r.sql", "repo/sql/R__flyway_r.sql", "repo/db/migrations/14_iso.sql", "repo/sql/20260101T120000_iso.sql", "repo/db/migrations/15_case.sql", "repo/sql/Case.sql", "repo/sql/oadmin_auth.sql", "repo/db/migrations/11_link.sql", "shut/db/x.sql"].forEach(put);
+      "repo/db/migrations/13_flyway_r.sql", "repo/sql/R__flyway_r.sql", "repo/db/migrations/14_iso.sql", "repo/sql/20260101T120000_iso.sql", "repo/db/migrations/15_case.sql", "repo/db/migrations/16_joined.sql", "repo/sql/002joined.sql", "repo/sql/Case.sql", "repo/sql/oadmin_auth.sql", "repo/db/migrations/11_link.sql", "shut/db/x.sql"].forEach(put);
     fs.mkdirSync(path.join(directory, "linked"));
     fs.mkdirSync(path.join(directory, "nested", "sql"), { recursive: true });
     fs.symlinkSync("target", path.join(directory, "linked", "link.sql"));
@@ -369,7 +369,7 @@ test("migrationPath: the name of a migration without its timestamp is the path o
     // Not one migration: the name stays as it is.
     for (const [name, why] of [["users.sql", "three migrations"], ["migrations/users.sql", "three directories end with it"], ["db/migrations/users.sql", "apps/db/migrations ends with it too"], ["other/migrations/admin_auth.sql", "another directory"],
       ["auth.sql", "only the timestamp can be missing"], ["notes.sql", "the prefix is not digits"], ["seed.sql", "not in a migrations directory"],
-      ["view.sql", "a file of the checkout has this exact name"], ["../admin_auth.sql", "outside the checkout"], ["plan.sql", "a numbered file in another directory fits too"], ["flyway.sql", "a file with another form of version fits too"], ["dated.sql", "another form of version"], ["flyway_r.sql", "a repeatable migration"], ["iso.sql", "a timestamp with T"], ["case.sql", "the same name in another case"], ["session.py", "not SQL: a common name of a module"], ["gone.sql", "no such file"], ["", "no name"]]) assert.equal(at(name), name, why);
+      ["view.sql", "a file of the checkout has this exact name"], ["../admin_auth.sql", "outside the checkout"], ["plan.sql", "a numbered file in another directory fits too"], ["flyway.sql", "a file with another form of version fits too"], ["dated.sql", "another form of version"], ["flyway_r.sql", "a repeatable migration"], ["iso.sql", "a timestamp with T"], ["case.sql", "the same name in another case"], ["joined.sql", "a version with no separator"], ["session.py", "not SQL: a common name of a module"], ["gone.sql", "no such file"], ["", "no name"]]) assert.equal(at(name), name, why);
     assert.equal(at("dep.sql", [path.join(directory, "deps")]), "dep.sql", "a file of a dependency source directory");
     assert.equal(at("dep.sql"), "db/migrations/6_dep.sql");
     assert.equal(at("billing.sql", [path.join(directory, "ctx")]), "billing.sql", "a context repository has a migration with this name too");

@@ -481,8 +481,8 @@ function repoIndex(root) {
   return index;
 }
 
-/** True when a citation of `name` can mean the file `base`: the same name in any case, also after a version (`1_`, `V2__`, `R__`, `20260101T120000_`). */
-const canMean = (base, name) => base.toLowerCase().endsWith(name.toLowerCase()) && /^([vur]?[\dtz_.-]*[_.-])?$/i.test(base.slice(0, -name.length));
+/** True when a citation of `name` can mean the file `base`: the same name in any case, also after a version (`1_`, `002`, `V2__`, `R__`, `20260101T120000_`). */
+const canMean = (base, name) => base.toLowerCase().endsWith(name.toLowerCase()) && /^(v?\d[\d_.-]*|[vur]?[\dtz_.-]*[_.-])?$/i.test(base.slice(0, -name.length));
 
 /**
  * The path in the checkout for a cited `file` that is the name of an SQL migration without its timestamp: `init.sql`,
