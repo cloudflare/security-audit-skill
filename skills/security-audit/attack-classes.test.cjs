@@ -318,3 +318,53 @@ test("the new More bullets reach their code and not look-alike code", () => {
   assert.ok(!has([{ path: "src/main/java/a/UserRepo.java", text: "class UserRepo { JdbcTemplate jdbcTemplate; User find(String id) { return jdbcTemplate.queryForObject(Q, UUID.fromString(id)); } }\n" }], "Template source from input"), "a JdbcTemplate repository");
   assert.ok(has([{ path: "web/app.py", text: "from flask import render_template_string\nfrom jinja2 import Template\ndef page(name):\n    return render_template_string('<h1>' + name + '</h1>')\n" }], "Template source from input"), "Flask render_template_string");
 });
+
+test("skill modules have no circular require dependencies", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = __dirname;
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".cjs") && !entry.name.endsWith(".test.cjs")) files.push(full);
+    }
+  };
+  walk(root);
+
+  const deps = new Map();
+  for (const file of files) {
+    const src = fs.readFileSync(file, "utf8");
+    const list = [];
+    for (const match of src.matchAll(/\brequire\(\s*["'](\.\.?\/[^"']+)["']\s*\)/g)) {
+      const target = path.resolve(path.dirname(file), match[1]);
+      if (fs.existsSync(target)) list.push(target);
+    }
+    deps.set(file, list);
+  }
+
+  const state = new Map();
+  const stack = [];
+  const cycles = [];
+  const visit = (file) => {
+    state.set(file, 1);
+    stack.push(file);
+    for (const dep of deps.get(file) || []) {
+      const s = state.get(dep);
+      if (s === 1) {
+        const cycle = stack.slice(stack.indexOf(dep)).concat(dep).map((f) => path.relative(root, f));
+        cycles.push(cycle.join(" -> "));
+      } else if (!s) {
+        visit(dep);
+      }
+    }
+    stack.pop();
+    state.set(file, 2);
+  };
+  for (const file of files) {
+    if (!state.get(file)) visit(file);
+  }
+  assert.deepEqual(cycles, []);
+});
+
