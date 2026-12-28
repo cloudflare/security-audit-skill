@@ -356,7 +356,7 @@ test("migrationPath: the name of a migration without its timestamp is the path o
     ["repo/db/migrations/20260101000000_admin_auth.sql", "repo/db/migrations/1_users.sql", "repo/other/migrations/2_users.sql", "repo/db/migrations/3_view.sql", "repo/db/queries/view.sql",
       "repo/db/seeds/4_seed.sql", "repo/db/migrations/old_notes.sql", "repo/src/handler.js", "repo/apps/db/migrations/5_users.sql", "deps/dep.sql", "repo/db/migrations/6_dep.sql",
       "ctx/db/migrations/9_billing.sql", "repo/db/migrations/7_billing.sql", "repo/app/migrations/0004_session.py", "repo/db/migrations/8_nested.sql", "ctx/sql/nested.sql",
-      "repo/db/migrations/10_plan.sql", "repo/drizzle/0000_plan.sql", "repo/db/migrations/11_link.sql", "shut/db/x.sql"].forEach(put);
+      "repo/db/migrations/10_plan.sql", "repo/drizzle/0000_plan.sql", "repo/db/migrations/12_flyway.sql", "repo/sql/V2__flyway.sql", "repo/db/migrations/2026_01_01_dated.sql", "repo/db/migrations/11_link.sql", "shut/db/x.sql"].forEach(put);
     fs.mkdirSync(path.join(directory, "linked"));
     fs.mkdirSync(path.join(directory, "nested", "sql"), { recursive: true });
     fs.symlinkSync("target", path.join(directory, "linked", "link.sql"));
@@ -369,7 +369,7 @@ test("migrationPath: the name of a migration without its timestamp is the path o
     // Not one migration: the name stays as it is.
     for (const [name, why] of [["users.sql", "three migrations"], ["migrations/users.sql", "three directories end with it"], ["other/migrations/admin_auth.sql", "another directory"],
       ["auth.sql", "only the timestamp can be missing"], ["notes.sql", "the prefix is not digits"], ["seed.sql", "not in a migrations directory"],
-      ["view.sql", "a file of the checkout has this exact name"], ["../admin_auth.sql", "outside the checkout"], ["plan.sql", "a numbered file in another directory fits too"], ["session.py", "not SQL: a common name of a module"], ["gone.sql", "no such file"], ["", "no name"]]) assert.equal(at(name), name, why);
+      ["view.sql", "a file of the checkout has this exact name"], ["../admin_auth.sql", "outside the checkout"], ["plan.sql", "a numbered file in another directory fits too"], ["flyway.sql", "a file with another form of version fits too"], ["dated.sql", "another form of version"], ["session.py", "not SQL: a common name of a module"], ["gone.sql", "no such file"], ["", "no name"]]) assert.equal(at(name), name, why);
     assert.equal(at("dep.sql", [path.join(directory, "deps")]), "dep.sql", "a file of a dependency source directory");
     assert.equal(at("dep.sql"), "db/migrations/6_dep.sql");
     assert.equal(at("billing.sql", [path.join(directory, "ctx")]), "billing.sql", "a context repository has a migration with this name too");
@@ -379,6 +379,7 @@ test("migrationPath: the name of a migration without its timestamp is the path o
     assert.equal(at("link.sql"), "db/migrations/11_link.sql");
     assert.equal(at("link.sql", [path.join(directory, "linked")]), "link.sql", "a link in a context repository");
     assert.equal(at("link.sql", [path.join(directory, "nested")]), "link.sql", "a link in a directory of a context repository");
+    assert.equal(at("admin_auth.sql", [path.join(directory, "nested")]), auth, "a link with another name");
     fs.chmodSync(path.join(directory, "shut", "db"), 0);
     try {
       if (process.getuid && process.getuid() !== 0) assert.equal(at("billing.sql", [path.join(directory, "shut")]), "billing.sql", "a directory that cannot be read");
@@ -396,7 +397,8 @@ test("migrationPath: the name of a migration without its timestamp is the path o
       assert.deepEqual([old.file, old.location, old.blocking], ["db/migrations/admin_auth.sql", "no-such-file", false], file);
     }
     for (const [entry, file, blocking] of [[{ path: "db/migrations/admin_auth.sql" }, "admin_auth.sql", false], [{ path: "other/migrations/2_admin_auth.sql" }, "admin_auth.sql", false],
-      [{ path: "src/handler.js", old_path: "db/migrations/admin_auth.sql" }, "admin_auth.sql", false], [{ path: "seeds/old_admin_auth.sql", old_path: null }, auth, true]]) {
+      [{ path: "src/handler.js", old_path: "db/migrations/admin_auth.sql" }, "admin_auth.sql", false], [{ path: "db/V2__admin_auth.sql" }, "admin_auth.sql", false], [{ path: "seeds/old_admin_auth.sql", old_path: null }, auth, true],
+      [{ path: auth, old_path: "db/migrations/1_admin_auth.sql" }, auth, true]]) {
       const [short] = evaluateFindings([finding({ file: "admin_auth.sql", line: 2 })], { repo }, { files: [...meta.files, { ...entry, ranges: [] }] }).findings;
       assert.deepEqual([short.file, short.blocking], [file, blocking], JSON.stringify(entry));
     }

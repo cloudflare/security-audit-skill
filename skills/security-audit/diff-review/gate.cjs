@@ -453,13 +453,14 @@ const IDENT_WINDOW = 40;
 const REPO_INDEX_FILES = 200000;
 const repoIndexes = new Map();
 
-/** The files of a checkout by base name, and their extensions. Symbolic links and .git/node_modules are not read. `complete` is false when the limit stopped the walk, a directory cannot be read, or an .sql file is a link. */
+/** The files of a checkout by base name, and their extensions. `links` has the base name of each link. Symbolic links and .git/node_modules are not read. `complete` is false when the limit stopped the walk, or a directory cannot be read. */
 function repoIndex(root) {
   if (repoIndexes.has(root)) return repoIndexes.get(root);
   const byName = new Map();
   const extensions = new Set();
   const stack = [""];
   let count = 0;
+  const links = [];
   let partial = false;
   while (stack.length && count < REPO_INDEX_FILES) {
     const rel = stack.pop();
@@ -468,45 +469,42 @@ function repoIndex(root) {
     for (const e of entries) {
       const child = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) { if (e.name !== ".git" && e.name !== "node_modules") stack.push(child); continue; }
-      if (!e.isFile()) { if (/\.sql$/i.test(e.name)) partial = true; continue; }
+      if (!e.isFile()) { links.push(e.name); continue; }
       count += 1;
       if (!byName.has(e.name)) byName.set(e.name, []);
       byName.get(e.name).push(child);
       extensions.add(path.extname(e.name).toLowerCase());
     }
   }
-  const index = { byName, extensions, complete: !stack.length && !partial };
+  const index = { byName, extensions, links, complete: !stack.length && !partial };
   repoIndexes.set(root, index);
   return index;
 }
 
-/** True when `base` is `<digits>_<name>`. */
-const isNumbered = (base, name) => base.endsWith(`_${name}`) && /^\d+$/.test(base.slice(0, -name.length - 1));
+/** True when a citation of `name` can mean the file `base`: the same name, also after a version (`1_`, `V2__`, `2026_01_01_`). */
+const canMean = (base, name) => base.endsWith(name) && /^(v?\d[\d_.-]*)?$/i.test(base.slice(0, -name.length));
 
 /**
  * The path in the checkout for a cited `file` that is the name of an SQL migration without its timestamp: `init.sql`,
  * or `db/migrations/init.sql`, for `db/migrations/20260101000000_init.sql`. Returns `file` unchanged when that is not
- * sure: `file` is in the checkout or in `sources`, a file of the checkout has that exact name, not exactly one numbered
- * file matches (in any directory, and that one must be in `migrations`),
- * a directory of `sources` has a file of either name in any place or cannot be read, or an index is not complete.
+ * sure: `file` is in the checkout or in `sources`; the checkout does not have exactly one file that the name can mean,
+ * or that one is not `migrations/<digits>_<name>`; a link, or a file of `sources`, can have that name; or a directory
+ * cannot be read or is too large for the index.
  * Each script calls it when it reads a citation, before it compares files (scope, sameDefect, fingerprint).
  */
 function migrationPath(repo, file, sources = []) {
   if (!/\.sql$/i.test(file) || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
   let indexes;
   try { indexes = [repo, ...sources].map((dir) => repoIndex(fs.realpathSync(dir))); } catch (error) { return file; }
-  if (!indexes.every((index) => index.complete)) return file;
   const cited = path.posix.normalize(file);
   const name = path.posix.basename(cited);
   const dir = path.posix.dirname(cited);
-  const numbered = (index) => [...index.byName].filter(([base]) => isNumbered(base, name)).flatMap(([, rels]) => rels);
-  const [own, ...others] = indexes;
-  if (others.some((index) => index.byName.has(name) || numbered(index).length)) return file;
-  if ((own.byName.get(name) || []).some((rel) => rel.endsWith(`/${cited}`))) return file;
-  const hits = numbered(own);
-  const same = hits.filter((rel) => path.posix.dirname(rel) === dir);
-  const found = same.length ? same : hits.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
-  return found.length === 1 && path.posix.basename(path.posix.dirname(found[0])) === "migrations" ? found[0] : file;
+  if (indexes.some((index) => !index.complete || index.links.some((base) => canMean(base, name)))) return file;
+  const [own, ...others] = indexes.map((index) => [...index.byName].filter(([base]) => canMean(base, name)).flatMap(([, rels]) => rels));
+  if (others.some((rels) => rels.length)) return file;
+  const same = own.filter((rel) => path.posix.dirname(rel) === dir);
+  const found = same.length ? same : own.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
+  return found.length === 1 && /(^|\/)migrations\/\d+_$/.test(found[0].slice(0, -name.length)) ? found[0] : file;
 }
 
 /**
@@ -607,10 +605,10 @@ function locate(finding, opts, meta) {
       || (opts.repo && resolveInRepo(opts.repo, file)));
     if (!known(finding.file) && known(stripped)) finding.file = stripped;
   }
-  // The citation can mean a file that the change deletes or moves: that path is not at head.
-  const name = path.posix.basename(finding.file);
-  const deleted = (f) => [f.path, f.old_path].some((p) => typeof p === "string" && !resolveInRepo(opts.repo, p)
-    && (path.posix.basename(p) === name || isNumbered(path.posix.basename(p), name)));
+  // The citation can mean a file that the change deletes or moves: that path is not at head. A new number is no move.
+  const matches = (p) => typeof p === "string" && canMean(path.posix.basename(p), path.posix.basename(finding.file));
+  const atHead = (p) => Boolean(resolveInRepo(opts.repo, p));
+  const deleted = (f) => !(matches(f.path) && atHead(f.path)) && [f.path, f.old_path].some((p) => matches(p) && !atHead(p));
   if (opts.repo && !(meta && Array.isArray(meta.files) && meta.files.some(deleted))) finding.file = migrationPath(opts.repo, finding.file);
   finding.location = "unchecked";
   if (opts.repo) {
