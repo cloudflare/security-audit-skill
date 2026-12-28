@@ -507,3 +507,51 @@ test("--also: merged report with zero reviewed source units keeps status incompl
   assert.equal(text.split("\n")[0], "# Security audit (INCOMPLETE) — 0 of 5 source units reviewed in 2 runs");
   assert.match(text, /No source unit was reviewed; source findings are unavailable\./);
 });
+
+test("round 2 closes a round-1 candidate (C-) when it answers no-defect", () => {
+  const cross = require("./cross-unit.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "final-c-"));
+  const repo = path.join(dir, "repo");
+  fs.mkdirSync(repo);
+  fs.writeFileSync(path.join(dir, "plan.json"), JSON.stringify({ units: [{ id: "u001", name: "a", files: [] }] }));
+  const reportFile = path.join(dir, "report", "findings.json");
+  fs.mkdirSync(path.join(dir, "report"), { recursive: true });
+  fs.writeFileSync(reportFile, JSON.stringify({
+    commit: "abc",
+    health: { model: "m/x", skill_version: "123", second_check: true },
+    summary: { units: { total: 1, reviewed: 1, failed: 0 } },
+    units: { failed: [] },
+    findings: [],
+  }));
+
+  const p1 = path.join(dir, "p1");
+  const r1 = path.join(dir, "r1");
+  const m1 = path.join(dir, "report", "round1");
+  fs.mkdirSync(r1, { recursive: true });
+  cross.writePackets(cross.parseArgs(["--report", reportFile, "--plan", path.join(dir, "plan.json"), "--out", p1, "--repo", repo]));
+  fs.writeFileSync(path.join(r1, "x001.json"), JSON.stringify({
+    resolutions: [{ id: "C-1", verdict: "unresolved", claim: "shared helper may skip check", decides: "whether caller validates" }],
+    groups: [],
+    findings: [],
+    notes: [],
+  }));
+  cross.mergeReplies(cross.parseArgs(["--report", reportFile, "--packets", p1, "--replies", r1, "--out", m1, "--repo", repo]));
+
+  const p2 = path.join(dir, "p2");
+  const r2 = path.join(dir, "r2");
+  const m2 = path.join(dir, "report", "round2");
+  fs.mkdirSync(r2, { recursive: true });
+  const m1File = path.join(m1, "cross-unit.json");
+  cross.writePackets(cross.parseArgs(["--report", reportFile, "--plan", path.join(dir, "plan.json"), "--out", p2, "--repo", repo, "--unresolved", m1File]));
+  fs.writeFileSync(path.join(r2, "x001.json"), JSON.stringify({
+    resolutions: [{ id: "C-1", verdict: "no-defect", claim: "shared helper may skip check", reason: "all callers validate before call" }],
+    groups: [],
+    findings: [],
+    notes: [],
+  }));
+  cross.mergeReplies(cross.parseArgs(["--report", reportFile, "--packets", p2, "--replies", r2, "--out", m2, "--repo", repo]));
+
+  const out = build({ out: dir });
+  assert.deepEqual(out.open, []);
+});
+

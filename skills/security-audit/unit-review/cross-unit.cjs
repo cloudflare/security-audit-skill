@@ -204,7 +204,8 @@ function unresolvedItems(items, previous) {
     else if (/^C-/.test(r.id)) {
       // C- ids of different prompts of the first round can be the same: number them again.
       const id = `C-${out.filter((item) => item.kind === "candidate").length + 1}`;
-      out.push({ id, kind: "candidate", sort: "", record: { id, claim: r.claim, earlier_round: earlier } });
+      const origin = r.origin || `${previous.kind || "round1"} ${r.id} ${r.packet || ""}`;
+      out.push({ id, kind: "candidate", sort: "", origin, record: { id, claim: r.claim, earlier_round: earlier } });
     }
   }
   // A note can be unresolved more than one time (one for each dropped candidate): keep one item for each id and claim.
@@ -1105,7 +1106,8 @@ function writePackets(opts) {
   groups.forEach((group, i) => {
     const name = `x${String(i + 1).padStart(3, "0")}`;
     fs.writeFileSync(path.join(opts.out, `${name}.md`), renderPacket(instructions, opts, report, plan, group, i, groups.length, context));
-    index.push({ name, items: group.map((item) => item.id) });
+    const origins = Object.fromEntries(group.filter((item) => item.origin).map((item) => [item.id, item.origin]));
+    index.push({ name, items: group.map((item) => item.id), ...(Object.keys(origins).length ? { origins } : {}) });
   });
   // With no item, one prompt still does steps 2 and 3 of a round; the reachability check has nothing to do.
   const reason = opts.advisories && !previous && !groups.length ? `0 advisories are items${advisories.left.length ? ` (${advisories.left.length} of dev dependencies or of low severity left out; --all-advisories takes them)` : ""}` : null;
@@ -1196,11 +1198,15 @@ function mergeReplies(opts) {
       const clean = cleanResolution(r, allowed);
       if (!clean) { rejected += 1; continue; }
       asked.delete(clean.id);
+      const origin = packet.origins && packet.origins[clean.id];
       // Each agent numbers its own candidates from 1: add the prompt, so that the ids of the pass are unique.
       if (/^C-/.test(clean.id)) clean.id = `${clean.id}-${packet.name}`;
-      result.resolutions.push({ ...clean, packet: packet.name });
+      result.resolutions.push({ ...clean, ...(origin ? { origin } : {}), packet: packet.name });
     }
-    for (const id of asked) if (!id.startsWith("N-")) result.resolutions.push({ id, verdict: "unanswered", packet: packet.name });
+    for (const id of asked) if (!id.startsWith("N-")) {
+      const origin = packet.origins && packet.origins[id];
+      result.resolutions.push({ id, verdict: "unanswered", ...(origin ? { origin } : {}), packet: packet.name });
+    }
     for (const g of (Array.isArray(reply.groups) ? reply.groups : []).slice(0, LIMITS.groups)) {
       if (!g || !Array.isArray(g.ids)) { rejected += 1; continue; }
       const ids = g.ids.filter((id) => typeof id === "string" && knownFindings.has(id));
