@@ -7,7 +7,7 @@ const test = require("node:test");
 
 const schema = require("./review-schema.json");
 const {
-  CHANGES, CHECK_MARKER, CONFIDENCES, checkLocation, EXIT_INCOMPLETE, EXIT_SECOND_CHECK, LIMITS, SEVERITIES, VERDICTS, OutputError, cleanText, dedupe, embeddedObjects, evaluate,
+  CHANGES, CHECK_MARKER, CONFIDENCES, checkLocation, migrationPath, EXIT_INCOMPLETE, EXIT_SECOND_CHECK, LIMITS, SEVERITIES, VERDICTS, OutputError, cleanText, dedupe, embeddedObjects, evaluate,
   extractReview, fingerprint, md, normaliseReview, packetData, parseArgs, readVerdicts, renderAnnotations, renderCheckPacket, renderCodeQuality,
   packetCoverage, renderMarkdown, renderSarif, resolveInRepo, resolveInSources,
 } = require("./gate.cjs");
@@ -346,6 +346,70 @@ test("checkLocation: ok, a line past the end, a missing path reference, an ident
     assert.equal(at({ path: "src/escape.js:10" }).status, "bad", "a reference through the link is not a file of the checkout");
     assert.equal(at({ file: "../outside.js" }).status, "bad");
     assert.equal(at({ file: "a/src/auth/guard.js" }).status, "ok", "the a/ prefix of a diff is accepted");
+  });
+});
+
+test("migrationPath: the name of a migration without its timestamp is the path of the one migration that it names", () => {
+  withDirectory((directory) => {
+    const repo = path.join(directory, "repo");
+    const put = (rel) => { fs.mkdirSync(path.dirname(path.join(directory, rel)), { recursive: true }); fs.writeFileSync(path.join(directory, rel), "one\ntwo\nthree\n"); };
+    ["repo/db/migrations/20260101000000_admin_auth.sql", "repo/db/migrations/1_users.sql", "repo/other/migrations/2_users.sql", "repo/db/migrations/3_view.sql", "repo/db/queries/view.sql",
+      "repo/db/seeds/4_seed.sql", "repo/db/migrations/old_notes.sql", "repo/src/handler.js", "repo/apps/db/migrations/5_users.sql", "deps/dep.sql", "repo/db/migrations/6_dep.sql",
+      "ctx/db/migrations/9_billing.sql", "repo/db/migrations/7_billing.sql", "repo/app/migrations/0004_session.py", "repo/db/migrations/8_nested.sql", "ctx/sql/nested.sql",
+      "repo/db/migrations/10_plan.sql", "repo/drizzle/0000_plan.sql", "repo/db/migrations/12_flyway.sql", "repo/sql/V2__flyway.sql", "repo/db/migrations/2026_01_01_dated.sql",
+      "repo/db/migrations/13_flyway_r.sql", "repo/sql/R__flyway_r.sql", "repo/db/migrations/14_iso.sql", "repo/sql/20260101T120000_iso.sql", "repo/db/migrations/15_case.sql", "repo/db/migrations/16_joined.sql", "repo/sql/002joined.sql", "repo/sql/Case.sql", "repo/sql/oadmin_auth.sql", "repo/db/migrations/11_link.sql", "shut/db/x.sql"].forEach(put);
+    fs.mkdirSync(path.join(directory, "linked"));
+    fs.mkdirSync(path.join(directory, "nested", "sql"), { recursive: true });
+    fs.symlinkSync("target", path.join(directory, "linked", "link.sql"));
+    fs.symlinkSync("target", path.join(directory, "nested", "sql", "link.sql"));
+    fs.writeFileSync(path.join(directory, "linked", "target"), "one\n");
+    const at = (file, sources) => migrationPath(repo, file, sources);
+    const auth = "db/migrations/20260101000000_admin_auth.sql";
+    for (const name of ["admin_auth.sql", "./admin_auth.sql", "migrations/admin_auth.sql", "db/migrations/admin_auth.sql", auth]) assert.equal(at(name), auth, name);
+    // Not one migration: the name stays as it is.
+    for (const [name, why] of [["users.sql", "three migrations"], ["migrations/users.sql", "three directories end with it"], ["db/migrations/users.sql", "apps/db/migrations ends with it too"], ["other/migrations/admin_auth.sql", "another directory"],
+      ["auth.sql", "only the timestamp can be missing"], ["notes.sql", "the prefix is not digits"], ["seed.sql", "not in a migrations directory"],
+      ["view.sql", "a file of the checkout has this exact name"], ["../admin_auth.sql", "outside the checkout"], ["plan.sql", "a numbered file in another directory fits too"], ["flyway.sql", "a file with another form of version fits too"], ["dated.sql", "another form of version"], ["flyway_r.sql", "a repeatable migration"], ["iso.sql", "a timestamp with T"], ["case.sql", "the same name in another case"], ["joined.sql", "a version with no separator"], ["session.py", "not SQL: a common name of a module"], ["gone.sql", "no such file"], ["", "no name"]]) assert.equal(at(name), name, why);
+    assert.equal(at("dep.sql", [path.join(directory, "deps")]), "dep.sql", "a file of a dependency source directory");
+    assert.equal(at("dep.sql"), "db/migrations/6_dep.sql");
+    assert.equal(at("billing.sql", [path.join(directory, "ctx")]), "billing.sql", "a context repository has a migration with this name too");
+    assert.equal(at("nested.sql", [path.join(directory, "ctx")]), "nested.sql", "a context repository has this exact name in a directory");
+    assert.equal(at("billing.sql", [path.join(directory, "deps")]), "db/migrations/7_billing.sql", "the sources have no such name");
+    assert.equal(at("billing.sql", [path.join(directory, "gone")]), "billing.sql", "nobody knows what a missing directory had");
+    assert.equal(at("link.sql"), "db/migrations/11_link.sql");
+    assert.equal(at("link.sql", [path.join(directory, "linked")]), "link.sql", "a link in a context repository");
+    assert.equal(at("link.sql", [path.join(directory, "nested")]), "link.sql", "a link in a directory of a context repository");
+    assert.equal(at("admin_auth.sql", [path.join(directory, "nested")]), auth, "a link with another name");
+    fs.chmodSync(path.join(directory, "shut", "db"), 0);
+    try {
+      if (process.getuid && process.getuid() !== 0) assert.equal(at("billing.sql", [path.join(directory, "shut")]), "billing.sql", "a directory that cannot be read");
+    } finally { fs.chmodSync(path.join(directory, "shut", "db"), 0o755); }
+    assert.equal(at(5), 5, "a report can hold a value that is not text");
+
+    // The gate of a diff: the finding blocks, and it is in the changed lines.
+    const meta = { files: [{ path: auth, ranges: [[1, 3]] }] };
+    const [gated] = evaluateFindings([finding({ file: "admin_auth.sql", line: 2 })], { repo }, meta).findings;
+    assert.deepEqual([gated.file, gated.location, gated.in_diff, gated.blocking], [auth, "ok", "hunk", true]);
+    // The change deletes db/migrations/admin_auth.sql: the finding stays at that path.
+    const deleted = { files: [...meta.files, { path: "db/migrations/admin_auth.sql", ranges: [] }] };
+    for (const file of ["db/migrations/admin_auth.sql", "a/db/migrations/admin_auth.sql"]) {
+      const [old] = evaluateFindings([finding({ file, line: 2 })], { repo }, deleted).findings;
+      assert.deepEqual([old.file, old.location, old.blocking], ["db/migrations/admin_auth.sql", "no-such-file", false], file);
+    }
+    for (const [entry, file, blocking] of [[{ path: "db/migrations/admin_auth.sql" }, "admin_auth.sql", false], [{ path: "other/migrations/2_admin_auth.sql" }, "admin_auth.sql", false],
+      [{ path: "src/handler.js", old_path: "db/migrations/admin_auth.sql" }, "admin_auth.sql", false], [{ path: "db/V2__admin_auth.sql" }, "admin_auth.sql", false], [{ path: "seeds/old_admin_auth.sql", old_path: null }, auth, true],
+      [{ path: auth, old_path: "db/migrations/1_admin_auth.sql" }, auth, true], [{ path: "src/handler.js", old_path: auth }, auth, true]]) {
+      const [short] = evaluateFindings([finding({ file: "admin_auth.sql", line: 2 })], { repo }, { files: [...meta.files, { ...entry, ranges: [] }] }).findings;
+      assert.deepEqual([short.file, short.blocking], [file, blocking], JSON.stringify(entry));
+    }
+
+    const check = (overrides) => checkLocation(repo, finding({ file: "src/handler.js", line: 1, title: "t", path: "", ...overrides })).status;
+    assert.equal(check({ file: "admin_auth.sql", line: 3 }), "ok");
+    assert.equal(check({ file: "admin_auth.sql", line: 4 }), "bad", "the line is checked in the migration");
+    assert.equal(check({ file: "users.sql" }), "bad");
+    assert.equal(check({ path: "src/handler.js:1 -> admin_auth.sql:3" }), "ok");
+    assert.equal(check({ path: "src/handler.js:1 -> admin_auth.sql:4" }), "bad");
+    assert.equal(check({ path: "src/handler.js:1 -> users.sql:1" }), "bad");
   });
 });
 

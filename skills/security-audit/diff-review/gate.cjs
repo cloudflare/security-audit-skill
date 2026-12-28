@@ -453,30 +453,57 @@ const IDENT_WINDOW = 40;
 const REPO_INDEX_FILES = 200000;
 const repoIndexes = new Map();
 
-/** The files of a checkout by base name, and their extensions. Symbolic links and .git/node_modules are not read. */
+/** The files of a checkout by base name, and their extensions. `links` has the base name of each link. Symbolic links and .git/node_modules are not read. `complete` is false when the limit stopped the walk, or a directory cannot be read. */
 function repoIndex(root) {
   if (repoIndexes.has(root)) return repoIndexes.get(root);
   const byName = new Map();
   const extensions = new Set();
   const stack = [""];
   let count = 0;
+  const links = [];
+  let partial = false;
   while (stack.length && count < REPO_INDEX_FILES) {
     const rel = stack.pop();
     let entries;
-    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (error) { continue; }
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (error) { partial = true; continue; }
     for (const e of entries) {
       const child = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) { if (e.name !== ".git" && e.name !== "node_modules") stack.push(child); continue; }
-      if (!e.isFile()) continue;
+      if (!e.isFile()) { links.push(e.name); continue; }
       count += 1;
       if (!byName.has(e.name)) byName.set(e.name, []);
       byName.get(e.name).push(child);
       extensions.add(path.extname(e.name).toLowerCase());
     }
   }
-  const index = { byName, extensions };
+  const index = { byName, extensions, links, complete: !stack.length && !partial };
   repoIndexes.set(root, index);
   return index;
+}
+
+/** True when a citation of `name` can mean the file `base`: the same name in any case, also after a version (`1_`, `002`, `V2__`, `R__`, `20260101T120000_`). */
+const canMean = (base, name) => base.toLowerCase().endsWith(name.toLowerCase()) && /^(v?\d[\d_.-]*|[vur]?[\dtz_.-]*[_.-])?$/i.test(base.slice(0, -name.length));
+
+/**
+ * The path in the checkout for a cited `file` that is the name of an SQL migration without its timestamp: `init.sql`,
+ * or `db/migrations/init.sql`, for `db/migrations/20260101000000_init.sql`. Returns `file` unchanged when that is not
+ * sure: `file` is in the checkout or in `sources`; the checkout does not have exactly one file that the name can mean,
+ * or that one is not `migrations/<digits>_<name>`; a link, or a file of `sources`, can have that name; or a directory
+ * cannot be read or is too large for the index.
+ * Each script calls it when it reads a citation, before it compares files (scope, sameDefect, fingerprint).
+ */
+function migrationPath(repo, file, sources = []) {
+  if (!/\.sql$/i.test(file) || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
+  let indexes;
+  try { indexes = [repo, ...sources].map((dir) => repoIndex(fs.realpathSync(dir))); } catch (error) { return file; }
+  const cited = path.posix.normalize(file);
+  const name = path.posix.basename(cited);
+  const dir = path.posix.dirname(cited);
+  if (indexes.some((index) => !index.complete || index.links.some((base) => canMean(base, name)))) return file;
+  const [own, ...others] = indexes.map((index) => [...index.byName].filter(([base]) => canMean(base, name)).flatMap(([, rels]) => rels));
+  if (others.some((rels) => rels.length)) return file;
+  const found = own.filter((rel) => dir === "." || `/${path.posix.dirname(rel)}`.endsWith(`/${dir}`));
+  return found.length === 1 && /(^|\/)migrations\/\d+_$/.test(found[0].slice(0, -name.length)) ? found[0] : file;
 }
 
 /**
@@ -484,7 +511,8 @@ function repoIndex(root) {
  * checkout (a symbolic link must not leave it), `line` must be in it, and each `file:line` reference in `path`
  * must name a file of the checkout and a line in it. A reference can be a base name or the end of a path
  * (`handler.ts:273`): it holds when one file of that name has the line. A token whose extension no file of the
- * checkout has is not a reference (`api.example.com:443`). An identifier in backticks in `title` or `path` must be
+ * checkout has is not a reference (`api.example.com:443`). Both can be the name of a migration without its timestamp
+ * (migrationPath). An identifier in backticks in `title` or `path` must be
  * in the cited file within IDENT_WINDOW lines of the cited line, or near a `path` reference; else it is a soft problem.
  * `sources` are dependency source and context directories: a file that is not in the checkout but is in one of them
  * is not a bad location. Its status is "dependency", with `source` the directory; its line is checked in that file.
@@ -494,7 +522,8 @@ function checkLocation(repo, finding, sources = []) {
   const problems = [];
   let bad = false;
   const fail = (text) => { bad = true; problems.push(text); };
-  const file = String(finding.file || "");
+  const cited = String(finding.file || "");
+  const file = finding.location === "in-context" ? cited : migrationPath(repo, cited, sources);
   const inRepo = resolveInRepo(repo, file) || resolveInRepo(repo, file.replace(/^[ab]\//, ""));
   const dep = inRepo ? null : resolveInSources(sources, file);
   const real = inRepo || (dep && dep.real);
@@ -538,6 +567,8 @@ function checkLocation(repo, finding, sources = []) {
       const r = d && resolveInSources(dep ? [dep.dir, ...sources] : sources, d);
       if (r) candidates.add(r.real);
     }
+    const migration = candidates.size ? null : resolveInRepo(repo, migrationPath(repo, ref, sources));
+    if (migration) candidates.add(migration);
     if (!candidates.size && !index.extensions.has(path.extname(ref).toLowerCase())) continue;
     if (!candidates.size) { fail(`path reference ${cleanText(label, 200)}: no such file in the checkout`); continue; }
     const fits = [...candidates].filter((c) => first >= 1 && last <= countLines(c));
@@ -573,6 +604,11 @@ function locate(finding, opts, meta) {
       || (opts.repo && resolveInRepo(opts.repo, file)));
     if (!known(finding.file) && known(stripped)) finding.file = stripped;
   }
+  // The citation can mean a file that the change deletes or moves: that path is not at head. A new number is no move.
+  const matches = (p) => typeof p === "string" && canMean(path.posix.basename(p), path.posix.basename(finding.file));
+  const atHead = (p) => Boolean(resolveInRepo(opts.repo, p));
+  const deleted = (f) => !(matches(f.path) && atHead(f.path)) && [f.path, f.old_path].some((p) => matches(p) && !atHead(p));
+  if (opts.repo && !(meta && Array.isArray(meta.files) && meta.files.some(deleted))) finding.file = migrationPath(opts.repo, finding.file);
   finding.location = "unchecked";
   if (opts.repo) {
     const real = resolveInRepo(opts.repo, finding.file);
@@ -1045,7 +1081,7 @@ function main(argv) {
 }
 
 module.exports = {
-  CHANGES, CHANGE_MARKER, CHECK_MARKER, CONFIDENCES, KNOWN_ID, PACKET_DATA_END, checkLocation, endMarker, EXIT_INCOMPLETE, EXIT_SECOND_CHECK, LIMITS, SEVERITIES, VERDICTS, OutputError, cleanText, decide, dedupe, embeddedObjects,
+  CHANGES, CHANGE_MARKER, CHECK_MARKER, CONFIDENCES, KNOWN_ID, PACKET_DATA_END, checkLocation, endMarker, migrationPath, EXIT_INCOMPLETE, EXIT_SECOND_CHECK, LIMITS, SEVERITIES, VERDICTS, OutputError, cleanText, decide, dedupe, embeddedObjects,
   REFUSAL, RESULT_FIELDS, copilotReply, evaluate, extractObject, extractReview, whyNoObject, fingerprint, isCopilotEvent, isOpencodeEvent, md, normaliseReview, opencodeReply, packetData, parseArgs, readVerdicts, renderAnnotations, renderCheckPacket,
   packetCoverage, renderCodeQuality, renderMarkdown, renderSarif, resolveInRepo, resolveInSources,
 };

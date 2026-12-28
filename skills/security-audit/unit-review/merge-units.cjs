@@ -307,6 +307,8 @@ function merge(opts) {
     reviews.forEach((review, n) => {
       rejected += review.rejected;
       if (review.notes) notes.push({ unit: n ? `${unit.id}` : unit.id, text: n ? `(pass ${n + 1}) ${review.notes}` : review.notes });
+      // Leads and open points too: a finding at the place of a lead answers it.
+      if (opts.repo) for (const x of [...review.findings, ...review.leads, ...review.open]) x.file = gate.migrationPath(opts.repo, x.file);
       for (const lead of review.leads) leads.push({ ...lead, unit: (plan.files[lead.file] || {}).unit || null });
       open.push(...review.open);
       for (const f of review.findings) {

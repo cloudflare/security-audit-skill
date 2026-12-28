@@ -214,7 +214,11 @@ test("--known puts earlier new findings in the index, and the merge drops a find
   const { dir, repo } = fixture();
   const earlier = path.join(dir, "earlier.json");
   const old = finding(undefined, "src/b.py", "high", { id: "X-0000000001", title: "Revoked grant still refreshes" });
-  fs.writeFileSync(earlier, JSON.stringify({ findings: [old], resolutions: [] }));
+  // An earlier merge without --repo kept the name of a migration as the agent cited it.
+  fs.mkdirSync(path.join(repo, "migrations"));
+  fs.writeFileSync(path.join(repo, "migrations", "20260101000000_init.sql"), "one\ntwo\n");
+  const table = finding(undefined, "init.sql", "high", { id: "X-0000000002", title: "Table without a policy" });
+  fs.writeFileSync(earlier, JSON.stringify({ findings: [old, table, { ...table, id: "X-0000000003", title: "In another repository", location: "in-context" }], resolutions: [] }));
   const out = path.join(dir, "x");
   writePackets(parseArgs(["--report", path.join(dir, "findings.json"), "--plan", path.join(dir, "plan.json"), "--out", out, "--repo", repo, "--known", earlier]));
   assert.match(fs.readFileSync(path.join(out, "x001.md"), "utf8"), /X-0000000001 high\/high/);
@@ -222,11 +226,11 @@ test("--known puts earlier new findings in the index, and the merge drops a find
   fs.mkdirSync(replies);
   const again = { ...old };
   delete again.id;
-  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [again] }));
+  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [again, { ...table, id: undefined }, { ...table, id: undefined, title: "In another repository" }] }));
   mergeReplies(parseArgs(["--report", path.join(dir, "findings.json"), "--packets", out, "--replies", replies, "--out", path.join(dir, "m"), "--repo", repo]));
   const result = JSON.parse(fs.readFileSync(path.join(dir, "m", "cross-unit.json"), "utf8"));
-  assert.equal(result.findings.length, 0);
-  assert.equal(result.summary.repeated, 1);
+  assert.deepEqual(result.findings.map((f) => [f.title, f.file]), [["In another repository", "migrations/20260101000000_init.sql"]], "the earlier one was in a context repository");
+  assert.equal(result.summary.repeated, 2);
 });
 
 test("round 2: a root-cause group may join findings of the unit review and of an earlier round; an unknown id is rejected; a group of round 1 is not repeated", () => {
@@ -790,6 +794,8 @@ test("scope: each pass prompt names the scope of the audit; the merge drops a ne
   const { dir, repo } = fixture();
   fs.mkdirSync(path.join(repo, "other"));
   fs.writeFileSync(path.join(repo, "other", "c.py"), "def c():\n    return 1\n");
+  fs.mkdirSync(path.join(repo, "src", "migrations"));
+  fs.writeFileSync(path.join(repo, "src", "migrations", "20260101000000_init.sql"), "one\ntwo\n");
   const report = JSON.parse(fs.readFileSync(path.join(dir, "findings.json"), "utf8"));
   report.scope = ["src"];
   fs.writeFileSync(path.join(dir, "findings.json"), JSON.stringify(report));
@@ -803,13 +809,14 @@ test("scope: each pass prompt names the scope of the audit; the merge drops a ne
   fs.mkdirSync(replies);
   const inside = finding(undefined, "src/b.py", "high", { title: "Revoked grant still refreshes" });
   const outside = finding(undefined, "other/c.py", "high", { title: "Debug route has no check" });
-  delete inside.id;
-  delete outside.id;
-  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [inside, outside] }));
+  // The name of a migration in the scope, without its directory and timestamp.
+  const migration = finding(undefined, "init.sql", "high", { title: "Table without a policy" });
+  for (const f of [inside, outside, migration]) delete f.id;
+  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [inside, outside, migration] }));
   const m = path.join(dir, "m");
   mergeReplies(parseArgs(["--report", path.join(dir, "findings.json"), "--packets", out, "--replies", replies, "--out", m, "--repo", repo, "--check-packets", path.join(dir, "check"), "--check-severity", "low"]));
   const result = JSON.parse(fs.readFileSync(path.join(m, "cross-unit.json"), "utf8"));
-  assert.deepEqual(result.findings.map((f) => f.file), ["src/b.py"]);
+  assert.deepEqual(result.findings.map((f) => f.file).sort(), ["src/b.py", "src/migrations/20260101000000_init.sql"]);
   assert.deepEqual(result.out_of_scope.map((f) => f.file), ["other/c.py"]);
   assert.equal(result.summary.out_of_scope, 1);
   assert.match(fs.readFileSync(path.join(m, "cross-unit.md"), "utf8"), /1 new finding is at a file outside the scope of the audit and is dropped/);

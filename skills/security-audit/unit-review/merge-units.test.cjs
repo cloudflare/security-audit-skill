@@ -116,6 +116,17 @@ test("a reply whose every finding fails the contract is not a review: the unit i
   assert.deepEqual(result.units.failed.map((u) => [u.id, u.reason]), [["u001", "every finding of the output (2) fails the output contract (another output schema: use the generic agent type and the prompt of the packet)"]]);
 });
 
+test("a finding that cites a migration without its timestamp gets the path of the migration, and is one finding with a full citation", () => {
+  const migration = "db/migrations/20260101000000_admin_auth.sql";
+  const repo = repoWith({ [migration]: "one\ntwo\nthree\n" });
+  const lead = (file, line) => ({ file, line, question: "Does the policy cover this?" });
+  const { result } = run(repo, { u001: { findings: [finding("admin_auth.sql", 2), finding(migration, 2, { title: "No owner check in admin_auth.sql" })], leads: [lead("admin_auth.sql", 2), lead("admin_auth.sql", 3000)],
+    open: [{ file: "admin_auth.sql", line: 1, claim: "The role is set", decides: "the gateway" }] } });
+  assert.deepEqual(result.findings.map((f) => [f.file, f.location, f.outside_unit]), [[migration, "ok", undefined]]);
+  assert.deepEqual(result.leads.map((l) => [l.file, l.line, l.unit]), [[migration, 3000, "u001"]], "the finding answers the first lead");
+  assert.deepEqual(result.open.map((o) => o.file), [migration]);
+});
+
 test("a finding in a file of another unit is kept and marked, and two reports of one place are one finding", () => {
   const repo = repoWith(FILES);
   const { result } = run(repo, {

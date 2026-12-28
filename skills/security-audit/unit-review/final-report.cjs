@@ -155,12 +155,17 @@ function build(opts) {
   const sources = [...new Set([...depsFiles.map((d) => d.sources && d.sources.dir),
     ...itemsFiles.flatMap((i) => (Array.isArray(i.context) ? i.context.map((c) => c && c.dir) : []))].filter((d) => typeof d === "string" && d))];
 
+  // A merge without --repo keeps the name of a migration as the agent cited it. The scope and sameDefect need its path.
+  // A finding in a context repository keeps its name.
+  if (opts.repo) for (const f of [...unit.data.findings, ...passes.flatMap((p) => p.data.findings)]) if (f.location !== "in-context") f.file = gate.migrationPath(opts.repo, f.file, sources);
+
   // One list; a finding that is one defect with a finding that is already in it (merge-units.cjs sameDefect) is joined to it.
   const all = [];
   const add = (f, step) => {
     const twin = all.find((g) => units.sameDefect(g, f));
     const entry = { id: f.id, step, severity: f.severity, confidence: f.confidence, title: f.title, file: f.file, line: f.line, category: f.category,
-      attacker: f.attacker, path: f.path, missing_control: f.missing_control, impact: f.impact, fix: f.fix, check: f.check || null, tracked: f.tracked || null, holds_if: f.holds_if || null };
+      attacker: f.attacker, path: f.path, missing_control: f.missing_control, impact: f.impact, fix: f.fix, check: f.check || null, tracked: f.tracked || null, holds_if: f.holds_if || null,
+      ...(f.location === "in-context" ? { location: f.location } : {}) };
     if (!twin) { all.push({ ...entry, also: [] }); return; }
     twin.also.push(`${entry.id} (${step})`);
     if (outranks(entry, twin)) Object.assign(twin, { ...entry, also: twin.also });
