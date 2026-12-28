@@ -349,3 +349,17 @@ test("the advice warns once for each part of the code that the checkout does not
   // Diff review reads one change, not the history.
   assert.deepEqual(checkoutWarnings(shallow, "change"), []);
 });
+
+test("only the path of a submodule counts as its directory, whatever the name or the path of the submodule holds", () => {
+  const modules = (dir) => `[submodule "pathfinder"]\n\tpath = ${dir}\n\turl = https://example.com/x.git\n`;
+  const present = advise(parseArgs(["--repo", repoWith({ ".gitmodules": modules("libs/x"), "libs/x/a.py": "a = 1\n" })])).execution;
+  assert.deepEqual(present.emptySubmodules, []);
+  assert.deepEqual(present.notes, []);
+  assert.notEqual(present.possible, false);
+  const spaced = advise(parseArgs(["--repo", repoWith({ ".gitmodules": modules("libs/my lib"), "libs/my lib/a.py": "a = 1\n" })])).execution;
+  assert.deepEqual(spaced.emptySubmodules, []);
+  // A submodule that is not checked out is still named, with its whole path.
+  const absent = advise(parseArgs(["--repo", repoWith({ ".gitmodules": modules("libs/my lib"), "a.py": "a = 1\n" })])).execution;
+  assert.deepEqual(absent.emptySubmodules, ["libs/my lib"]);
+  assert.equal(absent.possible, false);
+});
