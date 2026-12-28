@@ -895,6 +895,88 @@ test("exits 2 when a file argument cannot be read or written", () => {
   }
 });
 
+test("exits 2 when --repo is not the root of a checkout, and a finding of the review cannot pass", () => {
+  withDirectory((directory) => {
+    const repo = makeCheckout(directory);
+    fs.mkdirSync(path.join(repo, ".git"));
+    const root = fs.realpathSync(repo);
+    const worktree = path.join(repo, "worktree"); // inside the checkout: the nearest .git is the one that counts
+    fs.cpSync(path.join(repo, "src"), path.join(worktree, "src"), { recursive: true });
+    fs.writeFileSync(path.join(worktree, ".git"), "gitdir: ../repo/.git/worktrees/worktree\n");
+    fs.symlinkSync(repo, path.join(directory, "linked"));
+    fs.symlinkSync(path.join(repo, "src"), path.join(directory, "linked-src"));
+    const review = JSON.stringify({ findings: [finding()] });
+    const run = (args, input = review) => runCli(input, args);
+    const cases = [
+      [path.join(directory, "absent"), /^gate: cannot read --repo .*absent \(ENOENT\)\n/],
+      [path.join(repo, "src", "a.js"), /^gate: --repo is not a directory: .*a\.js\n/],
+      [path.join(repo, "src"), /^gate: --repo .*src is a directory inside the checkout .*, not its root: give the root, or a directory outside a checkout\n/],
+      [path.join(directory, "linked-src"), /^gate: --repo .*linked-src is a directory inside the checkout /],
+    ];
+    for (const [value, stderr] of cases) {
+      const result = run(["--repo", value]);
+      assert.equal(result.status, 2, value);
+      assert.match(result.stderr, stderr);
+    }
+    assert.ok(run(["--repo", path.join(repo, "src")]).stderr.includes(`inside the checkout ${root},`));
+    // A .git that is a link to a directory that is not there marks the root too.
+    fs.cpSync(path.join(repo, "src"), path.join(directory, "unmounted", "src"), { recursive: true });
+    fs.symlinkSync(path.join(directory, "absent"), path.join(directory, "unmounted", ".git"));
+    assert.equal(run(["--repo", path.join(directory, "unmounted", "src")]).status, 2);
+    // The comment says that the review is not complete, and no report of an earlier run stays.
+    const reports = ["--markdown", "{dir}/out.md", "--sarif", "{dir}/out.sarif", "--codequality", "{dir}/cq.json", "--json", "{dir}/out.json"];
+    const stale = { "out.md": "no blocking findings", "out.sarif": "{}", "cq.json": "[]", "out.json": "{}" };
+    const stopped = runCli(review, ["--repo", path.join(repo, "src"), ...reports], stale);
+    assert.equal(stopped.status, 2);
+    assert.match(stopped.read("out.md"), /^### Security review of this change: not completed\n/);
+    for (const name of ["out.sarif", "cq.json", "out.json"]) assert.equal(stopped.read(name), null, name);
+    // The argument is wrong also when the review has no finding.
+    assert.equal(run(["--repo", path.join(repo, "src")], "{\"findings\":[]}").status, 2);
+    // The root, a link to it, a worktree (its .git is a file), and no --repo: the finding blocks.
+    for (const args of [["--repo", repo], ["--repo", path.join(directory, "linked")], ["--repo", worktree], []]) {
+      const result = run(args);
+      assert.equal(result.status, 1, `${args.join(" ")}: ${result.stderr}`);
+    }
+    // A path that the reviewer made up still does not block.
+    assert.equal(run(["--repo", repo], JSON.stringify({ findings: [finding({ file: "nosuch.js" })] })).status, 0);
+  });
+});
+
+test("exits 2 when it cannot enter the --repo directory", { skip: process.platform === "win32" || process.getuid() === 0 }, () => {
+  withDirectory((directory) => {
+    const repo = makeCheckout(directory);
+    fs.chmodSync(repo, 0o600);
+    const result = runCli(JSON.stringify({ findings: [finding()] }), ["--repo", repo]);
+    fs.chmodSync(repo, 0o700);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /^gate: cannot read --repo .*repo \(EACCES\)\n/);
+  });
+});
+
+test("a copy of gate.cjs without the rest of the skill checks --repo", () => {
+  withDirectory((directory) => {
+    const repo = makeCheckout(directory);
+    fs.mkdirSync(path.join(repo, ".git"));
+    const alone = path.join(directory, "alone", "gate.cjs");
+    fs.mkdirSync(path.dirname(alone));
+    fs.copyFileSync(path.join(__dirname, "gate.cjs"), alone);
+    const input = path.join(directory, "review.json");
+    fs.writeFileSync(input, JSON.stringify({ findings: [finding()] }));
+    const run = (dir) => spawnSync(process.execPath, [alone, "--input", input, "--repo", dir], { encoding: "utf8" });
+    const blocked = run(repo);
+    assert.equal(blocked.status, 1, blocked.stderr);
+    assert.match(blocked.stdout + blocked.stderr, /1 finding, 1 blocking/);
+    assert.equal(run(path.join(repo, "src")).status, 2);
+  });
+});
+
+test("accepts a --repo with no git repository in it or above it", (t) => {
+  withDirectory((directory) => {
+    if (spawnSync("git", ["rev-parse", "--git-dir"], { cwd: directory }).status === 0) { t.skip("the temporary directory is in a git repository"); return; }
+    assert.equal(runCli(JSON.stringify({ findings: [finding()] }), ["--repo", makeCheckout(directory)]).status, 1);
+  });
+});
+
 test("rejects a meta file that holds a JSON array", () => {
   const result = runCli("{\"findings\":[]}", ["--meta", "{dir}/meta.json"], { "meta.json": "[]" });
   assert.equal(result.status, 2);
