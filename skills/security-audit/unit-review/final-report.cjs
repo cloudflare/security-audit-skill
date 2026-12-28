@@ -30,6 +30,7 @@
  * Exit status: 0 the audit is complete. 3 the report is written, and it names gaps (units not reviewed, steps not
  * run, prompts without a reply, findings without a second check, by step, a lockfile that the dependency check could
  * not read, code that the checkout does not hold: plan.json `checkout`, except a shallow clone, which is a note). 2 bad arguments, or no merged unit review in --out.
+ * A second pass of the units that is not complete (merge-units.cjs, exit status 3) is a gap too.
  * The variant search is a gap when it did not run and a finding needs it (UNIT-REVIEW.md, `Variant search`: a confirmed
  * finding of medium or above, or an unchecked high or critical one). Else a step that did not run is listed as "not run".
  * A step whose script ran and wrote no prompt (its items.json has no packets) is listed as "ran, nothing to do", with
@@ -230,6 +231,7 @@ function build(opts) {
   const checked = Boolean(health.second_check) || all.some((f) => f.check);
   const gaps = [];
   if (unit.data.summary.units.failed) gaps.push(`${unit.data.summary.units.failed} units were not reviewed: ${(unit.data.units.failed || []).map((u) => u.id).join(", ")}.`);
+  gaps.push(...units.secondPassGaps(unit.data.units || {}));
   if (health.version_mismatch) gaps.push("The packets were planned with another version of the skill than the merge.");
   if (health.thin) gaps.push(`${health.thin_units} reviewers wrote almost nothing: check the model and the prompt.`);
   // Each finding of each step gets the second check (UNIT-REVIEW.md, `Second check of new findings`).
