@@ -214,7 +214,11 @@ test("--known puts earlier new findings in the index, and the merge drops a find
   const { dir, repo } = fixture();
   const earlier = path.join(dir, "earlier.json");
   const old = finding(undefined, "src/b.py", "high", { id: "X-0000000001", title: "Revoked grant still refreshes" });
-  fs.writeFileSync(earlier, JSON.stringify({ findings: [old], resolutions: [] }));
+  // An earlier merge without --repo kept the name of a migration as the agent cited it.
+  fs.mkdirSync(path.join(repo, "migrations"));
+  fs.writeFileSync(path.join(repo, "migrations", "20260101000000_init.sql"), "one\ntwo\n");
+  const table = finding(undefined, "init.sql", "high", { id: "X-0000000002", title: "Table without a policy" });
+  fs.writeFileSync(earlier, JSON.stringify({ findings: [old, table], resolutions: [] }));
   const out = path.join(dir, "x");
   writePackets(parseArgs(["--report", path.join(dir, "findings.json"), "--plan", path.join(dir, "plan.json"), "--out", out, "--repo", repo, "--known", earlier]));
   assert.match(fs.readFileSync(path.join(out, "x001.md"), "utf8"), /X-0000000001 high\/high/);
@@ -222,11 +226,11 @@ test("--known puts earlier new findings in the index, and the merge drops a find
   fs.mkdirSync(replies);
   const again = { ...old };
   delete again.id;
-  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [again] }));
+  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [again, { ...table, id: undefined }] }));
   mergeReplies(parseArgs(["--report", path.join(dir, "findings.json"), "--packets", out, "--replies", replies, "--out", path.join(dir, "m"), "--repo", repo]));
   const result = JSON.parse(fs.readFileSync(path.join(dir, "m", "cross-unit.json"), "utf8"));
   assert.equal(result.findings.length, 0);
-  assert.equal(result.summary.repeated, 1);
+  assert.equal(result.summary.repeated, 2);
 });
 
 test("round 2: a root-cause group may join findings of the unit review and of an earlier round; an unknown id is rejected; a group of round 1 is not repeated", () => {

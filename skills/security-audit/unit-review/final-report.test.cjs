@@ -99,9 +99,9 @@ test("--repo: each finding gets a location check; a bad one stays in the list, h
   assert.doesNotMatch(render(plain), /Location check/);
 });
 
-test("--repo: a migration cited without its timestamp is not a gap, is in the scope of its path, and is one finding with a full citation", () => {
+test("--repo: a migration cited without its timestamp is in the scope of its path, is one finding with a full citation, and has a good location", () => {
   const migration = "db/migrations/20260101000000_admin_auth.sql";
-  const dir = audit({ passes: [["", { kind: "round1", findings: [f("X-2", "admin_auth.sql", 2, "medium", checked), f("X-3", migration, 2, "low")], resolutions: [], missing: [] }]] });
+  const dir = audit({ passes: [["", { kind: "round1", findings: [f("X-2", "admin_auth.sql", 2, "medium", checked), f("X-3", migration, 2, "low"), f("X-4", "admin_auth.sql", 2, "low", { ...checked, title: "In another repository", location: "in-context" })], resolutions: [], missing: [] }]] });
   const repo = path.join(dir, "checkout");
   for (const [file, lines] of [["src/a.py", 20], [migration, 3]]) {
     fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
@@ -110,9 +110,9 @@ test("--repo: a migration cited without its timestamp is not a gap, is in the sc
   const file = path.join(dir, "report", "findings.json");
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), scope: ["src", "db"] }));
   const r = build({ out: dir, repo });
-  assert.deepEqual(r.findings.map((x) => [x.id, x.file, x.location_check.status, x.also]), [["F-1", "src/a.py", "ok", []], ["X-2", migration, "ok", ["X-3 (cross-unit pass)"]]]);
+  assert.deepEqual(r.findings.map((x) => [x.id, x.file, x.location_check.status, x.also]), [["F-1", "src/a.py", "ok", []], ["X-2", migration, "ok", ["X-3 (cross-unit pass)"]], ["X-4", "admin_auth.sql", "bad", []]], "X-4: the context repository is gone");
   assert.equal(r.scope.out_of_scope, 0);
-  assert.deepEqual(r.gaps, []);
+  assert.deepEqual(r.gaps, ["1 finding cites a file or line that does not exist."]);
 });
 
 test("gaps: a unit without review and a missing cross-unit pass make the report INCOMPLETE", () => {

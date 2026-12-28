@@ -1239,7 +1239,7 @@ function mergeReplies(opts) {
   result.out_of_scope = result.findings.filter((f) => outOfScope(f, scope, contexts)).map((f) => ({ file: f.file, line: f.line, severity: f.severity, title: f.title, packet: f.packet }));
   result.findings = result.findings.filter((f) => !outOfScope(f, scope, contexts));
   // A finding that an earlier round or pass already gave is not new.
-  const seenKey = new Set(earlier.map((f) => gate.fingerprint(f)));
+  const seenKey = new Set(earlier.map((f) => gate.fingerprint(opts.repo ? { ...f, file: gate.migrationPath(opts.repo, f.file, contexts) } : f)));
   const repeated = result.findings.filter((f) => seenKey.has(gate.fingerprint(f)));
   result.findings = result.findings.filter((f) => !seenKey.has(gate.fingerprint(f)));
   // Two agents can report one defect with other words: one finding for each defect (merge-units.cjs sameDefect), with the higher severity.

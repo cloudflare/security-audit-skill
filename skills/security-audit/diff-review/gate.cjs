@@ -453,7 +453,7 @@ const IDENT_WINDOW = 40;
 const REPO_INDEX_FILES = 200000;
 const repoIndexes = new Map();
 
-/** The files of a checkout by base name, and their extensions. Symbolic links and .git/node_modules are not read. */
+/** The files of a checkout by base name, and their extensions. Symbolic links and .git/node_modules are not read. `complete` is false when the limit stopped the walk. */
 function repoIndex(root) {
   if (repoIndexes.has(root)) return repoIndexes.get(root);
   const byName = new Map();
@@ -474,34 +474,39 @@ function repoIndex(root) {
       extensions.add(path.extname(e.name).toLowerCase());
     }
   }
-  const index = { byName, extensions };
+  const index = { byName, extensions, complete: !stack.length };
   repoIndexes.set(root, index);
   return index;
 }
 
-/**
- * The path in the checkout for a cited `file` that is the name of a migration without its timestamp: `init.sql`, or
- * `db/migrations/init.sql`, for `db/migrations/20260101000000_init.sql`. Exactly one file `<digits>_<name>` in a
- * directory `migrations` must match; a directory that is the same is before one that only ends with the cited one.
- * Returns `file` unchanged in each other case, also when `file` is in the checkout or in `sources`, or when a file of
- * the checkout has that exact name. A merge calls it before it compares files (scope, sameDefect).
- */
-function migrationPath(repo, file, sources = []) {
-  if (typeof file !== "string" || !file || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
-  let root;
-  try { root = fs.realpathSync(repo); } catch (error) { return file; }
-  const { byName } = repoIndex(root);
-  const cited = path.posix.normalize(file);
+/** The files `<digits>_<name>` in a directory `migrations` of `root` that a cited `<name>.sql` or `<dir>/<name>.sql` can mean. */
+function migrationsNamed(root, cited) {
   const name = path.posix.basename(cited);
   const dir = path.posix.dirname(cited);
-  if ((byName.get(name) || []).some((rel) => rel === cited || rel.endsWith(`/${cited}`))) return file;
   const hits = [];
-  for (const [base, rels] of byName) {
+  for (const [base, rels] of repoIndex(root).byName) {
     if (base.endsWith(`_${name}`) && /^\d+$/.test(base.slice(0, -name.length - 1))) hits.push(...rels.filter((rel) => path.posix.basename(path.posix.dirname(rel)) === "migrations"));
   }
   const same = hits.filter((rel) => path.posix.dirname(rel) === dir);
-  const found = same.length ? same : hits.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
-  return found.length === 1 ? found[0] : file;
+  return same.length ? same : hits.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
+}
+
+/**
+ * The path in the checkout for a cited `file` that is the name of an SQL migration without its timestamp: `init.sql`,
+ * or `db/migrations/init.sql`, for `db/migrations/20260101000000_init.sql`. Returns `file` unchanged when that is not
+ * sure: `file` is in the checkout or in `sources`, a file of the checkout has that exact name, no migration or more
+ * than one matches, a migration in `sources` matches too, or the checkout has more files than the index holds.
+ * Each script calls it when it reads a citation, before it compares files (scope, sameDefect, fingerprint).
+ */
+function migrationPath(repo, file, sources = []) {
+  if (typeof file !== "string" || !/\.sql$/i.test(file) || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
+  const roots = [];
+  for (const dir of [repo, ...sources]) { try { roots.push(fs.realpathSync(dir)); } catch (error) { if (dir === repo) return file; } }
+  if (!roots.every((root) => repoIndex(root).complete)) return file;
+  const cited = path.posix.normalize(file);
+  if ((repoIndex(roots[0]).byName.get(path.posix.basename(cited)) || []).some((rel) => rel === cited || rel.endsWith(`/${cited}`))) return file;
+  const [own, ...others] = roots.map((root) => migrationsNamed(root, cited));
+  return own.length === 1 && !others.some((hits) => hits.length) ? own[0] : file;
 }
 
 /**
@@ -520,7 +525,8 @@ function checkLocation(repo, finding, sources = []) {
   const problems = [];
   let bad = false;
   const fail = (text) => { bad = true; problems.push(text); };
-  const file = migrationPath(repo, String(finding.file || ""), sources);
+  const cited = String(finding.file || "");
+  const file = finding.location === "in-context" ? cited : migrationPath(repo, cited, sources);
   const inRepo = resolveInRepo(repo, file) || resolveInRepo(repo, file.replace(/^[ab]\//, ""));
   const dep = inRepo ? null : resolveInSources(sources, file);
   const real = inRepo || (dep && dep.real);
@@ -564,7 +570,7 @@ function checkLocation(repo, finding, sources = []) {
       const r = d && resolveInSources(dep ? [dep.dir, ...sources] : sources, d);
       if (r) candidates.add(r.real);
     }
-    const migration = candidates.size ? null : resolveInRepo(repo, migrationPath(repo, ref));
+    const migration = candidates.size ? null : resolveInRepo(repo, migrationPath(repo, ref, sources));
     if (migration) candidates.add(migration);
     if (!candidates.size && !index.extensions.has(path.extname(ref).toLowerCase())) continue;
     if (!candidates.size) { fail(`path reference ${cleanText(label, 200)}: no such file in the checkout`); continue; }
@@ -594,6 +600,7 @@ function checkLocation(repo, finding, sources = []) {
 }
 
 function locate(finding, opts, meta) {
+  if (opts.repo) finding.file = migrationPath(opts.repo, finding.file);
   // The diff shows paths as a/<path> and b/<path>; accept a path that kept the prefix.
   const stripped = finding.file.replace(/^[ab]\//, "");
   if (stripped !== finding.file) {
