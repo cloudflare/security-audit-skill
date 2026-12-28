@@ -5,7 +5,7 @@ const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
 const test = require("node:test");
 
-const { DATA_MARKER, EXIT_NOTHING_TO_REVIEW, THREAT_MODEL_PATHS, blobId, build, inScope, scopeText, makeUnits, parseArgs, roleOfPath } = require("./plan-units.cjs");
+const { DATA_MARKER, EXIT_NOTHING_TO_REVIEW, THREAT_MODEL_PATHS, blobId, build, checkoutGaps, inScope, scopeText, makeUnits, parseArgs, roleOfPath } = require("./plan-units.cjs");
 
 const scriptPath = path.join(__dirname, "plan-units.cjs");
 const MODEL = [
@@ -228,6 +228,78 @@ test("an incremental audit has the scope of its baseline unless the command line
   assert.deepEqual(plan(repo, { baseline }).plan.scope, ["lib"]);
   fs.writeFileSync(baseline, JSON.stringify({ commit: first.plan.commit, scope: "lib", files: first.plan.files }));
   assert.deepEqual(plan(repo, { baseline }).plan.scope, []);
+});
+
+test("a --scope that matches no file is an error, also beside one that matches", () => {
+  const repo = repoWith({ "src/a.py": "a = 1\n", "api/b.py": "b = 1\n", "docs/x.md": "# x\n", ".gitignore": "ign/\n", "caf\u00e9/c.py": "c = 1\n" });
+  fs.mkdirSync(path.join(repo, "ign"));
+  fs.writeFileSync(path.join(repo, "ign", "d.py"), "d = 1\n");
+  for (const wrong of ["apii", "src/*", "ap", path.join(repo, "api"), "ign", "../api"]) {
+    for (const scope of [["src", wrong], [wrong]]) {
+      assert.throws(() => plan(repo, { scope }), (error) => error.message.startsWith(`--scope ${JSON.stringify(wrong)} matches no file of the repository`), scope.join(" "));
+    }
+  }
+  assert.throws(() => plan(repo, { scope: ["x", "src", "y"] }), /^Error: --scope "x", "y" match no file/);
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "plan-out-")), "plan");
+  const run = spawnSync(process.execPath, [scriptPath, "--repo", repo, "--out", out, "--scope", "src", "--scope", "apii"], { encoding: "utf8", timeout: 20000 });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /^plan-units: --scope "apii" matches no file of the repository/m);
+  assert.equal(fs.existsSync(out), false);
+  // Each of these names files of the repository.
+  const files = (scope, dir = repo) => Object.keys(plan(dir, { scope }).plan.files).sort();
+  for (const scope of ["./src", "src/", "src/a.py"]) assert.deepEqual(files([scope, "api"]), ["api/b.py", "src/a.py"], scope);
+  assert.deepEqual(files(["caf\u00e9"]), ["caf\u00e9/c.py"]);
+  // A path whose files are all skipped is a path that exists. So is one whose files are all excluded.
+  assert.deepEqual([files(["docs"]), files(["src", "docs"])], [[], ["src/a.py"]]);
+  assert.deepEqual(plan(repo, { scope: ["src", "api"], exclude: ["api", "nosuch"] }).plan.checkout, undefined);
+  // git lists a submodule, and a file that was deleted without `git add`. A sparse checkout leaves out a file that exists.
+  const listed = repoWith({ "src/a.py": "a = 1\n", "old/b.py": "b = 1\n", "far/c.py": "c = 1\n" });
+  const git = (...args) => execFileSync("git", ["-C", listed, ...args], { stdio: "ignore" });
+  git("update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},vendor/sub`);
+  fs.mkdirSync(path.join(listed, "vendor", "sub"), { recursive: true });
+  git("update-index", "--skip-worktree", "far/c.py");
+  for (const dir of ["old", "far"]) fs.rmSync(path.join(listed, dir), { recursive: true });
+  for (const wrong of ["old", "vendor/sub", "vendor"]) assert.throws(() => plan(listed, { scope: ["src", wrong] }), new RegExp(`"${wrong}" matches no file`));
+  assert.deepEqual(plan(listed, { scope: ["src", "far"] }).plan.checkout, { sparse: 1 });
+  // A link to a directory: its files are not read.
+  fs.symlinkSync("src", path.join(listed, "current"));
+  git("add", "current");
+  assert.throws(() => plan(listed, { scope: ["src", "current"], skipSymlinks: true }), /"current" matches no file/);
+  // A link whose target is not here is a file of the repository that no unit reads.
+  fs.symlinkSync("absent", path.join(listed, "dangling"));
+  git("add", "dangling");
+  assert.deepEqual(plan(listed, { scope: ["src", "dangling"], skipSymlinks: true }).plan.skipped["symbolic link"].files, ["dangling"]);
+  // A directory that the user cannot enter holds files: they are skipped, as in a plan of the whole repository.
+  if (process.platform !== "win32" && process.getuid() !== 0) {
+    const locked = repoWith({ "src/a.py": "a = 1\n", "private/b.py": "b = 1\n" });
+    fs.chmodSync(path.join(locked, "private"), 0o000);
+    try { assert.deepEqual(plan(locked, { scope: ["src", "private"] }).plan.skipped["not readable"].files, ["private/b.py"]); } finally { fs.chmodSync(path.join(locked, "private"), 0o700); }
+  }
+  // Without git, the files are those of the walk.
+  const walked = repoWith({ "src/a.py": "a = 1\n", "api/b.py": "b = 1\n" }, { git: false });
+  assert.deepEqual(files(["src"], walked), ["src/a.py"]);
+  assert.throws(() => plan(walked, { scope: ["src", "apii"] }), /"apii" matches no file/);
+});
+
+test("a path of the scope of the baseline that matches no file any more is a gap, not an error", () => {
+  const repo = repoWith({ "lib/one.py": "a = 1\n", "deps/two.py": "b = 1\n" });
+  const baseline = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "plan-base-")), "baseline.json");
+  const withScope = (scope) => { fs.writeFileSync(baseline, JSON.stringify({ scope, threat_model: null, files: {} })); return plan(repo, { baseline }).plan; };
+  const gone = withScope(["lib", "old", "!nosuch"]);
+  assert.deepEqual([gone.scope, Object.keys(gone.files), gone.checkout], [["lib", "old", "!nosuch"], ["lib/one.py"], { unmatched_scope: ["old"] }]);
+  assert.deepEqual(checkoutGaps(gone.checkout), ["1 path of the scope of the last audit matches no file: `old`. No unit reads code that moved out of the scope. Plan again in a new output directory, and give the whole scope: each --scope, with the new path, and each --exclude."]);
+  assert.equal(withScope(["lib"]).checkout, undefined);
+  fs.rmSync(path.join(repo, "deps"), { recursive: true });
+  assert.deepEqual(withScope(["lib", "deps"]).checkout, { unmatched_scope: ["deps"] }, "git still lists a file that was deleted without `git add`");
+  fs.writeFileSync(path.join(repo, "deps"), "a file in place of the directory\n");
+  assert.deepEqual(withScope(["lib", "deps/two.py"]).checkout, { unmatched_scope: ["deps/two.py"] });
+  // The scope of a baseline is input data: it cannot end the code span. A long list is cut.
+  assert.match(checkoutGaps(withScope(["lib", "a`<b>\u202e"]).checkout)[0], /: `a'<b>`\. /);
+  assert.match(checkoutGaps(withScope(["a", "b", "c", "d", "e", "f"]).checkout)[0], /^6 paths of the scope of the last audit match no file: `a`, `b`, `c`, `d`, `e`, and more in plan\.json\. /);
+  withScope(["old"]);
+  const run = spawnSync(process.execPath, [scriptPath, "--repo", repo, "--out", path.dirname(baseline), "--baseline", baseline], { encoding: "utf8", timeout: 20000 });
+  assert.equal(run.status, EXIT_NOTHING_TO_REVIEW);
+  assert.match(run.stdout, /^checkout: 1 path of the scope of the last audit matches no file: `old`\./m);
 });
 
 test("the files that an audit wrote into the checkout are not planned", () => {

@@ -108,10 +108,11 @@ test("gaps: a unit without review and a missing cross-unit pass make the report 
 
 test("gaps: the code that the checkout does not hold (findings.json `checkout`, from plan.json) makes the report INCOMPLETE; a shallow clone is a note, not a gap", () => {
   const round1 = ["", { kind: "round1", findings: [], resolutions: [], missing: [] }];
-  const r = build({ out: audit({ passes: [round1], checkout: { sparse: 1, lfs_pointers: 2, shallow: true } }) });
+  const r = build({ out: audit({ passes: [round1], checkout: { sparse: 1, lfs_pointers: 2, unmatched_scope: ["old"], shallow: true } }) });
   assert.deepEqual(r.gaps, [
     "1 tracked file is not in the worktree (sparse checkout): no unit reads it.",
     "2 files are Git LFS pointers, not the content: no unit reads them.",
+    "1 path of the scope of the last audit matches no file: `old`. No unit reads code that moved out of the scope. Plan again in a new output directory, and give the whole scope: each --scope, with the new path, and each --exclude.",
   ]);
   assert.equal(r.status, "incomplete");
   assert.match(render(r), /## Gaps\n\n- 1 tracked file is not in the worktree \(sparse checkout\)/);

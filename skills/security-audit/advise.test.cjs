@@ -219,6 +219,12 @@ test("route configuration outside the effective scope adds no route and no entry
   }
 });
 
+test("a --scope that matches no file is an error", () => {
+  const repo = repoWith({ "src/a.py": "X = 1\n" });
+  assert.throws(() => advise(parseArgs(["--repo", repo, "--scope", "src", "--scope", "apii"])), /--scope "apii" matches no file/);
+  assert.ok(advise(parseArgs(["--repo", repo, "--request", "change", "--scope", "deleted"])).steps.length, "the change under review can delete the path");
+});
+
 test("--scope . keeps the filter that skips dependencies and fixtures", () => {
   const repo = repoWith({ "src/a.py": "X = 1\n", "node_modules/dep/nginx.conf": NGINX, "fixtures/nginx.conf": NGINX });
   assert.equal(advise(parseArgs(["--repo", repo, "--scope", "."])).signals.configRoutes, 0, "`.` is the whole repository, not a named path");
