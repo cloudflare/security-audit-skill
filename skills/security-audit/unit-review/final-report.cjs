@@ -218,7 +218,7 @@ function build(opts) {
   };
   for (const p of [...passes].sort((a, b) => depthOf(a) - depthOf(b) || order.indexOf(a.data.kind) - order.indexOf(b.data.kind))) {
     for (const r of p.data.resolutions || []) {
-      const key = /^C-/.test(r.id) ? `${p.data.kind} ${r.id} ${r.packet || ""}` : /^N-/.test(r.id) ? `${r.id} ${gate.cleanText(r.claim || "", 80)}` : r.id;
+      const key = r.origin || (/^C-/.test(r.id) ? `${p.data.kind} ${r.id} ${r.packet || ""}` : /^N-/.test(r.id) ? `${r.id} ${gate.cleanText(r.claim || "", 80)}` : r.id);
       final.set(key, { ...r, step: p.data.kind });
     }
   }
