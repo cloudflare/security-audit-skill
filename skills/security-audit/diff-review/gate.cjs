@@ -479,34 +479,29 @@ function repoIndex(root) {
   return index;
 }
 
-/** The files `<digits>_<name>` in a directory `migrations` of `root` that a cited `<name>.sql` or `<dir>/<name>.sql` can mean. */
-function migrationsNamed(root, cited) {
-  const name = path.posix.basename(cited);
-  const dir = path.posix.dirname(cited);
-  const hits = [];
-  for (const [base, rels] of repoIndex(root).byName) {
-    if (base.endsWith(`_${name}`) && /^\d+$/.test(base.slice(0, -name.length - 1))) hits.push(...rels.filter((rel) => path.posix.basename(path.posix.dirname(rel)) === "migrations"));
-  }
-  const same = hits.filter((rel) => path.posix.dirname(rel) === dir);
-  return same.length ? same : hits.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
-}
-
 /**
  * The path in the checkout for a cited `file` that is the name of an SQL migration without its timestamp: `init.sql`,
  * or `db/migrations/init.sql`, for `db/migrations/20260101000000_init.sql`. Returns `file` unchanged when that is not
- * sure: `file` is in the checkout or in `sources`, a file of the checkout has that exact name, no migration or more
- * than one matches, a migration in `sources` matches too, or the checkout has more files than the index holds.
+ * sure: `file` is in the checkout, a file of the checkout has that exact name, no migration or more than one matches,
+ * a directory of `sources` has a file of either name in any place or cannot be read, or an index is not complete.
  * Each script calls it when it reads a citation, before it compares files (scope, sameDefect, fingerprint).
  */
 function migrationPath(repo, file, sources = []) {
-  if (!/\.sql$/i.test(file) || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
-  const roots = [];
-  for (const dir of [repo, ...sources]) { try { roots.push(fs.realpathSync(dir)); } catch (error) { if (dir === repo) return file; } }
-  if (!roots.every((root) => repoIndex(root).complete)) return file;
+  if (!/\.sql$/i.test(file) || resolveInRepo(repo, file)) return file;
+  let indexes;
+  try { indexes = [repo, ...sources].map((dir) => repoIndex(fs.realpathSync(dir))); } catch (error) { return file; }
+  if (!indexes.every((index) => index.complete)) return file;
   const cited = path.posix.normalize(file);
-  if ((repoIndex(roots[0]).byName.get(path.posix.basename(cited)) || []).some((rel) => rel === cited || rel.endsWith(`/${cited}`))) return file;
-  const [own, ...others] = roots.map((root) => migrationsNamed(root, cited));
-  return own.length === 1 && !others.some((hits) => hits.length) ? own[0] : file;
+  const name = path.posix.basename(cited);
+  const dir = path.posix.dirname(cited);
+  const numbered = (index) => [...index.byName].filter(([base]) => base.endsWith(`_${name}`) && /^\d+$/.test(base.slice(0, -name.length - 1))).flatMap(([, rels]) => rels);
+  const [own, ...others] = indexes;
+  if (others.some((index) => index.byName.has(name) || numbered(index).length)) return file;
+  if ((own.byName.get(name) || []).some((rel) => rel.endsWith(`/${cited}`))) return file;
+  const hits = numbered(own).filter((rel) => path.posix.basename(path.posix.dirname(rel)) === "migrations");
+  const same = hits.filter((rel) => path.posix.dirname(rel) === dir);
+  const found = same.length ? same : hits.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
+  return found.length === 1 ? found[0] : file;
 }
 
 /**
@@ -600,7 +595,6 @@ function checkLocation(repo, finding, sources = []) {
 }
 
 function locate(finding, opts, meta) {
-  if (opts.repo) finding.file = migrationPath(opts.repo, finding.file);
   // The diff shows paths as a/<path> and b/<path>; accept a path that kept the prefix.
   const stripped = finding.file.replace(/^[ab]\//, "");
   if (stripped !== finding.file) {
@@ -608,6 +602,8 @@ function locate(finding, opts, meta) {
       || (opts.repo && resolveInRepo(opts.repo, file)));
     if (!known(finding.file) && known(stripped)) finding.file = stripped;
   }
+  // A file that the change deletes is not at head, but its path is no short name.
+  if (opts.repo && !(meta && Array.isArray(meta.files) && meta.files.some((f) => f.path === finding.file))) finding.file = migrationPath(opts.repo, finding.file);
   finding.location = "unchecked";
   if (opts.repo) {
     const real = resolveInRepo(opts.repo, finding.file);

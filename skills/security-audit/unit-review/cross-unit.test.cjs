@@ -218,7 +218,7 @@ test("--known puts earlier new findings in the index, and the merge drops a find
   fs.mkdirSync(path.join(repo, "migrations"));
   fs.writeFileSync(path.join(repo, "migrations", "20260101000000_init.sql"), "one\ntwo\n");
   const table = finding(undefined, "init.sql", "high", { id: "X-0000000002", title: "Table without a policy" });
-  fs.writeFileSync(earlier, JSON.stringify({ findings: [old, table], resolutions: [] }));
+  fs.writeFileSync(earlier, JSON.stringify({ findings: [old, table, { ...table, id: "X-0000000003", title: "In another repository", location: "in-context" }], resolutions: [] }));
   const out = path.join(dir, "x");
   writePackets(parseArgs(["--report", path.join(dir, "findings.json"), "--plan", path.join(dir, "plan.json"), "--out", out, "--repo", repo, "--known", earlier]));
   assert.match(fs.readFileSync(path.join(out, "x001.md"), "utf8"), /X-0000000001 high\/high/);
@@ -226,10 +226,10 @@ test("--known puts earlier new findings in the index, and the merge drops a find
   fs.mkdirSync(replies);
   const again = { ...old };
   delete again.id;
-  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [again, { ...table, id: undefined }] }));
+  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [again, { ...table, id: undefined }, { ...table, id: undefined, title: "In another repository" }] }));
   mergeReplies(parseArgs(["--report", path.join(dir, "findings.json"), "--packets", out, "--replies", replies, "--out", path.join(dir, "m"), "--repo", repo]));
   const result = JSON.parse(fs.readFileSync(path.join(dir, "m", "cross-unit.json"), "utf8"));
-  assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.findings.map((f) => [f.title, f.file]), [["In another repository", "migrations/20260101000000_init.sql"]], "the earlier one was in a context repository");
   assert.equal(result.summary.repeated, 2);
 });
 

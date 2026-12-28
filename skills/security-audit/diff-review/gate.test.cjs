@@ -355,7 +355,7 @@ test("migrationPath: the name of a migration without its timestamp is the path o
     const put = (rel) => { fs.mkdirSync(path.dirname(path.join(directory, rel)), { recursive: true }); fs.writeFileSync(path.join(directory, rel), "one\ntwo\nthree\n"); };
     ["repo/db/migrations/20260101000000_admin_auth.sql", "repo/db/migrations/1_users.sql", "repo/other/migrations/2_users.sql", "repo/db/migrations/3_view.sql", "repo/db/queries/view.sql",
       "repo/db/seeds/4_seed.sql", "repo/db/migrations/old_notes.sql", "repo/src/handler.js", "repo/apps/db/migrations/5_users.sql", "deps/dep.sql", "repo/db/migrations/6_dep.sql",
-      "ctx/db/migrations/9_billing.sql", "repo/db/migrations/7_billing.sql", "repo/app/migrations/0004_session.py"].forEach(put);
+      "ctx/db/migrations/9_billing.sql", "repo/db/migrations/7_billing.sql", "repo/app/migrations/0004_session.py", "repo/db/migrations/8_nested.sql", "ctx/sql/nested.sql"].forEach(put);
     const at = (file, sources) => migrationPath(repo, file, sources);
     const auth = "db/migrations/20260101000000_admin_auth.sql";
     for (const name of ["admin_auth.sql", "./admin_auth.sql", "migrations/admin_auth.sql", "db/migrations/admin_auth.sql", auth]) assert.equal(at(name), auth, name);
@@ -367,13 +367,21 @@ test("migrationPath: the name of a migration without its timestamp is the path o
     assert.equal(at("dep.sql", [path.join(directory, "deps")]), "dep.sql", "a file of a dependency source directory");
     assert.equal(at("dep.sql"), "db/migrations/6_dep.sql");
     assert.equal(at("billing.sql", [path.join(directory, "ctx")]), "billing.sql", "a context repository has a migration with this name too");
-    assert.equal(at("billing.sql", [path.join(directory, "gone")]), "db/migrations/7_billing.sql");
+    assert.equal(at("nested.sql", [path.join(directory, "ctx")]), "nested.sql", "a context repository has this exact name in a directory");
+    assert.equal(at("billing.sql", [path.join(directory, "deps")]), "db/migrations/7_billing.sql", "the sources have no such name");
+    assert.equal(at("billing.sql", [path.join(directory, "gone")]), "billing.sql", "nobody knows what a missing directory had");
     assert.equal(at(5), 5, "a report can hold a value that is not text");
 
     // The gate of a diff: the finding blocks, and it is in the changed lines.
     const meta = { files: [{ path: auth, ranges: [[1, 3]] }] };
     const [gated] = evaluateFindings([finding({ file: "admin_auth.sql", line: 2 })], { repo }, meta).findings;
     assert.deepEqual([gated.file, gated.location, gated.in_diff, gated.blocking], [auth, "ok", "hunk", true]);
+    // The change deletes db/migrations/admin_auth.sql: the finding stays at that path.
+    const deleted = { files: [...meta.files, { path: "db/migrations/admin_auth.sql", ranges: [] }] };
+    for (const file of ["db/migrations/admin_auth.sql", "a/db/migrations/admin_auth.sql"]) {
+      const [old] = evaluateFindings([finding({ file, line: 2 })], { repo }, deleted).findings;
+      assert.deepEqual([old.file, old.location, old.blocking], ["db/migrations/admin_auth.sql", "no-such-file", false], file);
+    }
 
     const check = (overrides) => checkLocation(repo, finding({ file: "src/handler.js", line: 1, title: "t", path: "", ...overrides })).status;
     assert.equal(check({ file: "admin_auth.sql", line: 3 }), "ok");
