@@ -7,7 +7,7 @@
  *   --input <file>           reviewer output: the JSON object, text that contains it, or the
  *                            agent CLI's JSON or stream-JSON envelope
  *   --meta <file>            the --meta file from build-packet.cjs (changed lines, threat model state)
- *   --repo <dir>             checkout at head; finding locations are checked against it
+ *   --repo <dir>             root of the checkout at head; finding locations are checked against it
  *   --fail-on <severity>     critical | high | medium | low | never (default high)
  *   --min-confidence <c>     high | medium | low (default medium)
  *   --scope <scope>          any | file | hunk: where a blocking finding must be (default any)
@@ -28,8 +28,9 @@
  *   --help                   print this text
  *
  * Exit status: 0 pass, 1 at least one blocking finding, 2 the output is missing or malformed,
- * or a file argument cannot be read or written, 4 no finding blocks, but the --meta file says that the packet
- * did not hold every changed line of the reviewed files. A malformed output is never read as "no findings":
+ * a file argument cannot be read or written, or --repo is not the root of a checkout, 4 no finding blocks, but the
+ * --meta file says that the packet did not hold every changed line of the reviewed files. A malformed output is never
+ * read as "no findings":
  * the gate then writes only the --markdown comment ("not completed") and removes a file of an earlier
  * run at the --sarif, --codequality, and --json paths. A review of part of the change is never read as a review
  * of all of it: with status 4 the gate writes all reports, and the comment says "incomplete" and names the lines.
@@ -565,6 +566,28 @@ function checkLocation(repo, finding, sources = []) {
   return { status: bad ? "bad" : problems.length ? "soft" : "ok", problems };
 }
 
+/**
+ * Stops when --repo is not a directory or is a directory below the root of a checkout. The paths of a review are
+ * relative to the root, so every finding would be at a file that does not exist, and would not block. A directory with
+ * no .git entry in it or above it is accepted: the files of a checkout without its repository. An OutputError, so that
+ * the comment says "not completed" and no report of an earlier run stays.
+ */
+function checkRepo(repo) {
+  let real;
+  try { real = fs.realpathSync(repo); } catch (error) { throw new OutputError(`cannot read --repo ${repo} (${error.code || "error"})`); }
+  if (!fs.statSync(real).isDirectory()) throw new OutputError(`--repo is not a directory: ${repo}`);
+  // Without the right to enter it, every file of the checkout looks absent.
+  try { fs.accessSync(real, fs.constants.X_OK); } catch (error) { throw new OutputError(`cannot read --repo ${repo} (${error.code || "error"})`); }
+  // The search of discoveryRoot in ../safe-git.cjs, repeated here: this file must run from a copy without the rest of the skill.
+  const hasGit = (dir) => { try { fs.lstatSync(path.join(dir, ".git")); return true; } catch (_) { return false; } };
+  let root = real;
+  while (!hasGit(root)) {
+    if (path.dirname(root) === root) return;
+    root = path.dirname(root);
+  }
+  if (root !== real) throw new OutputError(`--repo ${repo} is a directory inside the checkout ${root}, not its root: give the root, or a directory outside a checkout`);
+}
+
 function locate(finding, opts, meta) {
   // The diff shows paths as a/<path> and b/<path>; accept a path that kept the prefix.
   const stripped = finding.file.replace(/^[ab]\//, "");
@@ -982,6 +1005,7 @@ function main(argv) {
       meta = tryParse(text);
       if (!meta || typeof meta !== "object" || Array.isArray(meta)) throw new UsageError(`--meta is not a JSON object: ${opts.meta}`);
     }
+    if (opts.repo) checkRepo(opts.repo);
     let packet = null;
     if (opts.checkPacket) {
       const read = (flag, file) => {
@@ -1029,7 +1053,7 @@ function main(argv) {
       process.stderr.write(`gate: ${error.message}\ngate: the review did not complete; this is a failure, not a pass\n`);
       if (opts && opts.markdown) {
         try {
-          writeReport(opts.markdown, "### Security review of this change: not completed\n\nThe reviewer output was missing or malformed, so this change was not reviewed. Run the job again. Do not treat this as a pass.\n");
+          writeReport(opts.markdown, "### Security review of this change: not completed\n\nThe reviewer output was missing or malformed, or the gate did not get the root of the checkout, so this change was not reviewed. Run the job again. Do not treat this as a pass.\n");
         } catch (writeError) { process.stderr.write(`gate: ${writeError.message}\n`); }
       }
       // A report of an earlier run at the same path must not be read as the result of this run.
