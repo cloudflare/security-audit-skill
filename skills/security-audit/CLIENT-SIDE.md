@@ -111,6 +111,6 @@ Analytics, tag-manager, and session-replay initialisation and every event builde
 
 1. Cite the source, sink, browser policy, affected origin/session, and observable mutation or disclosure.
 2. For prototype pollution, prove the recursive write and a security-relevant gadget. For DOM clobbering, prove the markup survives and the shadowed value is used.
-3. For service workers and storage, prove lifecycle reachability: an attacker-controlled write or cache entry must reach a different account, tenant, or later authorization state.
+3. For service workers and storage, prove lifecycle reachability (an attacker-controlled write or cache entry reaching a different account, tenant, or later authorization state) or disclosure of a protected value to a realistic less-trusted reader.
 4. For messaging, CORS, WebSocket, and XS-Leaks, show exact origin/source validation and the protected state or action exposed. Confirm that CSP, COOP/CORP, cookies, and SameSite policy do not already block it.
 5. Return `confirmed` findings only with a complete client path and bounded local evidence. Return `needs_validation` with the precise deployed header, extension permission, browser version, or renderer behavior an owner must verify.
