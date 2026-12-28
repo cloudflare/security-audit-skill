@@ -143,7 +143,9 @@ function execution(repo) {
   if (has("go.mod")) { const ok = has("vendor"); notes.push(`go.mod: vendor/ ${ok ? "present" : "absent (needs the module cache)"}`); possible = possible === false ? false : ok || null; }
   if (has("Cargo.toml")) { const ok = has("vendor") || has("target"); notes.push(`Cargo.toml: ${ok ? "vendor/ or target/ present" : "no vendor/ (needs the cargo cache)"}`); possible = possible === false ? false : ok || null; }
   if (has("pyproject.toml") || has("requirements.txt")) { const ok = has(".venv") || has("venv"); notes.push(`Python: ${ok ? "a virtualenv is present" : "no virtualenv"}`); possible = possible === false ? false : ok || null; }
-  const modules = git(repo, ["config", "--file", ".gitmodules", "--get-regexp", "path"]).split("\n").filter(Boolean).map((l) => l.split(" ")[1]);
+  // The pattern matches the whole key, so it names the `path` key: a submodule named pathfinder also has a url. With -z an
+  // entry is `key\nvalue\0`: a name or a path can hold a space.
+  const modules = git(repo, ["config", "-z", "--file", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$"]).split("\0").filter(Boolean).map((entry) => entry.slice(entry.indexOf("\n") + 1));
   const empty = modules.filter((m) => !fs.existsSync(path.join(repo, m)) || fs.readdirSync(path.join(repo, m)).length === 0);
   if (empty.length) { notes.push(`submodules not checked out: ${empty.join(", ")}`); possible = false; }
   return { possible, notes, emptySubmodules: empty };
