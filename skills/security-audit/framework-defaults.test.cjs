@@ -24,6 +24,13 @@ test("a unit with superset_config.py gets the Superset section; a plain unit get
   assert.deepEqual(frameworkSection([{ path: "src/math.py", text: "def add(a, b):\n    return a + b\n" }]), { text: "", chosen: [] });
 });
 
+test("a repository path in the framework section is escaped inside its code span", () => {
+  const r = frameworkSection([{ path: "dir/`x`\n###/superset_config.py", text: SUPERSET }]);
+  assert.deepEqual(r.chosen.map((c) => c.framework), ["Superset"]);
+  assert.match(r.text, /^Configuration in this unit: `dir\/\\u0060x\\u0060\\u000a\\u0023\\u0023\\u0023\/superset_config\.py`\.$/m);
+  assert.doesNotMatch(r.text, /^###$/m);
+});
+
 test("a file name needs its import when the section names one: settings.py of Django, a Flask app, an Express app", () => {
   const pick = (files) => frameworkSection(files).chosen.map((c) => c.framework);
   assert.deepEqual(pick([{ path: "app/settings.py", text: "TIMEOUT = 3\n" }]), []);

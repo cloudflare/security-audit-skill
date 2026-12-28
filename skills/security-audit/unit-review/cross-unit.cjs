@@ -509,9 +509,8 @@ function outOfScope(f, scope, contexts = []) {
   return scope.length > 0 && f.location !== "in-context" && !planner.inScope(String(f.file || "").replace(/^\.\//, ""), scope) && !gate.resolveInSources(contexts, f.file);
 }
 
-function renderHeader(instructions, opts, report, plan, marker, index, total, guidance = "") {
+function renderHeader(instructions, opts, report, plan, marker, index, total) {
   const out = [classes.withParts(instructions.trim(), { MARKER: marker, BUDGET: opts.budget }, path.join(__dirname, "..")), "", classes.candidateRules(path.join(__dirname, "..")), ""];
-  if (guidance) out.push(guidance, "");
   out.push(marker, "");
   out.push("## Audit", "");
   out.push(`- Prompt ${index + 1} of ${total}. The repository is \`${path.resolve(opts.repo || ".")}\`. Commit: ${report.commit ? `\`${report.commit}\`` : "not known"}.`);
@@ -536,9 +535,11 @@ function renderHeader(instructions, opts, report, plan, marker, index, total, gu
 
 function renderPacket(instructions, opts, report, plan, group, index, total, context = null) {
   const items = itemBlocks(group.map((item) => item.record));
-  // The topics of the organisation context file that the words of the items select.
+  // The topics of the organisation context file that the words of the items select. They are untrusted data, below
+  // the data marker, with the items of the packet.
   const guidance = orgContext.contextSection([{ path: "", text: items }], context, "prompt").text;
-  const out = renderHeader(instructions, opts, report, plan, DATA_MARKER, index, total, guidance);
+  const out = renderHeader(instructions, opts, report, plan, DATA_MARKER, index, total);
+  if (guidance) out.push("", guidance);
   out.push("", "## Items of this packet", "", "Resolve each of these items (step 1 of the instructions).", "");
   out.push("Each item starts with a line `--- <id>`. A long value continues on the lines that start with two spaces.", "");
   out.push(items);

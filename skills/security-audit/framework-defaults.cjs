@@ -56,9 +56,16 @@ function configFiles(section, files) {
   return files.filter((f) => section.files.some((p) => p.test(f.path)) && (!section.imports.length || section.imports.some((t) => f.text.includes(t))));
 }
 
+// Characters that can break a line or hide text in a path shown in a code span.
+const UNSAFE_CHARS = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/gu;
+const escapeCode = (text) => String(text).replace(UNSAFE_CHARS, (c) => {
+  const cp = c.codePointAt(0);
+  return cp > 0xffff ? `\\u{${cp.toString(16)}}` : `\\u${cp.toString(16).padStart(4, "0")}`;
+}).replace(/`/g, "\\u0060").replace(/#/g, "\\u0023");
+
 function render(intro, picks, target) {
   const out = ["## Framework security defaults", "", intro, ""];
-  for (const p of picks) out.push(`### ${p.name}`, "", `Configuration in this ${target}: ${p.files.map((f) => `\`${f}\``).join(", ")}.`, "", ...p.defaults, "");
+  for (const p of picks) out.push(`### ${p.name}`, "", `Configuration in this ${target}: ${p.files.map((f) => `\`${escapeCode(f)}\``).join(", ")}.`, "", ...p.defaults, "");
   return out.join("\n").trim();
 }
 
