@@ -99,19 +99,20 @@ test("--repo: each finding gets a location check; a bad one stays in the list, h
   assert.doesNotMatch(render(plain), /Location check/);
 });
 
-test("--repo: a finding that cites a migration without its timestamp is not a gap, and the report gives the path of the migration", () => {
-  const dir = audit({ passes: [["", { kind: "round1", findings: [f("X-2", "admin_auth.sql", 2, "medium", { ...checked })], resolutions: [], missing: [] }]] });
+test("--repo: a migration cited without its timestamp is not a gap, is in the scope of its path, and is one finding with a full citation", () => {
+  const migration = "db/migrations/20260101000000_admin_auth.sql";
+  const dir = audit({ passes: [["", { kind: "round1", findings: [f("X-2", "admin_auth.sql", 2, "medium", checked), f("X-3", migration, 2, "low")], resolutions: [], missing: [] }]] });
   const repo = path.join(dir, "checkout");
-  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
-  fs.mkdirSync(path.join(repo, "db", "migrations"), { recursive: true });
-  fs.writeFileSync(path.join(repo, "src", "a.py"), "x\n".repeat(20));
-  fs.writeFileSync(path.join(repo, "db", "migrations", "20260101000000_admin_auth.sql"), "x\n".repeat(3));
+  for (const [file, lines] of [["src/a.py", 20], [migration, 3]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    fs.writeFileSync(path.join(repo, file), "x\n".repeat(lines));
+  }
+  const file = path.join(dir, "report", "findings.json");
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), scope: ["src", "db"] }));
   const r = build({ out: dir, repo });
+  assert.deepEqual(r.findings.map((x) => [x.id, x.file, x.location_check.status, x.also]), [["F-1", "src/a.py", "ok", []], ["X-2", migration, "ok", ["X-3 (cross-unit pass)"]]]);
+  assert.equal(r.scope.out_of_scope, 0);
   assert.deepEqual(r.gaps, []);
-  const text = render(r);
-  assert.doesNotMatch(text, /INCOMPLETE/);
-  assert.match(text, /- Location: `admin_auth\.sql` is `db\/migrations\/20260101000000_admin_auth\.sql` in the checkout\./);
-  assert.equal(text.match(/- Location: /g).length, 1, "no line for a full path");
 });
 
 test("gaps: a unit without review and a missing cross-unit pass make the report INCOMPLETE", () => {

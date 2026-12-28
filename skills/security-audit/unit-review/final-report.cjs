@@ -155,6 +155,9 @@ function build(opts) {
   const sources = [...new Set([...depsFiles.map((d) => d.sources && d.sources.dir),
     ...itemsFiles.flatMap((i) => (Array.isArray(i.context) ? i.context.map((c) => c && c.dir) : []))].filter((d) => typeof d === "string" && d))];
 
+  // A merge without --repo keeps the name of a migration as the agent cited it. The scope and sameDefect need its path.
+  if (opts.repo) for (const f of [...unit.data.findings, ...passes.flatMap((p) => p.data.findings)]) f.file = gate.migrationPath(opts.repo, f.file, sources);
+
   // One list; a finding that is one defect with a finding that is already in it (merge-units.cjs sameDefect) is joined to it.
   const all = [];
   const add = (f, step) => {
@@ -474,7 +477,6 @@ function render(r) {
     lines.push(`### ${i + 1}. ${gate.md(f.title)}`, "", `${f.severity}${f.reported_severity ? ` (reported ${f.reported_severity})` : ""}${f.holds_if ? " · conditional" : ""} · confidence ${f.confidence} · ${verdict} · ${code(`${f.file}:${f.line}`)} · ${f.step} · ${f.id}`, "");
     if (f.holds_if) lines.push(`- **Holds if:** ${gate.md(f.holds_if)}`);
     const loc = f.location_check;
-    if (loc && loc.resolved) lines.push(`- Location: ${code(f.file)} is ${code(loc.resolved)} in the checkout.`);
     if (loc && loc.status === "dependency") lines.push(`- Location: in dependency source (${code(loc.source)}), not in the checkout. Find the call in this repository before you act.`);
     else if (loc && loc.status !== "ok") lines.push(`- **Location check: ${loc.status}.** ${loc.problems.slice(0, 4).map((p) => gate.md(p)).join("; ")}${loc.problems.length > 4 ? `; and ${loc.problems.length - 4} more` : ""}.`);
     for (const [k, label] of [["attacker", "Attacker"], ["path", "Path"], ["missing_control", "Missing control"], ["impact", "Impact"], ["fix", "Fix"]]) if (f[k]) lines.push(`- ${label}: ${gate.md(f[k])}`);

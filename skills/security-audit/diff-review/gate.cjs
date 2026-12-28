@@ -480,23 +480,28 @@ function repoIndex(root) {
 }
 
 /**
- * The migration that a name without its timestamp means: `init.sql`, or `db/migrations/init.sql`, for
- * `db/migrations/20260101000000_init.sql`. Only a file `<digits>_<name>` in a directory `migrations` matches.
- * Returns { real, rel }, or null when no file or more than one file matches.
+ * The path in the checkout for a cited `file` that is the name of a migration without its timestamp: `init.sql`, or
+ * `db/migrations/init.sql`, for `db/migrations/20260101000000_init.sql`. Exactly one file `<digits>_<name>` in a
+ * directory `migrations` must match; a directory that is the same is before one that only ends with the cited one.
+ * Returns `file` unchanged in each other case, also when `file` is in the checkout or in `sources`, or when a file of
+ * the checkout has that exact name. A merge calls it before it compares files (scope, sameDefect).
  */
-function resolveMigration(root, file) {
-  const name = path.posix.basename(file);
-  const dir = path.posix.dirname(file);
+function migrationPath(repo, file, sources = []) {
+  if (typeof file !== "string" || !file || resolveInRepo(repo, file) || resolveInSources(sources, file)) return file;
+  let root;
+  try { root = fs.realpathSync(repo); } catch (error) { return file; }
+  const { byName } = repoIndex(root);
+  const cited = path.posix.normalize(file);
+  const name = path.posix.basename(cited);
+  const dir = path.posix.dirname(cited);
+  if ((byName.get(name) || []).some((rel) => rel === cited || rel.endsWith(`/${cited}`))) return file;
   const hits = [];
-  for (const [base, rels] of repoIndex(root).byName) {
-    if (!base.endsWith(`_${name}`) || !/^\d+$/.test(base.slice(0, -name.length - 1))) continue;
-    for (const rel of rels) {
-      const parent = path.posix.dirname(rel);
-      if (path.posix.basename(parent) === "migrations" && (dir === "." || `/${parent}`.endsWith(`/${dir}`))) hits.push(rel);
-    }
+  for (const [base, rels] of byName) {
+    if (base.endsWith(`_${name}`) && /^\d+$/.test(base.slice(0, -name.length - 1))) hits.push(...rels.filter((rel) => path.posix.basename(path.posix.dirname(rel)) === "migrations"));
   }
-  const real = hits.length === 1 ? resolveInRepo(root, hits[0]) : null;
-  return real && { real, rel: hits[0] };
+  const same = hits.filter((rel) => path.posix.dirname(rel) === dir);
+  const found = same.length ? same : hits.filter((rel) => dir === "." || path.posix.dirname(rel).endsWith(`/${dir}`));
+  return found.length === 1 ? found[0] : file;
 }
 
 /**
@@ -504,25 +509,21 @@ function resolveMigration(root, file) {
  * checkout (a symbolic link must not leave it), `line` must be in it, and each `file:line` reference in `path`
  * must name a file of the checkout and a line in it. A reference can be a base name or the end of a path
  * (`handler.ts:273`): it holds when one file of that name has the line. A token whose extension no file of the
- * checkout has is not a reference (`api.example.com:443`). `file` and a reference can also be the name of one migration
- * without its timestamp (resolveMigration); for `file`, `resolved` is then the path of that migration. An identifier
- * in backticks in `title` or `path` must be in the cited file within IDENT_WINDOW lines of the cited line, or near a
- * `path` reference; else it is a soft problem.
+ * checkout has is not a reference (`api.example.com:443`). Both can be the name of a migration without its timestamp
+ * (migrationPath). An identifier in backticks in `title` or `path` must be
+ * in the cited file within IDENT_WINDOW lines of the cited line, or near a `path` reference; else it is a soft problem.
  * `sources` are dependency source and context directories: a file that is not in the checkout but is in one of them
  * is not a bad location. Its status is "dependency", with `source` the directory; its line is checked in that file.
- * Returns { status: "ok" | "soft" | "dependency" | "bad", problems: [text], source?, resolved? }.
+ * Returns { status: "ok" | "soft" | "dependency" | "bad", problems: [text], source? }.
  */
 function checkLocation(repo, finding, sources = []) {
   const problems = [];
   let bad = false;
   const fail = (text) => { bad = true; problems.push(text); };
-  const file = String(finding.file || "");
+  const file = migrationPath(repo, String(finding.file || ""), sources);
   const inRepo = resolveInRepo(repo, file) || resolveInRepo(repo, file.replace(/^[ab]\//, ""));
   const dep = inRepo ? null : resolveInSources(sources, file);
-  let root = null;
-  try { root = fs.realpathSync(repo); } catch (error) { root = null; }
-  const migration = root && file && !inRepo && !dep ? resolveMigration(root, file) : null;
-  const real = inRepo || (dep && dep.real) || (migration && migration.real);
+  const real = inRepo || (dep && dep.real);
   const contents = new Map();
   const linesOf = (f) => {
     if (!contents.has(f)) {
@@ -540,6 +541,8 @@ function checkLocation(repo, finding, sources = []) {
     if (finding.line > count) fail(`line ${finding.line} is past the end of ${cleanText(file, 200)} (${count} lines)`);
     else near.push([real, finding.line]);
   }
+  let root = null;
+  try { root = fs.realpathSync(repo); } catch (error) { root = null; }
   const text = String(finding.path || "");
   const seen = new Set();
   for (const m of root ? text.matchAll(PATH_REF) : []) {
@@ -561,8 +564,8 @@ function checkLocation(repo, finding, sources = []) {
       const r = d && resolveInSources(dep ? [dep.dir, ...sources] : sources, d);
       if (r) candidates.add(r.real);
     }
-    const named = candidates.size ? null : resolveMigration(root, ref);
-    if (named) candidates.add(named.real);
+    const migration = candidates.size ? null : resolveInRepo(repo, migrationPath(repo, ref));
+    if (migration) candidates.add(migration);
     if (!candidates.size && !index.extensions.has(path.extname(ref).toLowerCase())) continue;
     if (!candidates.size) { fail(`path reference ${cleanText(label, 200)}: no such file in the checkout`); continue; }
     const fits = [...candidates].filter((c) => first >= 1 && last <= countLines(c));
@@ -587,7 +590,7 @@ function checkLocation(repo, finding, sources = []) {
     }
   }
   if (dep && !bad) return { status: "dependency", problems: [`in dependency source: ${cleanText(dep.dir, 300)}`, ...problems], source: dep.dir };
-  return { status: bad ? "bad" : problems.length ? "soft" : "ok", problems, ...(migration ? { resolved: migration.rel } : {}) };
+  return { status: bad ? "bad" : problems.length ? "soft" : "ok", problems };
 }
 
 function locate(finding, opts, meta) {
@@ -1070,7 +1073,7 @@ function main(argv) {
 }
 
 module.exports = {
-  CHANGES, CHANGE_MARKER, CHECK_MARKER, CONFIDENCES, KNOWN_ID, PACKET_DATA_END, checkLocation, endMarker, EXIT_INCOMPLETE, EXIT_SECOND_CHECK, LIMITS, SEVERITIES, VERDICTS, OutputError, cleanText, decide, dedupe, embeddedObjects,
+  CHANGES, CHANGE_MARKER, CHECK_MARKER, CONFIDENCES, KNOWN_ID, PACKET_DATA_END, checkLocation, endMarker, migrationPath, EXIT_INCOMPLETE, EXIT_SECOND_CHECK, LIMITS, SEVERITIES, VERDICTS, OutputError, cleanText, decide, dedupe, embeddedObjects,
   REFUSAL, RESULT_FIELDS, copilotReply, evaluate, extractObject, extractReview, whyNoObject, fingerprint, isCopilotEvent, isOpencodeEvent, md, normaliseReview, opencodeReply, packetData, parseArgs, readVerdicts, renderAnnotations, renderCheckPacket,
   packetCoverage, renderCodeQuality, renderMarkdown, renderSarif, resolveInRepo, resolveInSources,
 };

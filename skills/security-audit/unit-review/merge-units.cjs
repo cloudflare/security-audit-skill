@@ -311,6 +311,7 @@ function merge(opts) {
       open.push(...review.open);
       for (const f of review.findings) {
         delete f.change; // a field of diff review
+        if (opts.repo) f.file = gate.migrationPath(opts.repo, f.file);
         f.unit = unit.id;
         if (!unit.files.includes(f.file)) f.outside_unit = true;
         findings.push(f);

@@ -790,6 +790,8 @@ test("scope: each pass prompt names the scope of the audit; the merge drops a ne
   const { dir, repo } = fixture();
   fs.mkdirSync(path.join(repo, "other"));
   fs.writeFileSync(path.join(repo, "other", "c.py"), "def c():\n    return 1\n");
+  fs.mkdirSync(path.join(repo, "src", "migrations"));
+  fs.writeFileSync(path.join(repo, "src", "migrations", "20260101000000_init.sql"), "one\ntwo\n");
   const report = JSON.parse(fs.readFileSync(path.join(dir, "findings.json"), "utf8"));
   report.scope = ["src"];
   fs.writeFileSync(path.join(dir, "findings.json"), JSON.stringify(report));
@@ -803,13 +805,14 @@ test("scope: each pass prompt names the scope of the audit; the merge drops a ne
   fs.mkdirSync(replies);
   const inside = finding(undefined, "src/b.py", "high", { title: "Revoked grant still refreshes" });
   const outside = finding(undefined, "other/c.py", "high", { title: "Debug route has no check" });
-  delete inside.id;
-  delete outside.id;
-  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [inside, outside] }));
+  // The name of a migration in the scope, without its directory and timestamp.
+  const migration = finding(undefined, "init.sql", "high", { title: "Table without a policy" });
+  for (const f of [inside, outside, migration]) delete f.id;
+  fs.writeFileSync(path.join(replies, "x001.txt"), JSON.stringify({ resolutions: [], groups: [], findings: [inside, outside, migration] }));
   const m = path.join(dir, "m");
   mergeReplies(parseArgs(["--report", path.join(dir, "findings.json"), "--packets", out, "--replies", replies, "--out", m, "--repo", repo, "--check-packets", path.join(dir, "check"), "--check-severity", "low"]));
   const result = JSON.parse(fs.readFileSync(path.join(m, "cross-unit.json"), "utf8"));
-  assert.deepEqual(result.findings.map((f) => f.file), ["src/b.py"]);
+  assert.deepEqual(result.findings.map((f) => f.file).sort(), ["src/b.py", "src/migrations/20260101000000_init.sql"]);
   assert.deepEqual(result.out_of_scope.map((f) => f.file), ["other/c.py"]);
   assert.equal(result.summary.out_of_scope, 1);
   assert.match(fs.readFileSync(path.join(m, "cross-unit.md"), "utf8"), /1 new finding is at a file outside the scope of the audit and is dropped/);

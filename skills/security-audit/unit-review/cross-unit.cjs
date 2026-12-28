@@ -1229,6 +1229,7 @@ function mergeReplies(opts) {
   const contexts = (items.context || []).map((c) => c && c.dir).filter((d) => typeof d === "string");
   for (const f of result.findings) {
     if (!opts.repo) { f.location = "unchecked"; continue; }
+    f.file = gate.migrationPath(opts.repo, f.file, contexts);
     const real = gate.resolveInRepo(opts.repo, f.file);
     f.location = real ? "ok" : gate.resolveInSources(contexts, f.file) ? "in-context" : "no-such-file";
   }
