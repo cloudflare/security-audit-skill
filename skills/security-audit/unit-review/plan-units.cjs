@@ -402,16 +402,16 @@ function renderPacket(instructions, plan, units, unit, tm, surfaces, opts, previ
   const out = [classes.withParts(instructions.trim(), { MARKER: DATA_MARKER, BUDGET: opts.budget }, path.join(__dirname, "..")), "", classSection, ""];
   if (companions) out.push(companions, "");
   if (defaults) out.push(defaults, "");
-  if (context) out.push(context, "");
   out.push(DATA_MARKER, "");
+  if (context) out.push(context, "");
   out.push("## Audit", "");
   out.push(`- Unit ${unit.id}, one of ${units.length}. ${unit.files.length} file${unit.files.length === 1 ? "" : "s"}, ${unit.files.reduce((n, f) => n + f.lines, 0)} lines.`);
-  out.push(`- Scope of the audit: ${scopeText(plan.scope, (s) => `\`${visible(s)}\``)}.`);
+  out.push(`- Scope of the audit: ${scopeText(plan.scope, (s) => `\`${visible(s).replace(/`/g, "\\u0060")}\``)}.`);
   if (plan.commit) out.push(`- Commit: ${plan.commit}.`);
   out.push("");
   const model = threatModelFor(tm, surfaces, unit);
   if (model) {
-    out.push(`## Threat model (\`${visible(tm.path)}\`)`, "");
+    out.push(`## Threat model (\`${visible(tm.path).replace(/`/g, "\\u0060")}\`)`, "");
     if (model.touched.length) out.push(`Surfaces that match files of this unit: ${model.touched.join(", ")}.`, "");
     out.push(model.text.trim(), "");
   } else {

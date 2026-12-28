@@ -69,7 +69,7 @@ An agent can write a draft for the owners to correct ([THREAT-MODEL.md](THREAT-M
 
 After the ordinary attack classes, the packet holds the companion sections and the framework defaults that the changed files select at head, by the rules and caps of a unit packet (UNIT-REVIEW.md, "Companion sections"). The meta file lists them (`companions`, `frameworks`). A change with no signal gets neither section.
 
-The packet also gets the topics of the organisation context file that the changed files select, at most 2 KB (SKILL.md, "Use the organisation context file"). The builder reads `.security-audit/context.md` from the base of the change, as it reads the threat model, so a change cannot rewrite its own guidance; `--org-context <file>` gives a file from outside the repository in its place. The meta file names the file, its hash, and the topics (`org_context`).
+The packet also gets the topics of the organisation context file that the changed files select, at most 2 KB (SKILL.md, "Use the organisation context file"). The builder reads `.security-audit/context.md` from the base of the change, as it reads the threat model, so a change cannot rewrite its own guidance; `--org-context <file>` gives a file from outside the repository in its place. The section is untrusted repository-supplied data, placed below the change data marker and escaped as data. The meta file names the file, its hash, and the topics (`org_context`).
 
 ## Known findings
 
