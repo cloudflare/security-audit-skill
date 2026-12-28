@@ -238,6 +238,48 @@ test("without --yes nothing is sent; with it, only public packages are sent and 
   assert.match(fs.readFileSync(path.join(out, "deps.md"), "utf8"), /An advisory is not a finding/);
 });
 
+test("OSV querybatch pagination follows each result's next_page_token", async () => {
+  const repo = repoWith({
+    "package.json": JSON.stringify({ dependencies: { one: "1", two: "1" } }),
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\npackages:\n\n  one@1.0.0:\n    resolution: {}\n  two@1.0.0:\n    resolution: {}\n",
+  });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "scan-out-"));
+  const batches = [];
+  const fakeFetch = async (url, init = {}) => {
+    if (url.endsWith("/querybatch")) {
+      const queries = JSON.parse(init.body).queries;
+      batches.push(queries.map((q) => [q.package.name, q.version, q.page_token || null]));
+      if (batches.length === 1) return { ok: true, status: 200, json: async () => ({ results: [
+        { vulns: [{ id: "GHSA-one-1" }], next_page_token: "one-2" },
+        { vulns: [{ id: "GHSA-two-1" }], next_page_token: "two-2" },
+      ] }) };
+      if (batches.length === 2) return { ok: true, status: 200, json: async () => ({ results: [
+        { vulns: [{ id: "GHSA-one-2" }] },
+        { vulns: [{ id: "GHSA-two-2" }], next_page_token: "two-3" },
+      ] }) };
+      return { ok: true, status: 200, json: async () => ({ results: [
+        { vulns: [{ id: "GHSA-two-3" }] },
+      ] }) };
+    }
+    const id = decodeURIComponent(url.split("/").pop());
+    return { ok: true, status: 200, json: async () => ({ id, affected: [] }) };
+  };
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--advisories", "--yes"]), fakeFetch), 0);
+  assert.deepEqual(batches, [
+    [["one", "1.0.0", null], ["two", "1.0.0", null]],
+    [["one", "1.0.0", "one-2"], ["two", "1.0.0", "two-2"]],
+    [["two", "1.0.0", "two-3"]],
+  ]);
+  const result = JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8"));
+  assert.deepEqual(result.advisories.map((a) => [a.id, a.package]).sort((a, b) => a[0].localeCompare(b[0])), [
+    ["GHSA-one-1", "one"],
+    ["GHSA-one-2", "one"],
+    ["GHSA-two-1", "two"],
+    ["GHSA-two-2", "two"],
+    ["GHSA-two-3", "two"],
+  ]);
+});
+
 test("the Go of a Dockerfile image replaces the go.mod minimum", () => {
   const repo = repoWith({ "go.mod": "module m\n\ngo 1.22\n", "Dockerfile": "FROM docker.io/library/golang:1.27.3 AS build\nFROM debian\n" });
   const std = collect(parseArgs(["--repo", repo, "--out", "/tmp/x"])).packages.find((p) => p.name === "stdlib");
