@@ -42,7 +42,11 @@
  * When the plan has no packet (every unit is current), --results is not read: the merge carries the findings over
  * and writes a baseline for the commit of the plan.
  * Exit status: 0 all units merged. 3 at least one unit has no usable output: the other units are merged, and the
- * files of that unit are not in the baseline, so the next audit reviews them again. 2 bad arguments, plan, or baseline.
+ * files of that unit are not in the baseline, so the next audit reviews them again. Also 3 when a second pass has a
+ * reply that is not usable, or no reply for any unit: the first pass is merged, and the report names the pass and the
+ * units (findings.json `units.second_pass_failed` and `units.second_pass_empty`). A unit without a file in a second pass
+ * that has replies is not an error: the pass can be of some units. 2 bad arguments, plan, or baseline, or a second
+ * --results that is not a directory.
  * A missing or malformed output is never read as "no findings".
  *
  * Text from a reviewer is data. It is length-limited and escaped before it is written to the report.
@@ -144,7 +148,7 @@ function readText(file, what) {
 /** The review of one unit: { findings, leads, notes, rejected } or { error }. */
 function readUnit(dir, unit) {
   const file = [".json", ".txt", ".md"].map((ext) => path.join(dir, `${unit.id}${ext}`)).find((f) => fs.existsSync(f));
-  if (!file) return { error: "no output" };
+  if (!file) return { error: "no output", absent: true };
   if (fs.statSync(file).size > LIMITS.resultBytes) return { error: "output above the size limit" };
   let review;
   try { review = gate.extractReview(fs.readFileSync(file, "utf8")); } catch (error) {
@@ -202,6 +206,18 @@ function carriedFinding(entry, unit) {
     if (read.byId && read.byId.get("x")) clean.check = read.byId.get("x");
   }
   return { ...clean, unit, carried: true };
+}
+
+/** What is missing from the second passes of findings.json `units`, one sentence for each pass. Empty when nothing is. `text` escapes a reason. */
+function secondPassGaps(units, text = gate.md) {
+  const failed = Array.isArray(units.second_pass_failed) ? units.second_pass_failed : [];
+  const empty = Array.isArray(units.second_pass_empty) ? units.second_pass_empty : [];
+  const gaps = empty.map((p) => `Pass ${p.pass} has no reply for any unit (\`${gate.cleanText(p.dir, 400).replace(/`/g, "'")}\`): check the directory, or run the reviewers of that pass again.`);
+  for (const pass of [...new Set(failed.map((u) => u.pass))].sort((a, b) => a - b)) {
+    const list = failed.filter((u) => u.pass === pass);
+    gaps.push(`Pass ${pass} has no usable reply for ${list.length} unit${list.length === 1 ? "" : "s"}: ${list.map((u) => `${u.id} (${text(u.reason)})`).join(", ")}. Run the reviewer of that pass again for ${list.length === 1 ? "it" : "them"}.`);
+  }
+  return gaps;
 }
 
 /** The groups of the second check: the findings at or above the severity that have no verdict yet, in the order of the report. */
@@ -296,10 +312,20 @@ function merge(opts) {
   const open = [];
   let findings = [];
   let rejected = 0;
-  const passes = { second: 0 };
-  for (const unit of plan.units.filter((u) => u.packet)) {
+  const passes = { second: 0, failed: [], empty: new Set() };
+  const toReview = plan.units.filter((u) => u.packet);
+  // A later --results directory with no reply for any unit is not a pass of some units: the reviewers failed, or it is another directory.
+  if (toReview.length) opts.results.slice(1).forEach((dir, i) => {
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`--results ${dir} is not a directory`);
+    passes.empty.add(i + 2);
+  });
+  for (const unit of toReview) {
     // The first --results directory is the review of every unit. A later one is a second pass, of all or some units.
     const [first, ...later] = opts.results.map((dir) => readUnit(dir, unit));
+    later.forEach((r, i) => {
+      if (!r.absent) passes.empty.delete(i + 2);
+      if (r.error && !r.absent) passes.failed.push({ id: unit.id, pass: i + 2, reason: gate.cleanText(r.error, 200) });
+    });
     if (first.error) { units.failed.push({ id: unit.id, files: unit.files.length, reason: gate.cleanText(first.error, 200) }); continue; }
     units.reviewed.push(unit.id);
     const reviews = [first, ...later.filter((r) => !r.error)];
@@ -317,6 +343,8 @@ function merge(opts) {
       }
     });
   }
+  if (passes.failed.length) units.second_pass_failed = passes.failed;
+  if (passes.empty.size) units.second_pass_empty = [...passes.empty].map((pass) => ({ pass, dir: opts.results[pass - 1] }));
   const failed = new Set(units.failed.map((u) => u.id));
   const carried = new Set(units.carried);
   if (old) {
@@ -471,9 +499,11 @@ function renderReport(result, showLow = "high") {
   // check refutes most. It gets one line, so that the findings to read first are not between them.
   const short = (f) => f.severity === "low" && gate.CONFIDENCES.indexOf(f.confidence) < gate.CONFIDENCES.indexOf(showLow);
   const h = result.health || {};
-  const incomplete = summary.units.failed > 0;
+  const passGaps = secondPassGaps(units);
+  const incomplete = summary.units.failed > 0 || passGaps.length > 0;
   const lines = [`# Security audit${incomplete ? " (INCOMPLETE)" : ""}: ${summary.findings} finding${summary.findings === 1 ? "" : "s"}`, ""];
-  if (incomplete) lines.push(`> **${summary.units.failed} unit${summary.units.failed === 1 ? " was" : "s were"} not reviewed.** This report is not a result for ${summary.units.failed === 1 ? "its" : "their"} files. Run the reviewer again for each unit under \`Not reviewed\`, then merge again (UNIT-REVIEW.md, \`Quick start\`).${h.refusals ? ` ${h.refusals} of them: the model or a safety classifier of the provider declined; see \`Failures\` in UNIT-REVIEW.md.` : ""}`, "");
+  if (summary.units.failed) lines.push(`> **${summary.units.failed} unit${summary.units.failed === 1 ? " was" : "s were"} not reviewed.** This report is not a result for ${summary.units.failed === 1 ? "its" : "their"} files. Run the reviewer again for each unit under \`Not reviewed\`, then merge again (UNIT-REVIEW.md, \`Quick start\`).${h.refusals ? ` ${h.refusals} of them: the model or a safety classifier of the provider declined; see \`Failures\` in UNIT-REVIEW.md.` : ""}`, "");
+  if (passGaps.length) lines.push("> **The second pass is not complete.** The findings of the first pass are in this report.", ">", ...passGaps.map((g) => `> - ${g}`), "");
   if (h.version_mismatch) lines.push(`> **The packets were planned with another version of the skill** (${h.plan_skill_version}; this merge is ${h.skill_version}). Plan and merge with one copy of the skill.`, "");
   if (h.thin) lines.push(`> **${h.thin_units} of ${summary.units.reviewed} reviewers reported no finding, no lead, no open condition, and a note of less than 200 characters.** A reviewer that reads a unit fully writes more. A small model, a low reasoning effort, or a prompt that did not reach the reviewer can cause this. See \`Reviewer settings\` in UNIT-REVIEW.md.`, "");
   lines.push(`- Model: ${h.model ? code(h.model) : "not recorded (the reviewers were not started by delegate/run-agents.cjs)"}. Reasoning effort: ${h.effort ? code(h.effort) : "not recorded"}. Skill: ${h.skill_version ? code(h.skill_version) : "not known"}.`);
@@ -619,16 +649,19 @@ function main(argv) {
   else if (second) process.stderr.write(`merge-units: ${count(second.to_check, "finding")} for the second check in ${count(second.packets, "prompt")}${second.packets ? ` (${opts.checkPackets})` : ""}\n`);
   // The next steps, so that the driver does not have to decide them from the report.
   const inferred = result.findings.filter((f) => f.confidence !== "high").length;
+  const passGaps = secondPassGaps(result.units, String);
+  for (const gap of passGaps) process.stderr.write(`merge-units: ${gap}\n`);
   if (u.failed) process.stderr.write("merge-units: next: run the reviewer again for each unit under `Not reviewed`, then merge again.\n");
+  else if (passGaps.length) process.stderr.write("merge-units: next: complete the second pass, then merge again.\n");
   else if (!second && result.findings.length) process.stderr.write("merge-units: next: the second check of every finding (--check-packets with --check-severity low).\n");
   if (second && second.checked !== undefined && second.primitive >= 2) process.stderr.write(`merge-units: next: the chain step (cross-unit.cjs --chains) for ${second.primitive} primitives.\n`);
-  if (!u.failed && (result.summary.leads || result.summary.open || inferred)) {
+  if (!u.failed && !passGaps.length && (result.summary.leads || result.summary.open || inferred)) {
     process.stderr.write(`merge-units: next: the cross-unit pass (UNIT-REVIEW.md) for ${result.summary.leads} leads, ${result.summary.open || 0} open conditions, ${inferred} findings with an inferred step, and ${result.notes.length} notes.\n`);
   }
-  return u.failed ? EXIT_UNITS_MISSING : 0;
+  return u.failed || passGaps.length ? EXIT_UNITS_MISSING : 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
 module.exports = { BASELINE_VERSION, BLAST_RADIUS, CHECK_FACTS, CHECK_VERDICTS, DISMISSED, EXIT_UNITS_MISSING, JOIN, LIMITS, READ_CHECK, applyVerdicts, checkGroups, checkText, isDismissed, isPrimitive,
-  merge, parseArgs, readUnit, renderCheckPacket, renderReport, sameDefect, verdictCounts };
+  merge, parseArgs, readUnit, renderCheckPacket, renderReport, sameDefect, secondPassGaps, verdictCounts };

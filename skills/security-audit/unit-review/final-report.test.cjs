@@ -106,6 +106,21 @@ test("gaps: a unit without review and a missing cross-unit pass make the report 
   assert.match(render(r), /^# Security audit \(INCOMPLETE\)/);
 });
 
+test("gaps: a second pass that is not complete makes the report INCOMPLETE", () => {
+  const dir = audit({ passes: [["", { kind: "round1", findings: [], resolutions: [], missing: [] }]] });
+  const file = path.join(dir, "report", "findings.json");
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(build({ out: dir }).gaps, []);
+  data.units = { failed: [], second_pass_failed: [{ id: "u003", pass: 3, reason: "cut <b>" }, { id: "u001", pass: 2, reason: "cut" }], second_pass_empty: [{ pass: 4, dir: "a`b" }] };
+  fs.writeFileSync(file, JSON.stringify(data));
+  const r = build({ out: dir });
+  assert.deepEqual([r.status, r.gaps], ["incomplete", [
+    "Pass 4 has no reply for any unit (`a'b`): check the directory, or run the reviewers of that pass again.",
+    "Pass 2 has no usable reply for 1 unit: u001 (cut). Run the reviewer of that pass again for it.",
+    "Pass 3 has no usable reply for 1 unit: u003 (cut &lt;b&gt;). Run the reviewer of that pass again for it.",
+  ]]);
+});
+
 test("gaps: the code that the checkout does not hold (findings.json `checkout`, from plan.json) makes the report INCOMPLETE; a shallow clone is a note, not a gap", () => {
   const round1 = ["", { kind: "round1", findings: [], resolutions: [], missing: [] }];
   const r = build({ out: audit({ passes: [round1], checkout: { sparse: 1, lfs_pointers: 2, shallow: true } }) });

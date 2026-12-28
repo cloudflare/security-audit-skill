@@ -575,6 +575,70 @@ test("a second --results merges a second pass: new findings are added, one defec
   assert.equal(result.summary.units.failed, 0);
 });
 
+test("a reply of a second pass that is not usable is named, and the first pass is kept", () => {
+  const repo = repoWith(FILES);
+  const { file } = planOf(repo);
+  const first = resultsOf({ u001: { findings: [finding("src/a.py", 2)] }, u002: { findings: [] }, u003: { findings: [] } });
+  const cli = (results) => {
+    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "merge-out-")), "report");
+    const r = spawnSync(process.execPath, [scriptPath, "--plan", file, ...results.flatMap((d) => ["--results", d]), "--out", out, "--repo", repo], { encoding: "utf8" });
+    const read = (name) => (fs.existsSync(path.join(out, name)) ? fs.readFileSync(path.join(out, name), "utf8") : null);
+    return { status: r.status, stderr: r.stderr, report: read("report.md"), result: JSON.parse(read("findings.json")), baseline: JSON.parse(read("baseline.json")) };
+  };
+  // u001 is cut off, u002 has another output schema, and u003 has no file: a pass can be of some units.
+  const cut = cli([first, resultsOf({ u001: '{"findings":[{"title":"SQL inj', u002: { findings: [{ nope: 1 }] } })]);
+  assert.equal(cut.status, EXIT_UNITS_MISSING);
+  assert.deepEqual(cut.result.units.second_pass_failed.map((u) => [u.id, u.pass]), [["u001", 2], ["u002", 2]]);
+  assert.equal(cut.result.units.second_pass_empty, undefined);
+  assert.deepEqual([cut.result.units.failed, cut.result.units.reviewed, cut.result.findings.length], [[], ["u001", "u002", "u003"], 1]);
+  assert.equal(Object.keys(cut.baseline.files).length, 3);
+  assert.match(cut.report, /^# Security audit \(INCOMPLETE\): 1 finding\n/);
+  assert.match(cut.report, /^> - Pass 2 has no usable reply for 2 units: u001 \(.+\), u002 \(every finding .+\)\. Run the reviewer of that pass again for them\.$/m);
+  assert.doesNotMatch(cut.report, /not reviewed\.\*\*|## Not reviewed/);
+  assert.match(cut.stderr, /^merge-units: Pass 2 has no usable reply for 2 units: u001 \(the reviewer output has a `findings` object /m);
+  assert.match(cut.stderr, /^merge-units: next: complete the second pass, then merge again\.$/m);
+  // A third pass is named with its number, also beside a good second pass. An empty file is a reply that is not usable.
+  const third = cli([first, resultsOf({ u001: { findings: [] } }), resultsOf({ u003: "" })]);
+  assert.deepEqual([third.status, third.result.units.second_pass_failed.map((u) => [u.id, u.pass])], [EXIT_UNITS_MISSING, [["u003", 3]]]);
+  // No reply for any unit: the reviewers failed, or it is another directory.
+  const none = resultsOf({ u009: { findings: [] } });
+  const empty = cli([first, none]);
+  assert.equal(empty.status, EXIT_UNITS_MISSING);
+  assert.deepEqual(empty.result.units.second_pass_empty, [{ pass: 2, dir: none }]);
+  assert.ok(empty.report.includes(`> - Pass 2 has no reply for any unit (\`${none}\`): check the directory`));
+  assert.equal(empty.result.findings.length, 1);
+  // A pass of some units is complete, and so is one run without a second pass.
+  for (const results of [[first, resultsOf({ u002: { findings: [] } })], [first]]) {
+    const good = cli(results);
+    assert.deepEqual([good.status, good.result.units.second_pass_failed, good.result.units.second_pass_empty], [0, undefined, undefined]);
+    assert.match(good.report, /^# Security audit: 1 finding\n/);
+  }
+  // A unit that failed in the first pass stays not reviewed.
+  const other = cli([resultsOf({ u001: "x", u002: { findings: [] }, u003: { findings: [] } }), first]);
+  assert.deepEqual([other.status, other.result.units.failed.map((u) => u.id), other.result.units.second_pass_failed], [EXIT_UNITS_MISSING, ["u001"], undefined]);
+});
+
+test("a second --results that is not a directory is an error, and it is not read when no unit has a packet", () => {
+  const repo = repoWith(FILES);
+  const { file } = planOf(repo);
+  const first = resultsOf({ u001: { findings: [] }, u002: { findings: [] }, u003: { findings: [] } });
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "merge-out-")), "report");
+  const absent = path.join(first, "absent");
+  for (const wrong of [absent, path.join(first, "u001.json")]) {
+    const r = spawnSync(process.execPath, [scriptPath, "--plan", file, "--results", first, "--results", wrong, "--out", out, "--repo", repo], { encoding: "utf8" });
+    assert.deepEqual([r.status, r.stderr], [2, `merge-units: --results ${wrong} is not a directory\n`]);
+    assert.equal(fs.existsSync(out), false);
+  }
+  // The first directory is as before: each unit without an output is not reviewed.
+  assert.equal(merge({ ...parseArgs(["--plan", file, "--results", absent, "--out", out]), repo }).result.units.failed.length, 3);
+  const baseline = path.join(first, "baseline.json");
+  fs.writeFileSync(baseline, JSON.stringify(merge({ ...parseArgs(["--plan", file, "--results", first, "--out", out]), repo }).baseline));
+  const current = planOf(repo, ["--baseline", baseline, "--stale-only"]);
+  assert.equal(current.plan.packets, 0);
+  const carried = merge({ ...parseArgs(["--plan", current.file, "--results", absent, "--results", absent, "--out", out, "--baseline", baseline]), repo }).result;
+  assert.deepEqual([carried.units.carried.length, carried.units.second_pass_empty], [3, undefined]);
+});
+
 test("a finding that the repository already tracks keeps its place and is labelled, not dropped", () => {
   const repo = repoWith(FILES);
   const { result } = run(repo, { u001: { findings: [finding("src/a.py", 2, { tracked: "TODO at src/a.py:1, AUTH-1" })] }, u002: { findings: [] }, u003: { findings: [] } });
