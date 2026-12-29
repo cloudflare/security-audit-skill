@@ -834,8 +834,17 @@ async function advisories(fetch, packages) {
   const queries = packages.map((p) => ({ package: { name: p.name, ecosystem: ECOSYSTEM[p.ecosystem] }, version: p.version }));
   const ids = new Map();
   for (let i = 0; i < queries.length; i += 500) {
-    const batch = await postJson(fetch, `${OSV}/querybatch`, { queries: queries.slice(i, i + 500) });
-    (batch.results || []).forEach((r, j) => { for (const v of r.vulns || []) (ids.get(v.id) || ids.set(v.id, []).get(v.id)).push(packages[i + j]); });
+    let pending = queries.slice(i, i + 500).map((query, j) => ({ query, pkg: packages[i + j] }));
+    while (pending.length) {
+      const batch = await postJson(fetch, `${OSV}/querybatch`, { queries: pending.map((x) => x.query) });
+      const next = [];
+      (batch.results || []).forEach((r, j) => {
+        const { query, pkg } = pending[j];
+        for (const v of r.vulns || []) (ids.get(v.id) || ids.set(v.id, []).get(v.id)).push(pkg);
+        if (r.next_page_token) next.push({ query: { ...query, page_token: r.next_page_token }, pkg });
+      });
+      pending = next;
+    }
   }
   const out = [];
   for (const [id, affected] of ids) {
