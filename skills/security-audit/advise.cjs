@@ -7,14 +7,15 @@
  * runs no code of the repository and fetches nothing.
  *
  * Usage:
- *   node advise.cjs --repo <dir> [--request audit|change|deep] [--scope <path> ...] [--exclude <path> ...] [--json]
- *                   [--accept-symlinks | --skip-symlinks]
+ *   node advise.cjs --repo <dir> [--request audit|change|deep] [--scope <path> ...] [--exclude <path> ...]
+ *                   [--with entry-point] [--json] [--accept-symlinks | --skip-symlinks]
  *
  *   --request audit    a full audit (the default)
  *   --request change   the review of one change (diff review mode)
  *   --request deep     the owners need reproduced findings, a coverage ledger, or the six-phase files
  *   --scope <path>     audit a part of the repository (more than one time)
  *   --exclude <path>   leave a directory or file out of the audit, for example a large UI tree (more than one time)
+ *   --with <step>      include an optional pass even when its threshold is not met (entry-point)
  *   --json             print the advice as JSON
  *   --accept-symlinks  follow the symbolic links of the repository, also links that leave it. Only when the user
  *                      agreed: without it, advise lists the tracked links and stops (exit 11). The steps it prints
@@ -73,6 +74,10 @@ const STATE_WORDS = /\b(session|refresh_?token|access_?token|revoke|revocation|o
 const TRUST_WORDS = /\b(x-forwarded|cf-access|gateway|jwt|claims?|internal_id|service[-_ ]?binding|upstream|assertion|bearer)\b/gi;
 // Route and RPC registrations of common frameworks.
 const ROUTE_WORDS = /\b(?:router|app|r|mux|e|api|group|srv|server)\.(?:get|post|put|patch|delete|all|add|on|route|handle|handlefunc|method)\s*\(|@(?:Get|Post|Put|Patch|Delete)Mapping|@(?:app|router|bp|blueprint)\.(?:route|get|post|put|delete)\b/gi;
+const REQUEST_MAPPING = /@RequestMapping\b/g;
+const TYPE_DECL_MODIFIER = /^(?:public|protected|private|abstract|final|static|sealed|non-sealed|strictfp|open|internal|data|inner|value|annotation)\b/;
+const TYPE_DECL_KEYWORD = /^(?:@interface|class|interface|record|enum)\b/;
+const WITH_STEPS = ["entry-point"];
 // Router and proxy configuration files: a service whose routes are in such a file has few route registrations in code.
 const ROUTER_CONFIG = /(^|\/)(Caddyfile[^/]*|[^/]*\.caddyfile|[^/]*caddy[^/]*\.(json|ya?ml)|nginx[^/]*\.conf|[^/]*\.nginx|conf\.d\/[^/]+\.conf|sites-(available|enabled)\/[^/]+|envoy[^/]*\.ya?ml|[^/]*ingress[^/]*\.ya?ml|[^/]*(gateway|routes?|proxy|traefik|kong|haproxy)[^/]*\.(json|ya?ml|toml|cfg))$/i;
 // A JSON or YAML file with a routes or match key is a router configuration too.
@@ -88,23 +93,27 @@ const READ_BYTES = 400000;
 const SECURITY_DEPS = /(simplewebauthn|webauthn|xmlbuilder|xml-crypto|xmldom|saml|passport|jsonwebtoken|jose|golang-jwt|go-jose|oauth2|openid|linkedom|dompurify|sanitize-html|bcrypt|argon2|cryptography|pyjwt)/i;
 
 function parseArgs(argv) {
-  const opts = { repo: process.cwd(), request: "audit", scope: [], exclude: [], json: false, help: false, secondPass: null, plan: null, acceptSymlinks: false, skipSymlinks: false };
+  const opts = { repo: process.cwd(), request: "audit", scope: [], exclude: [], with: [], json: false, help: false, secondPass: null, plan: null, acceptSymlinks: false, skipSymlinks: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") return { ...opts, help: true };
     if (arg === "--json") { opts.json = true; continue; }
     if (arg === "--accept-symlinks") { opts.acceptSymlinks = true; continue; }
     if (arg === "--skip-symlinks") { opts.skipSymlinks = true; continue; }
-    if (!["--repo", "--request", "--scope", "--exclude", "--second-pass", "--plan"].includes(arg)) throw new Error(`unknown argument ${arg}`);
+    if (!["--repo", "--request", "--scope", "--exclude", "--with", "--second-pass", "--plan"].includes(arg)) throw new Error(`unknown argument ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
     const value = argv[i + 1];
     i += 1;
     if (arg === "--scope") opts.scope.push(value);
     else if (arg === "--exclude") opts.exclude.push(value);
+    else if (arg === "--with") opts.with.push(value);
     else if (arg === "--second-pass") opts.secondPass = value;
     else opts[arg.slice(2)] = value;
   }
   if (!["audit", "change", "deep"].includes(opts.request)) throw new Error("--request: audit, change, or deep");
+  for (const step of opts.with) {
+    if (!WITH_STEPS.includes(step)) throw new Error(`--with: ${WITH_STEPS.join(", ")}`);
+  }
   targetFiles.checkLinkChoice(opts);
   if (Boolean(opts.secondPass) !== Boolean(opts.plan)) throw new Error("--second-pass and --plan go together");
   opts.repo = path.resolve(opts.repo);
@@ -227,6 +236,96 @@ function securityDeps(fetchable) {
   return [...out.values()];
 }
 
+function skipWsAndComments(text, pos) {
+  while (pos < text.length) {
+    if (/\s/.test(text[pos])) { pos += 1; continue; }
+    if (text[pos] === "/" && text[pos + 1] === "/") {
+      const nl = text.indexOf("\n", pos + 2);
+      pos = nl === -1 ? text.length : nl + 1;
+      continue;
+    }
+    if (text[pos] === "/" && text[pos + 1] === "*") {
+      const end = text.indexOf("*/", pos + 2);
+      pos = end === -1 ? text.length : end + 2;
+      continue;
+    }
+    break;
+  }
+  return pos;
+}
+
+function skipBalancedParens(text, start) {
+  let depth = 0;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      if (ch === '"' && text.startsWith('"""', i)) {
+        i += 3;
+        while (i < text.length && !text.startsWith('"""', i)) {
+          if (text[i] === "\\") i += 1;
+          i += 1;
+        }
+        i += 2;
+        continue;
+      }
+      i += 1;
+      while (i < text.length && text[i] !== ch) {
+        if (text[i] === "\\") i += 1;
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "/" && text[i + 1] === "/") {
+      const nl = text.indexOf("\n", i + 2);
+      i = nl === -1 ? text.length : nl;
+      continue;
+    }
+    if (ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? text.length : end + 1;
+      continue;
+    }
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return text.length;
+}
+
+/** Whether a `@RequestMapping` at `afterAnnotation` sits on a type declaration (prefix only), not a handler method. */
+function isTypeRequestMapping(text, afterAnnotation) {
+  let pos = skipWsAndComments(text, afterAnnotation);
+  if (text[pos] === "(") pos = skipBalancedParens(text, pos);
+  while (pos < text.length) {
+    pos = skipWsAndComments(text, pos);
+    const tail = text.slice(pos);
+    if (TYPE_DECL_KEYWORD.test(tail)) return true;
+    if (text[pos] === "@") {
+      const ann = tail.match(/^@[A-Za-z_][\w$.]*/);
+      if (!ann) return false;
+      pos = skipWsAndComments(text, pos + ann[0].length);
+      if (text[pos] === "(") pos = skipBalancedParens(text, pos);
+      continue;
+    }
+    const mod = tail.match(TYPE_DECL_MODIFIER);
+    if (mod) { pos += mod[0].length; continue; }
+    break;
+  }
+  return false;
+}
+
+function countRoutes(text) {
+  let count = (text.match(ROUTE_WORDS) || []).length;
+  REQUEST_MAPPING.lastIndex = 0;
+  let match;
+  while ((match = REQUEST_MAPPING.exec(text)) !== null) {
+    if (!isTypeRequestMapping(text, match.index + match[0].length)) count += 1;
+  }
+  return count;
+}
+
 function signals(repo, files, acceptLinks = false) {
   let state = 0;
   let trust = 0;
@@ -238,7 +337,7 @@ function signals(repo, files, acceptLinks = false) {
     const text = read.text;
     const s = (text.match(STATE_WORDS) || []).length;
     const t = (text.match(TRUST_WORDS) || []).length;
-    routes += (text.match(ROUTE_WORDS) || []).length;
+    routes += countRoutes(text);
     state += s;
     trust += t;
     if (s >= 5) stateFiles.add(file);
@@ -324,8 +423,13 @@ function advise(opts) {
     if (stateHeavy) steps.push({ step: "lifecycle pass", doc: "UNIT-REVIEW.md#cross-unit-pass", agents: est.lifecycle.agents, hours: est.lifecycle.hours, check, why: `${sig.stateFiles} files store or check sessions, tokens, grants, or factors` });
     const routes = (sig.routes || 0) + config.routes;
     const entry = Math.ceil(units / crossUnit.ENTRY_UNITS) + Math.min(crossUnit.ENTRY_GROUPS, 5 + Math.ceil(routes / 10));
-    if (routes >= ENTRY_ROUTES || config.routes >= ENTRY_CONFIG_ROUTES) steps.push({ step: "entry-point pass", doc: "UNIT-REVIEW.md#entry-point-pass", agents: entry, hours: hoursOf(entry), basis: `1 inventory agent for each ${crossUnit.ENTRY_UNITS} units, and 1 for each group with an outlier or a state change, up to ${crossUnit.ENTRY_GROUPS}`, check,
-      why: `about ${routes} route or RPC registrations${config.routes ? `, ${config.routes} of them in router or proxy configuration (${config.files.slice(0, 3).join(", ")}): compare the form of the request fields that the router and the authorization read` : ""}` });
+    const withEntry = (opts.with || []).includes("entry-point");
+    if (routes >= ENTRY_ROUTES || config.routes >= ENTRY_CONFIG_ROUTES || withEntry) {
+      const why = routes >= ENTRY_ROUTES || config.routes >= ENTRY_CONFIG_ROUTES
+        ? `about ${routes} route or RPC registrations${config.routes ? `, ${config.routes} of them in router or proxy configuration (${config.files.slice(0, 3).join(", ")}): compare the form of the request fields that the router and the authorization read` : ""}`
+        : `requested with --with entry-point (${routes} route or RPC registrations found)`;
+      steps.push({ step: "entry-point pass", doc: "UNIT-REVIEW.md#entry-point-pass", agents: entry, hours: hoursOf(entry), basis: `1 inventory agent for each ${crossUnit.ENTRY_UNITS} units, and 1 for each group with an outlier or a state change, up to ${crossUnit.ENTRY_GROUPS}`, check, why });
+    }
     // After the entry-point pass: its replies (--entry-groups) name entry points that reach a parser.
     if (depCheck && parserList.length) {
       steps.push({ step: "dependency parsers", doc: "UNIT-REVIEW.md#dependency-parsers", agents: Math.min(crossUnit.DEP_PARSERS.prompts, parserList.length), check,
