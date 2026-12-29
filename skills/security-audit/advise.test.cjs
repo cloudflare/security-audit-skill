@@ -349,3 +349,53 @@ test("the advice warns once for each part of the code that the checkout does not
   // Diff review reads one change, not the history.
   assert.deepEqual(checkoutWarnings(shallow, "change"), []);
 });
+
+test("Spring @RequestMapping on methods counts toward entry-point routes while class-level prefixes do not", () => {
+  const controller = (name, methods) => [
+    "package com.example.shop;",
+    "import org.springframework.web.bind.annotation.*;",
+    "@RestController",
+    `@RequestMapping(value = "/${name}", produces = "application/json(v1)")`,
+    "@Validated",
+    `public class ${name}Controller {`,
+    ...Array.from({ length: methods }, (_, i) => [
+      `    @RequestMapping(value = "/m${i}", method = RequestMethod.GET)`,
+      `    public String m${i}() { return "ok"; }`,
+    ].join("\n")),
+    "}",
+  ].join("\n");
+  const twentyControllers = Object.fromEntries(
+    Array.from({ length: 20 }, (_, i) => [`src/P${i}Controller.java`, controller(`P${i}`, 0)]),
+  );
+  const classOnly = advise(parseArgs(["--repo", repoWith(twentyControllers)]));
+  assert.equal(classOnly.signals.routes, 0, "class-level @RequestMapping prefixes alone must not trigger route count");
+  assert.ok(!classOnly.steps.some((s) => s.step === "entry-point pass"));
+
+  const methodControllers = Object.fromEntries(
+    ["Apple", "Banana", "Cherry", "Grape", "Lemon", "Mango"].map((n) => [`src/${n}Controller.java`, controller(n, 4)]),
+  );
+  const withMethods = advise(parseArgs(["--repo", repoWith(methodControllers)]));
+  assert.equal(withMethods.signals.routes, 24);
+  assert.ok(withMethods.steps.some((s) => s.step === "entry-point pass"));
+
+  const classReturnType = advise(parseArgs(["--repo", repoWith({
+    "src/MetaController.java": [
+      "@RequestMapping(\"/meta\")",
+      "public final class MetaController {",
+      "    @RequestMapping(\"/type\")",
+      "    public Class<?> typeInfo() { return String.class; }",
+      "}",
+    ].join("\n"),
+  })]));
+  assert.equal(classReturnType.signals.routes, 1, "method returning Class<?> counts as one route");
+});
+
+test("--with entry-point forces the entry-point pass even below the route threshold and rejects unknown steps", () => {
+  const repo = repoWith({ "src/a.py": "def add(a, b):\n    return a + b\n" });
+  const a = advise(parseArgs(["--repo", repo, "--with", "entry-point"]));
+  const entry = a.steps.find((s) => s.step === "entry-point pass");
+  assert.ok(entry);
+  assert.match(entry.why, /requested with --with entry-point \(0 route or RPC registrations found\)/);
+  assert.deepEqual(advise(parseArgs(["--repo", repo, "--request", "change", "--with", "entry-point"])).steps.map((s) => s.step), ["diff review"]);
+  assert.throws(() => parseArgs(["--repo", repo, "--with", "unknown-step"]), /--with: entry-point/);
+});
