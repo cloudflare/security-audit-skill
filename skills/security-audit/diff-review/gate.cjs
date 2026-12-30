@@ -445,7 +445,7 @@ function countLines(file) {
 }
 
 // A `file:line` or `file:line-line` reference in free text. It starts a token: a URL or a member chain is not one.
-const PATH_REF = /(?<![\w./:@$-])((?:[\w.-]+\/)*[\w-][\w.-]*\.[A-Za-z][A-Za-z0-9]{0,9}):(\d+)(?:\s*[-–]\s*(\d+))?/g;
+const PATH_REF = /(?<![\w./:@$-])((?:[\w.+-]+\/)*[\w-][\w.+-]*\.[A-Za-z][A-Za-z0-9]{0,9}):(\d+)(?:\s*[-–]\s*(\d+))?/g;
 // An identifier in backticks: `checkAuth`, `orgKnocks.recordDecision`, `Foo::bar()`. The last name is searched.
 const BACKTICK_IDENT = /`([A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)*)(?:\(\))?`/g;
 const NOT_IDENT = new Set(["true", "false", "null", "nil", "none", "undefined", "this", "self"]);

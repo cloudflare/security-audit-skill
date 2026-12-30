@@ -349,6 +349,22 @@ test("checkLocation: ok, a line past the end, a missing path reference, an ident
   });
 });
 
+test("checkLocation: a path reference with plus signs in its filename is checked as one filename", () => {
+  withDirectory((directory) => {
+    const repo = path.join(directory, "repo");
+    const file = path.join(repo, "Sources/Feature/ProfileEditor+Validation.swift");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join("\n"));
+    const result = checkLocation(repo, finding({
+      file: "Sources/Feature/ProfileEditor+Validation.swift",
+      line: 266,
+      title: "Store validation",
+      path: "Sources/Feature/ProfileEditor+Validation.swift:266",
+    }));
+    assert.deepEqual(result, { status: "ok", problems: [] });
+  });
+});
+
 test("checkLocation: a file in a dependency source directory is not a bad location; its line is checked there", () => {
   withDirectory((directory) => {
     const repo = locationCheckout(directory);
