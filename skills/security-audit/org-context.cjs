@@ -12,6 +12,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { codeWords } = require("./attack-classes.cjs");
 const targetFiles = require("./target-files.cjs");
+const { openWithoutFollowing } = require("./safe-open.cjs");
 
 // The path of the file in a repository, from its root.
 const REPO_FILE = ".security-audit/context.md";
@@ -49,7 +50,15 @@ function readContext(repo, explicit, { acceptLinks = false } = {}) {
   let text;
   let source;
   if (explicit) {
-    try { text = fs.readFileSync(explicit, "utf8"); } catch (error) { throw new Error(`cannot read --org-context ${explicit} (${error.code || error.message})`); }
+    let fd;
+    try {
+      fd = openWithoutFollowing(explicit, { label: "--org-context" });
+      text = fs.readFileSync(fd, "utf8");
+    } catch (error) {
+      throw new Error(`cannot read --org-context ${explicit} (${error.code || error.message})`);
+    } finally {
+      if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ }
+    }
     source = path.basename(explicit);
   } else {
     if (!repo) return null;
@@ -67,8 +76,9 @@ function fromText(source, text) {
 }
 
 function render(source, picks) {
+  const safeSource = String(source).replace(/[`\r\n]/g, "");
   const out = ["## Organisation context", "",
-    `From \`${source}\`: facts that the owners or their organisation wrote, chosen for this ${picks.target} by the words of its code. They say where to look and what holds here. When the code contradicts a statement, believe the code and say so in \`notes\`. The rules and the output format above still decide what you report.`, ""];
+    `From \`${safeSource}\`: facts that the owners or their organisation wrote, chosen for this ${picks.target} by the words of its code. They say where to look and what holds here. When the code contradicts a statement, believe the code and say so in \`notes\`. The rules and the output format above still decide what you report.`, ""];
   for (const t of picks.topics) out.push(`### ${t.name}`, "", ...t.lines, "");
   return out.join("\n").trim();
 }

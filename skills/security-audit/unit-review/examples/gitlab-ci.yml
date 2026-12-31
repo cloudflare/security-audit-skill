@@ -64,7 +64,7 @@ security-unit-review:
       OUT="$(mktemp -d)"
       mkdir -p "$OUT/results"
       last="$OUT/last-baseline.json"
-      if ! curl --fail --silent --show-error --location --header "JOB-TOKEN: $CI_JOB_TOKEN" --output "$last" \
+      if ! curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" --output "$last" \
           "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$CI_DEFAULT_BRANCH/raw/security-audit-report/baseline.json?job=$CI_JOB_NAME"; then
         echo "No baseline of an earlier audit is available: this audit reads every unit."
         rm -f "$last"

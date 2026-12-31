@@ -65,11 +65,11 @@ jobs:
     outputs:
       gate: ${{ steps.verdicts.outputs.status || steps.gate.outputs.status }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.SKILL_REPO }}
           ref: ${{ env.SKILL_REF }}
@@ -143,7 +143,7 @@ jobs:
             --markdown "$RUNNER_TEMP/review-comment.md" --sarif "$RUNNER_TEMP/review.sarif" --github-annotations \
             --verdicts "$RUNNER_TEMP/review-verdicts.txt"
           echo "status=$?" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4 # pin to a full commit sha
         if: steps.packet.outputs.status == '0'
         with:
           name: security-diff-review
@@ -162,7 +162,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4 # pin to a full commit sha
         with:
           name: security-diff-review
         continue-on-error: true

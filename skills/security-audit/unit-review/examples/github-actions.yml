@@ -63,11 +63,11 @@ jobs:
         working-directory: repo
     steps:
       # The skill is not put into the checkout: the planner reads each file of the checkout that git does not ignore.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: repo
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.SKILL_REPO }}
           ref: ${{ env.SKILL_REF }}
@@ -133,13 +133,13 @@ jobs:
           elif [ "$status" -ne 0 ]; then
             exit "$status"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4 # pin to a full commit sha
         if: steps.merge.outputs.status == '0' || steps.merge.outputs.status == '3'
         with:
           name: security-audit-baseline
           path: ${{ runner.temp }}/audit/report/baseline.json
           retention-days: 90      # longer than the time between two audits
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4 # pin to a full commit sha
         if: steps.merge.outputs.status == '0' || steps.merge.outputs.status == '3'
         with:
           name: security-audit-report

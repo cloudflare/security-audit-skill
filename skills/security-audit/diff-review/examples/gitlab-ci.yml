@@ -65,7 +65,7 @@ security-diff-review:
       baseline="$(mktemp)"
       if [ "$BASELINE" != "on" ]; then
         rm -f "$baseline"
-      elif ! curl --fail --silent --show-error --location --header "JOB-TOKEN: $CI_JOB_TOKEN" --output "$baseline" \
+      elif ! curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" --output "$baseline" \
           "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$CI_DEFAULT_BRANCH/raw/security-audit-report/baseline.json?job=security-unit-review"; then
         echo "No baseline of a unit review is available: the review runs without one."
         rm -f "$baseline"

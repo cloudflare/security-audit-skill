@@ -122,6 +122,61 @@ function parseArgs(argv) {
   return opts;
 }
 
+/** Parses JSON with line and block comments and trailing commas while preserving strings. */
+function parseJsonc(text) {
+  let noComments = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      noComments += text.slice(i, j + 1);
+      i = j;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+      if (i < text.length) noComments += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      if (end < 0) throw new SyntaxError("unterminated block comment");
+      noComments += " ";
+      i = end + 1;
+    } else noComments += c;
+  }
+  let out = "";
+  for (let i = 0; i < noComments.length; i += 1) {
+    const c = noComments[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < noComments.length && noComments[j] !== '"') j += noComments[j] === "\\" ? 2 : 1;
+      out += noComments.slice(i, j + 1);
+      i = j;
+    } else if (c === ",") {
+      let j = i + 1;
+      while (/\s/.test(noComments[j] || "")) j += 1;
+      if (noComments[j] !== "}" && noComments[j] !== "]") out += c;
+    } else out += c;
+  }
+  return JSON.parse(out);
+}
+
+/** Rejects directory paths containing rule delimiter characters before interpolating into harness tool rules. */
+function assertSafeRulePath(dir) {
+  if (/[,()\r\n]/.test(dir)) throw new Error(`directory path contains characters not safe in harness tool rules: ${dir}`);
+  return dir;
+}
+
+const STRIPPED_AGENT_ENV = [
+  "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+  "SSH_AUTH_SOCK", "NPM_TOKEN", "NODE_AUTH_TOKEN", "PYPI_TOKEN",
+  "CARGO_REGISTRY_TOKEN", "KUBECONFIG", "GOOGLE_APPLICATION_CREDENTIALS", "GITLAB_TOKEN",
+];
+
+function agentEnv(baseEnv, extra) {
+  const out = { ...baseEnv };
+  for (const key of STRIPPED_AGENT_ENV) delete out[key];
+  return { ...out, ...(extra || {}) };
+}
+
 /** The MCP servers of the user's opencode configuration, by name and type. Only the names and types are read. */
 function mcpServers() {
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
@@ -130,7 +185,9 @@ function mcpServers() {
     const file = path.join(base, "opencode", name);
     if (!fs.existsSync(file)) continue;
     let config;
-    try { config = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, "")); } catch { continue; }
+    try { config = parseJsonc(fs.readFileSync(file, "utf8")); } catch (error) {
+      throw new Error(`cannot parse ${file} to disable MCP servers (${error.message})`);
+    }
     for (const [server, value] of Object.entries((config && config.mcp) || {})) servers[server] = value && value.type === "local" ? "local" : "remote";
   }
   return servers;
@@ -142,11 +199,13 @@ function copilotMcpServers() {
   const file = path.join(base, "mcp-config.json");
   if (!fs.existsSync(file)) return [];
   let config;
-  try { config = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, "")); } catch { return []; }
+  try { config = parseJsonc(fs.readFileSync(file, "utf8")); } catch (error) {
+    throw new Error(`cannot parse ${file} to disable MCP servers (${error.message})`);
+  }
   return Object.keys((config && config.mcpServers) || {});
 }
 
-const copilotRulePath = (dir) => dir.replace(/\\/g, "/");
+const copilotRulePath = (dir) => assertSafeRulePath(dir).replace(/\\/g, "/");
 
 /** The opencode configuration of the agents: deny everything, then allow the read tools on the named directories. */
 function agentConfig(opts) {
@@ -232,8 +291,8 @@ const HARNESSES = {
       // message, and skill tools. --disable-slash-commands removes the skills.
       "--tools", ["Read", "Grep", "Glob", ...(opts.write.length ? ["Write", "Edit"] : [])].join(","), "--disable-slash-commands",
       "--permission-mode", "dontAsk",
-      "--allowedTools", [...[opts.repo, opts.packets, ...opts.read].filter(Boolean).map((d) => `Read(/${d}/**)`), ...opts.write.map((d) => `Edit(/${d}/**)`)].join(","),
-      "--disallowedTools", ["Bash", "WebFetch", "WebSearch", "Task", "NotebookEdit", ...opts.deny.map((d) => `Read(/${d}/**)`), ...(opts.write.length ? [] : ["Write", "Edit", "MultiEdit"])].join(","),
+      "--allowedTools", [...[opts.repo, opts.packets, ...opts.read].filter(Boolean).map((d) => `Read(/${assertSafeRulePath(d)}/**)`), ...opts.write.map((d) => `Edit(/${assertSafeRulePath(d)}/**)`)].join(","),
+      "--disallowedTools", ["Bash", "WebFetch", "WebSearch", "Task", "NotebookEdit", ...opts.deny.map((d) => `Read(/${assertSafeRulePath(d)}/**)`), ...(opts.write.length ? [] : ["Write", "Edit", "MultiEdit"])].join(","),
       "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: {} }),
       ...[opts.repo, opts.packets, ...opts.read, ...opts.write].filter(Boolean).flatMap((d) => ["--add-dir", d])] }),
     reply: (raw) => {
@@ -512,7 +571,7 @@ async function runAgent(opts, prompt, rawFile) {
     };
     if (!gateOpen) gateTimer = setTimeout(openGate, 5000);
     const stdio = [spec.stdin === undefined ? "ignore" : "pipe", opts.harness === "agy" ? "pipe" : out, err];
-    const child = childProcess.spawn(cmd, args, { cwd: work, env: { ...process.env, ...(env || {}) }, stdio, detached: true });
+    const child = childProcess.spawn(cmd, args, { cwd: work, env: agentEnv(process.env, env), stdio, detached: true });
     let stdinError;
     if (child.stdin) {
       child.stdin.on("error", (error) => { stdinError = error.message; });

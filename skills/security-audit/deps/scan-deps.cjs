@@ -659,6 +659,51 @@ function pypiPrivate(src, files) {
   return { index, pinned };
 }
 
+const SAFE_ARCHIVE_HOSTS = new Set(["registry.npmjs.org", "registry.yarnpkg.com", "proxy.golang.org", "static.crates.io", "files.pythonhosted.org", "pypi.org", "repo1.maven.org", "repo.maven.apache.org", "rubygems.org", "repo.hex.pm", "api.nuget.org", "pub.dev", "pub.dartlang.org", "api.github.com", "codeload.github.com", "github.com", "gitlab.com", "bitbucket.org"]);
+const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+const ARCHIVE_TIMEOUT_MS = 60 * 1000;
+
+/** Validates a remote archive URL from third-party registry metadata. */
+function isSafeArchiveUrl(rawUrl) {
+  let url;
+  try { url = new URL(rawUrl); } catch { return false; }
+  if (url.protocol !== "https:" || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false;
+  if (/^\[?(::1|fe80:|fc|fd|0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/i.test(host)) return false;
+  return SAFE_ARCHIVE_HOSTS.has(host);
+}
+
+/** Reads a fetch Response body into a Buffer up to maxBytes (streams when available). */
+async function readBodyLimited(res, maxBytes = MAX_ARCHIVE_BYTES) {
+  const cl = res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("content-length")) : NaN;
+  if (Number.isFinite(cl) && cl > maxBytes) throw new Error(`archive exceeds ${maxBytes} byte limit`);
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        throw new Error(`archive exceeds ${maxBytes} byte limit`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks, total);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw new Error(`archive exceeds ${maxBytes} byte limit`);
+  return buf;
+}
+
+/** True when an XML block contains CDATA or character/entity references that could obscure URLs. */
+function hasOpaqueXml(block) {
+  return /<!\[CDATA\[|&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9._-]*);/.test(block);
+}
+
 /** Why no Maven package is sent: the checkout names a repository or mirror that is not Maven Central. Null when none. */
 function mavenPrivate(src, files) {
   const other = (file) => `${file} names a repository that is not Maven Central`;
@@ -667,6 +712,7 @@ function mavenPrivate(src, files) {
     let text;
     try { text = read(src, file); } catch (error) { return `${error.message}: not read`; }
     for (const [, , block] of text.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<(repositories|pluginRepositories|mirrors)>([\s\S]*?)<\/\1>/g)) {
+      if (hasOpaqueXml(block)) return `${file} contains opaque XML (CDATA or entity reference) in repository configuration`;
       for (const [, url] of block.matchAll(/<url>\s*([^<]*?)\s*<\/url>/g)) if (!MAVEN_CENTRAL.test(url)) return other(file);
     }
   }
@@ -692,6 +738,7 @@ function nugetPrivate(src, files) {
     let text;
     try { text = read(src, file); } catch (error) { return `${error.message}: not read`; }
     for (const [, block] of text.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<packageSources>([\s\S]*?)<\/packageSources>/gi)) {
+      if (hasOpaqueXml(block)) return `${file} contains opaque XML (CDATA or entity reference) in packageSources`;
       for (const [, value] of block.matchAll(/\bvalue\s*=\s*"([^"]*)"/gi)) if (!/^https:\/\/(api|www)\.nuget\.org\//i.test(value)) return `${file} names a package source that is not nuget.org`;
     }
   }
@@ -775,7 +822,11 @@ function collect(opts) {
     }
   }
   // The Go of the build is the image of the Dockerfile when one names it: go.mod names only the lowest version.
-  const images = files.filter((f) => /(^|\/)Dockerfile[^/]*$/.test(f)).flatMap((f) => [...read(src, f).matchAll(/^\s*FROM\s+\S*golang:(\d+\.\d+(?:\.\d+)?)/gim)].map((m) => m[1]));
+  const images = files.filter((f) => /(^|\/)Dockerfile[^/]*$/.test(f)).flatMap((f) => {
+    let text;
+    try { text = read(src, f); } catch { return []; }
+    return [...text.matchAll(/^\s*FROM\s+\S*golang:(\d+\.\d+(?:\.\d+)?)/gim)].map((m) => m[1]);
+  });
   if (images.length) {
     const newest = images.sort((x, y) => y.localeCompare(x, undefined, { numeric: true }))[0];
     for (const p of seen.values()) if (p.ecosystem === "go" && p.name === "stdlib") { p.go_mod = p.version; p.version = newest; p.from = "Dockerfile"; delete p.minimum; }
@@ -845,7 +896,7 @@ async function advisories(fetch, packages) {
         id, aliases: vuln.aliases || [], ecosystem: p.ecosystem, package: p.name, version: p.version, direct: p.direct, dev: p.dev, lockfiles: p.lockfiles,
         summary: (vuln.summary || "").slice(0, 300), details: (vuln.details || "").slice(0, 3000), fixed: fixedVersions(vuln, p), symbols: symbols(vuln, p),
         severity: (vuln.database_specific && vuln.database_specific.severity) || ((vuln.severity || [])[0] || {}).score || null,
-        url: `https://osv.dev/vulnerability/${id}`,
+        url: `https://osv.dev/vulnerability/${encodeURIComponent(id)}`,
       });
     }
   }
@@ -1022,11 +1073,15 @@ async function fetchSources(fetch, list, dir) {
     try {
       const where = await archiveUrl(fetch, p);
       if (!where) { failed.push(`${name}: no archive for this ecosystem`); continue; }
-      const res = await fetch(where.url, { headers: { "user-agent": "security-audit-skill scan-deps" } });
+      if (!isSafeArchiveUrl(where.url)) { failed.push(`${name}: untrusted archive URL`); continue; }
+      const fetchOpts = { headers: { "user-agent": "security-audit-skill scan-deps" } };
+      if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") fetchOpts.signal = AbortSignal.timeout(ARCHIVE_TIMEOUT_MS);
+      const res = await fetch(where.url, fetchOpts);
       if (!res.ok) { failed.push(`${name}: HTTP ${res.status}`); continue; }
+      if (res.url && res.url !== where.url && !isSafeArchiveUrl(res.url)) { failed.push(`${name}: untrusted archive redirect URL`); continue; }
       file = `${target}.${where.kind}`;
       if (!childOf(dir, file)) throw new Error("unsafe name or version");
-      fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+      fs.writeFileSync(file, await readBodyLimited(res));
       fs.mkdirSync(target);
       // Unpack only: no install script, no build. tar refuses `..`; unzip strips it; both strip a leading `/`.
       if (where.kind === "zip") {

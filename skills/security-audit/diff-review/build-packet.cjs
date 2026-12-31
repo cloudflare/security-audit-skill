@@ -194,6 +194,7 @@ function resolveBase(git, opts) {
     candidates.push("origin/HEAD", "origin/main", "origin/master");
   }
   for (const ref of candidates) {
+    if (ref.startsWith("-")) continue;
     const sha = git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { allowFail: true });
     if (sha) return { ref, sha: sha.trim() };
   }
@@ -517,12 +518,8 @@ function headTexts(git, top, review, headSha) {
     let text = "";
     if (headSha) text = git(["show", `${headSha}:${f.path}`], { allowFail: true }) || "";
     else {
-      try {
-        const full = path.join(top, f.path);
-        const stat = fs.lstatSync(full);
-        if (stat.isSymbolicLink()) text = fs.readlinkSync(full);
-        else if (stat.isFile()) text = fs.readFileSync(full, "utf8");
-      } catch (_) { /* not readable: no text */ }
+      const read = targetFiles.readTarget(top, f.path, { maxBytes: LIMITS.selectionFileBytes, acceptLinks: false });
+      if (read.text !== undefined) text = read.text;
     }
     return { path: f.path, text: text.slice(0, LIMITS.selectionFileBytes) };
   });
@@ -623,6 +620,7 @@ function build(opts) {
   const warnings = [];
   const base = resolveBase(git, opts);
   const worktree = opts.head === "WORKTREE";
+  if (!worktree && opts.head.startsWith("-")) throw new UsageError(`--head must not start with "-": ${opts.head}`);
   const headSha = worktree ? null : git(["rev-parse", "--verify", `${opts.head}^{commit}`]).trim();
   let from = base.sha;
   if (opts.mergeBase) {
