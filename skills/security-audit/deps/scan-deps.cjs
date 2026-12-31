@@ -698,6 +698,15 @@ function nugetPrivate(src, files) {
   return null;
 }
 
+/**
+ * A GOPRIVATE glob as go reads it: it matches whole path elements from the start of the module path, and `*` and `?` stay in
+ * one element. A `[class]` counts as any character, and spaces around the glob are dropped, so that no private name is sent.
+ */
+function goPattern(glob) {
+  const wild = { "*": "[^/]*", "?": "[^/]" };
+  return new RegExp(`^${glob.trim().replace(/\\|\/$/g, "").replace(/\[[^\]]+\]/g, "?").replace(/[.*+?^${}()|[\]\\]/g, (c) => wild[c] || `\\${c}`)}(/|$)`);
+}
+
 function isPrivate(p, ctx) {
   if (ctx.userPrivate.some((x) => p.name === x || p.name.startsWith(x))) return "named private by --private";
   if (p.ecosystem === "npm") {
@@ -710,7 +719,7 @@ function isPrivate(p, ctx) {
   }
   if (p.ecosystem === "go") {
     if (p.name === "stdlib") return p.minimum ? "the go line is a minimum version, not the toolchain of the build: check the toolchain in CI" : null;
-    if ((process.env.GOPRIVATE || "").split(",").filter(Boolean).some((g) => p.name.startsWith(g.replace(/\*.*$/, "")))) return "in GOPRIVATE";
+    if ((process.env.GOPRIVATE || "").split(",").filter(Boolean).some((g) => goPattern(g).test(p.name))) return "in GOPRIVATE";
     const host = p.name.split("/")[0];
     return [...PUBLIC_GO_HOSTS, ...ctx.publicHost].includes(host) ? null : `module host ${host} is not known to be public (--public-host)`;
   }

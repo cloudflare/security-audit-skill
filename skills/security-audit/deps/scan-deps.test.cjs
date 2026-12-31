@@ -213,6 +213,28 @@ test("private packages are never in the public set", () => {
   assert.equal(packages.find((p) => p.name === "tooling").dev, true);
 });
 
+test("a GOPRIVATE glob matches whole leading path elements, as in go", (t) => {
+  const before = process.env.GOPRIVATE;
+  t.after(() => { if (before === undefined) delete process.env.GOPRIVATE; else process.env.GOPRIVATE = before; });
+  const repo = repoWith({ "go.mod": "module m\n\ngo 1.22\n\nrequire (\n\tgithub.com/acme/lib v1.0.0\n\tgithub.com/acme-oss/tool v1.0.0\n\tgolang.org/x/net v0.20.0\n)\n" });
+  for (const [globs, expected] of [
+    ["*.corp.example", []],
+    ["*.corp.example,github.com/acme", ["github.com/acme/lib"]],
+    ["github.com/acme/", ["github.com/acme/lib"]],
+    ["github.com/acme*", ["github.com/acme/lib", "github.com/acme-oss/tool"]],
+    ["github.com/*/lib", ["github.com/acme/lib"]],
+    ["github.com/acm?", ["github.com/acme/lib"]],
+    ["github.com/[a-c]cme", ["github.com/acme/lib"]],
+    ["github.com/acme\\-oss", ["github.com/acme-oss/tool"]],
+    ["github.com/acme/* , *.org", ["github.com/acme/lib", "golang.org/x/net"]],
+    ["github.com/*tool,github.com/a.me,acme-oss", []],
+  ]) {
+    process.env.GOPRIVATE = globs;
+    const { packages } = collect(parseArgs(["--repo", repo, "--out", "/tmp/x"]));
+    assert.deepEqual(packages.filter((p) => p.private === "in GOPRIVATE").map((p) => p.name), expected, `GOPRIVATE=${globs}`);
+  }
+});
+
 test("without --yes nothing is sent; with it, only public packages are sent and the report lists advisories", async () => {
   const repo = repoWith({
     ".npmrc": "@corp:registry=https://npm.corp.example/\n",
