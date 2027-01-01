@@ -153,9 +153,12 @@ function npmLock(text) {
   const out = [];
   for (const [key, value] of Object.entries(data.packages || {})) {
     if (!key || !value || !value.version) continue;
-    const name = value.name || key.replace(/^.*node_modules\//, "");
+    // A key that is not below node_modules/ is a local workspace or path package. npm omits its name
+    // when the name is the folder name, so the folder is the name then.
+    const local = !/(^|\/)node_modules\//.test(key);
+    const name = value.name || (local ? key.replace(/^.*\//, "") : key.replace(/^.*node_modules\//, ""));
     // `dev: true` marks a package that only development dependencies need (lockfile versions 1-3).
-    out.push({ ecosystem: "npm", name, version: value.version, source: value.resolved || "", dev: value.dev === true });
+    out.push({ ecosystem: "npm", name, version: value.version, source: value.resolved || "", dev: value.dev === true, ...(local ? { local: true } : {}) });
   }
   for (const [name, value] of Object.entries(data.dependencies || {})) if (!data.packages && value && value.version) out.push({ ecosystem: "npm", name, version: value.version, source: value.resolved || "", dev: value.dev === true });
   return out;
@@ -701,6 +704,7 @@ function nugetPrivate(src, files) {
 function isPrivate(p, ctx) {
   if (ctx.userPrivate.some((x) => p.name === x || p.name.startsWith(x))) return "named private by --private";
   if (p.ecosystem === "npm") {
+    if (p.local) return "a local workspace or path package";
     if (ctx.npm.allPrivate) return "an .npmrc or .yarnrc sets a registry that is not the public one";
     const scope = p.name.startsWith("@") ? p.name.split("/")[0] : null;
     if (scope && ctx.npm.scopes.has(scope)) return `an .npmrc or .yarnrc maps ${scope} to another registry`;
