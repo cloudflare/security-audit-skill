@@ -169,6 +169,26 @@ test("an incremental audit carries over the findings of the units that are curre
   assert.equal(planOf(repo, ["--baseline", third, "--stale-only"]).plan.packets, 0);
 });
 
+test("the old findings of a unit that was not reviewed stay in the report and the new baseline", () => {
+  const repo = repoWith(FILES);
+  const first = run(repo, { u001: { findings: [finding("src/a.py", 1)] }, u002: { findings: [finding("src/b.py", 1, { severity: "critical" })] }, u003: { findings: [] } });
+  const baselineFile = path.join(first.out, "baseline.json");
+  fs.writeFileSync(baselineFile, JSON.stringify(first.baseline));
+  fs.writeFileSync(path.join(repo, "src/b.py"), "def b():\n    return 20\n");
+  const second = run(repo, { u002: "broken" }, { planArgs: ["--baseline", baselineFile, "--stale-only"], opts: { baseline: baselineFile } });
+  assert.deepEqual(second.result.summary.units, { total: 3, reviewed: 0, carried: 2, failed: 1 });
+  const b = second.result.findings.find((f) => f.file === "src/b.py");
+  assert.equal(b.carried, true);
+  assert.equal(b.id, first.result.findings.find((f) => f.file === "src/b.py").id);
+  assert.deepEqual(second.result.units.failed[0].old_findings.map((f) => f.title), ["No owner check in src/b.py"]);
+  assert.match(renderReport(second.result), /## Not reviewed[\s\S]*Old finding kept[\s\S]*No owner check in src\/b\.py/);
+  assert.ok(second.baseline.findings.some((f) => f.id === b.id), "the new baseline keeps the old finding");
+  assert.equal(second.baseline.files["src/b.py"], undefined, "the file stays out of the baseline, so the next audit reviews it again");
+  const third = path.join(second.out, "baseline.json");
+  fs.writeFileSync(third, JSON.stringify(second.baseline));
+  assert.equal(planOf(repo, ["--baseline", third, "--stale-only"]).plan.packets, 1);
+});
+
 test("a finding that a reviewer saw again keeps its id, and the others of the last audit are listed", () => {
   const repo = repoWith(FILES);
   const first = run(repo, {
