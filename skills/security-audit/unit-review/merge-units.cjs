@@ -16,7 +16,8 @@
  *                       (the JSON object, text that contains it, or the agent CLI's JSON or stream-JSON envelope)
  *   --repo <dir>        checkout; the location of each finding is checked against it
  *   --baseline <file>   the baseline that plan-units.cjs got: the findings of the units that are still current
- *                       are carried over, and a finding that a reviewer saw again keeps its id
+ *                       are carried over, and a finding that a reviewer saw again keeps its id. The old
+ *                       findings of a unit with no usable output are kept too, until it is reviewed again
  *   --sarif <file>      SARIF 2.1.0
  *   --show-low <c>      high | medium | low: the confidence that a `low` finding needs for its whole description
  *                       in the report (default high). A `low` finding below it has one line in the report.
@@ -323,10 +324,18 @@ function merge(opts) {
     for (const entry of old.findings) {
       const now = entry !== null && typeof entry === "object" && typeof entry.file === "string"
         && Object.prototype.hasOwnProperty.call(plan.files, entry.file) ? plan.files[entry.file] : null;
-      if (!now || !carried.has(now.unit)) continue;
+      // A unit that was not reviewed keeps its old findings: no reviewer looked at the file again, so
+      // dropping them would lose a finding that nobody has answered. Its files stay out of the new
+      // baseline (below), so the next audit reviews the unit again and only then can the finding go.
+      if (!now || !(carried.has(now.unit) || failed.has(now.unit))) continue;
       const f = carriedFinding(entry, now.unit);
-      if (f) findings.push(f);
-      else rejected += 1;
+      if (f) {
+        findings.push(f);
+        if (failed.has(now.unit)) {
+          const unit = units.failed.find((u) => u.id === now.unit);
+          (unit.old_findings = unit.old_findings || []).push({ id: f.id || null, title: f.title, file: f.file, line: f.line });
+        }
+      } else rejected += 1;
     }
   }
   for (const f of findings) {
@@ -509,7 +518,10 @@ function renderReport(result, showLow = "high") {
   lines.push("");
   if (units.failed.length) {
     lines.push("## Not reviewed", "", "These units have no usable reviewer output. This is not a pass for their files. Run the audit again for them.", "");
-    for (const u of units.failed) lines.push(`- ${u.id} (${u.files} file${u.files === 1 ? "" : "s"}): ${gate.md(u.reason)}`);
+    for (const u of units.failed) {
+      lines.push(`- ${u.id} (${u.files} file${u.files === 1 ? "" : "s"}): ${gate.md(u.reason)}`);
+      for (const f of u.old_findings || []) lines.push(`  - Old finding kept until the unit is reviewed again: ${f.id ? `${f.id}: ` : ""}${gate.md(f.title)} (${code(`${f.file}:${f.line}`)})`);
+    }
     lines.push("");
   }
   for (const severity of gate.SEVERITIES.slice().reverse()) {
