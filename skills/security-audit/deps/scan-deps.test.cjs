@@ -337,6 +337,25 @@ test("package-lock dev flags: a package that only development dependencies need 
   assert.deepEqual(dev, { jose: false, vitest: true, ms: false });
 });
 
+test("package-lock: a workspace folder is a local package, never public, even when npm omits its name", () => {
+  const repo = repoWith({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "packages/noname/package.json": JSON.stringify({ name: "noname", version: "2.0.0", private: true }),
+    "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: {
+      "": { name: "root", version: "1.0.0" },
+      "node_modules/noname": { resolved: "packages/noname", link: true },
+      "packages/noname": { version: "2.0.0" },
+      "packages/renamed": { name: "@corp/renamed", version: "3.0.0" },
+      "packages/noname/node_modules/ms": { version: "2.1.3", resolved: "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz" },
+      "node_modules/jose": { version: "5.9.6", resolved: "https://registry.npmjs.org/jose/-/jose-5.9.6.tgz" },
+    } }),
+  });
+  const result = collect(parseArgs(["--repo", repo, "--out", os.tmpdir()]));
+  const priv = Object.fromEntries(result.packages.map((p) => [p.name, p.private]));
+  assert.deepEqual(priv, { "@corp/renamed": "a local workspace or path package", ms: null, jose: null });
+  assert.deepEqual(result.own, ["npm noname"], "the workspace whose name is its folder is an own package");
+});
+
 test("the parser lists name the kind of a locked package; a Go module below an entry matches it", () => {
   const { parserKind, importName } = require("./parsers.cjs");
   assert.equal(parserKind("npm", "fast-xml-parser"), "XML");
