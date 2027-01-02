@@ -149,6 +149,8 @@ function build(opts) {
     .map((p) => ({ ...p, data: { ...p.data, kind: p.data.kind || kindOf(p.file) } }));
   const depsFiles = walk(opts.out, "deps.json").map(readJson).filter((d) => d && Array.isArray(d.packages));
   const deps = depsFiles[0] || null;
+  // scan-deps.cjs writes `advisories: null` when the lookup was not asked for, or when it failed.
+  const advisoryLookup = depsFiles.some((d) => Array.isArray(d.advisories));
   // The prompt indexes of the passes: a step whose script wrote no prompt ran with nothing to do.
   const itemsFiles = walk(opts.out, "items.json").map(readJson).filter((i) => i && Array.isArray(i.packets));
   // The directories that hold dependency sources or context repositories: a finding there is not in the checkout.
@@ -282,7 +284,7 @@ function build(opts) {
     status: gaps.length ? "incomplete" : "complete",
     coverage: { units_reviewed: Number(unit.data.summary.units.reviewed) || 0, units_total: Number(unit.data.summary.units.total) || 0 },
     commit: unit.data.commit || null, model: health.model || null, skill_version: health.skill_version || null,
-    steps: { unit: unit.data.summary.units, second_check: checked, passes: [...kinds], dependency_check: Boolean(deps), not_run: notRun, nothing_to_do: nothingToDo },
+    steps: { unit: unit.data.summary.units, second_check: checked, passes: [...kinds], dependency_check: Boolean(deps), advisory_lookup: advisoryLookup, not_run: notRun, nothing_to_do: nothingToDo },
     lenses: lens,
     ...(targetFiles.linkSummary(unit.data.symlinks) ? { symlinks: targetFiles.linkSummary(unit.data.symlinks) } : {}),
     // A shallow clone is a note, not a gap: the units read the worktree; only the optional history lens reads the history.
@@ -447,7 +449,7 @@ function render(r) {
   const lines = [headline, ""];
   if (r.gaps.length) {
     lines.push(`- Status: INCOMPLETE — ${coverage}.`);
-    const depDone = merged ? r.runs.every((x) => x.steps.dependency_check) : Boolean(r.steps.dependency_check);
+    const depDone = merged ? r.runs.every((x) => x.steps.advisory_lookup) : Boolean(r.steps.advisory_lookup);
     if (depDone) lines.push("- Dependency advisory lookup completed.");
   }
   const unclear = r.findings.filter((f) => f.check && f.check.verdict === "unclear").length;
