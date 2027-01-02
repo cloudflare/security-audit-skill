@@ -665,6 +665,11 @@ test("dependency parsers: at most 3 prompts, for locked public parsers that a fi
   const found = parserCandidates(repo, report, deps, []);
   assert.deepEqual(found.map((g) => [g.package, g.kind, g.named_by.join(" ")]), [["lxml", "XML", "F-0000000001 O-001"], ["pyyaml", "YAML", "F-0000000001 O-001"], ["defusedxml", "XML", "L-002"]], "the most items first");
   assert.ok(!found.some((g) => ["flanker", "requests", "bleach"].includes(g.package)), "no item names flanker; requests is not a parser; bleach is private");
+  // requirements.txt and uv.lock can write one Python name in two forms: one package, so one prompt.
+  fs.writeFileSync(path.join(repo, "src", "doc.py"), "from pdfminer.high_level import extract_text\n");
+  const two = { packages: ["pdfminer.six", "pdfminer-six"].map((name) => ({ ecosystem: "pypi", name, version: "20231228", direct: false, private: null })) };
+  const named = parserCandidates(repo, { leads: [{ file: "src/doc.py", line: 1, question: "Is the file size limited?" }] }, two, []);
+  assert.deepEqual(named.map((g) => [g.package, g.versions, g.files]), [["pdfminer.six", ["20231228"], ["src/doc.py"]]]);
   const src = path.join(dir, "src");
   fs.mkdirSync(path.join(src, "pypi-lxml-5.2.0"), { recursive: true });
   const out = path.join(dir, "p");

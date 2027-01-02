@@ -988,7 +988,7 @@ function parserCandidates(repo, report, deps, entries, acceptLinks = false) {
     if (!p || p.private || p.name === "stdlib") continue;
     const kind = parsers.parserKind(p.ecosystem, p.name);
     if (!kind) continue;
-    const key = `${p.ecosystem} ${p.name}`;
+    const key = `${p.ecosystem} ${parsers.plainName(p.ecosystem, p.name)}`;
     if (!groups.has(key)) groups.set(key, { ecosystem: p.ecosystem, package: p.name, kind, versions: [], direct: false, files: [], named_by: [] });
     const g = groups.get(key);
     if (!g.versions.includes(p.version)) g.versions.push(p.version);

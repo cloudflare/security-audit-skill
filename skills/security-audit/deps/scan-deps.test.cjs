@@ -238,6 +238,28 @@ test("without --yes nothing is sent; with it, only public packages are sent and 
   assert.match(fs.readFileSync(path.join(out, "deps.md"), "utf8"), /An advisory is not a finding/);
 });
 
+test("a Python package matches its OSV record and --private in each form of its name", async () => {
+  const repo = repoWith({ "requirements.txt": "Flask_Cors==3.0.8\njaraco.context==5.3.0\nacme_tools==1.0\n" });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "deps-out-"));
+  const sent = [];
+  // The GitHub record has the name Flask-Cors; the PyPA record has flask-cors.
+  const affected = (name, fixed) => ({ package: { ecosystem: "PyPI", name }, ranges: [{ type: "ECOSYSTEM", events: [{ introduced: "0" }, { fixed }] }], ecosystem_specific: { affected_functions: [`${name}.f`] } });
+  const vulns = { "GHSA-c": [affected("Flask-Cors", "4.0.2"), affected("other", "9")], "GHSA-j": [affected("jaraco-context", "6.1.0")] };
+  const fakeFetch = async (url, init) => {
+    if (url.endsWith("/querybatch")) {
+      const names = JSON.parse(init.body).queries.map((q) => q.package.name);
+      sent.push(...names);
+      return { ok: true, status: 200, json: async () => ({ results: names.map((n) => ({ vulns: [{ id: /cors/.test(n) ? "GHSA-c" : "GHSA-j" }] })) }) };
+    }
+    const id = url.split("/").pop();
+    return { ok: true, status: 200, json: async () => ({ id, summary: "s", affected: vulns[id] }) };
+  };
+  assert.equal(await run(parseArgs(["--repo", repo, "--out", out, "--advisories", "--private", "acme-", "--yes"]), fakeFetch), 0);
+  assert.deepEqual(sent.sort(), ["flask_cors", "jaraco.context"]);
+  const { advisories } = JSON.parse(fs.readFileSync(path.join(out, "deps.json"), "utf8"));
+  assert.deepEqual(advisories.map((a) => [a.id, a.fixed, a.symbols]).sort(), [["GHSA-c", ["4.0.2"], ["Flask-Cors.f"]], ["GHSA-j", ["6.1.0"], ["jaraco-context.f"]]]);
+});
+
 test("the Go of a Dockerfile image replaces the go.mod minimum", () => {
   const repo = repoWith({ "go.mod": "module m\n\ngo 1.22\n", "Dockerfile": "FROM docker.io/library/golang:1.27.3 AS build\nFROM debian\n" });
   const std = collect(parseArgs(["--repo", repo, "--out", "/tmp/x"])).packages.find((p) => p.name === "stdlib");
@@ -346,6 +368,9 @@ test("the parser lists name the kind of a locked package; a Go module below an e
   assert.equal(parserKind("npm", "left-pad"), null);
   assert.equal(importName("pypi", "PyYAML"), "yaml");
   assert.equal(importName("cargo", "quick-xml"), "quick_xml");
+  // uv.lock and poetry.lock have the normalized name of a Python package; a requirements file has the name that its author wrote.
+  for (const name of ["pdfminer.six", "pdfminer-six", "pdfminer_six"]) assert.deepEqual([parserKind("pypi", name), importName("pypi", name)], [parserKind("pypi", "pypdf"), "pdfminer"], name);
+  assert.deepEqual([parserKind("pypi", "ruamel-yaml"), importName("pypi", "ruamel-yaml")], ["YAML", "ruamel.yaml"]);
 });
 
 test("a blocked network is named as a warning and an error, not read as no advisories; a git that cannot start is named", async () => {
