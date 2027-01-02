@@ -244,6 +244,14 @@ test("the Go of a Dockerfile image replaces the go.mod minimum", () => {
   assert.deepEqual([std.version, std.go_mod, std.from, std.private], ["1.27.3", "1.22", "Dockerfile", null]);
 });
 
+test("the Go of a Dockerfile image is read when FROM has a flag before the image", () => {
+  for (const from of ["FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS build", "from --platform=linux/amd64  docker.io/library/golang:1.27.3"]) {
+    const repo = repoWith({ "go.mod": "module m\n\ngo 1.22\n", "Dockerfile": `${from}\nFROM --platform=$TARGETPLATFORM debian\n` });
+    const std = collect(parseArgs(["--repo", repo, "--out", "/tmp/x"])).packages.find((p) => p.name === "stdlib");
+    assert.deepEqual([std.version, std.go_mod, std.from, std.private], ["1.27.3", "1.22", "Dockerfile", null], from);
+  }
+});
+
 const BUN_LOCK = `{
   // a comment
   "lockfileVersion": 1,
