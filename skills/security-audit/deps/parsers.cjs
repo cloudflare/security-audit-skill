@@ -76,25 +76,28 @@ const PARSERS = Object.freeze([
   }],
 ]);
 
-// The name that the code imports, where it is not the name of the package.
+// The name that the code imports, where it is not the name of the package. The keys are in the form of plainName.
 const IMPORT_NAMES = Object.freeze({
-  pypi: { pyyaml: "yaml", "ruamel.yaml": "ruamel.yaml", beautifulsoup4: "bs4", pillow: "PIL", pymupdf: "fitz", "python-multipart": "multipart", pyjwt: "jwt", "python-jose": "jose",
-    "pdfminer.six": "pdfminer", "google-re2": "re2", "python-docx": "docx", protobuf: "google.protobuf", dnspython: "dns", "graphql-core": "graphql", pypdf2: "PyPDF2",
+  pypi: { pyyaml: "yaml", "ruamel-yaml": "ruamel.yaml", beautifulsoup4: "bs4", pillow: "PIL", pymupdf: "fitz", "python-multipart": "multipart", pyjwt: "jwt", "python-jose": "jose",
+    "pdfminer-six": "pdfminer", "google-re2": "re2", "python-docx": "docx", protobuf: "google.protobuf", dnspython: "dns", "graphql-core": "graphql", pypdf2: "PyPDF2",
     "mail-parser": "mailparser", "eml-parser": "eml_parser", "python3-saml": "onelogin" },
 });
 
-// One map for each ecosystem: lower-case name -> kind.
+/** A package name for a comparison: lower case, and for PyPI -, _, and . as one separator. uv.lock has pdfminer-six for pdfminer.six. */
+const plainName = (ecosystem, name) => (ecosystem === "pypi" ? name.toLowerCase().replace(/[-_.]+/g, "-") : name.toLowerCase());
+
+// One map for each ecosystem: plainName -> kind.
 const BY_ECOSYSTEM = new Map();
 for (const [kind, lists] of PARSERS) for (const [ecosystem, names] of Object.entries(lists)) {
   if (!BY_ECOSYSTEM.has(ecosystem)) BY_ECOSYSTEM.set(ecosystem, new Map());
-  for (const name of names) BY_ECOSYSTEM.get(ecosystem).set(name.toLowerCase(), kind);
+  for (const name of names) BY_ECOSYSTEM.get(ecosystem).set(plainName(ecosystem, name), kind);
 }
 
 /** The kind of parser that a locked package is, or null. A Go module matches an entry and each module below it. */
 function parserKind(ecosystem, name) {
   const map = BY_ECOSYSTEM.get(ecosystem);
   if (!map || typeof name !== "string") return null;
-  const key = name.toLowerCase();
+  const key = plainName(ecosystem, name);
   if (map.has(key)) return map.get(key);
   if (ecosystem === "go") for (const [entry, kind] of map) if (key.startsWith(`${entry}/`)) return kind;
   return null;
@@ -103,7 +106,7 @@ function parserKind(ecosystem, name) {
 /** The module name that source code imports for a package: the name of IMPORT_NAMES, else the package name with `_` for `-`. */
 function importName(ecosystem, name) {
   const map = IMPORT_NAMES[ecosystem] || {};
-  return map[String(name).toLowerCase()] || String(name).replace(/-/g, "_");
+  return map[plainName(ecosystem, String(name))] || String(name).replace(/-/g, "_");
 }
 
-module.exports = { IMPORT_NAMES, PARSERS, importName, parserKind };
+module.exports = { IMPORT_NAMES, PARSERS, importName, parserKind, plainName };

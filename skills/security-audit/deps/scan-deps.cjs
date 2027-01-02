@@ -699,7 +699,8 @@ function nugetPrivate(src, files) {
 }
 
 function isPrivate(p, ctx) {
-  if (ctx.userPrivate.some((x) => p.name === x || p.name.startsWith(x))) return "named private by --private";
+  const plain = p.ecosystem === "pypi" ? pyName : (name) => name;
+  if (ctx.userPrivate.some((x) => plain(p.name).startsWith(plain(x)))) return "named private by --private";
   if (p.ecosystem === "npm") {
     if (ctx.npm.allPrivate) return "an .npmrc or .yarnrc sets a registry that is not the public one";
     const scope = p.name.startsWith("@") ? p.name.split("/")[0] : null;
@@ -810,10 +811,13 @@ async function getText(fetch, url) {
   return res.text();
 }
 
+/** Is an `affected` entry of an OSV record for this locked package? OSV and a lockfile can write one Python name in two forms (Flask-Cors, flask_cors). */
+const isFor = (a, p) => Boolean(a.package) && (p.ecosystem === "pypi" ? pyName(a.package.name) === pyName(p.name) : a.package.name === p.name);
+
 function fixedVersions(vuln, p) {
   const fixed = new Set();
   for (const a of vuln.affected || []) {
-    if (!a.package || a.package.name !== p.name) continue;
+    if (!isFor(a, p)) continue;
     for (const r of a.ranges || []) for (const e of r.events || []) if (e.fixed) fixed.add(e.fixed);
   }
   return [...fixed];
@@ -822,7 +826,7 @@ function fixedVersions(vuln, p) {
 function symbols(vuln, p) {
   const out = [];
   for (const a of vuln.affected || []) {
-    if (!a.package || a.package.name !== p.name) continue;
+    if (!isFor(a, p)) continue;
     const es = a.ecosystem_specific || {};
     for (const imp of es.imports || []) out.push(`${imp.path}: ${(imp.symbols || []).join(", ")}`);
     if (Array.isArray(es.affected_functions)) out.push(...es.affected_functions);
