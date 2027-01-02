@@ -169,6 +169,52 @@ test("an incremental audit carries over the findings of the units that are curre
   assert.equal(planOf(repo, ["--baseline", third, "--stale-only"]).plan.packets, 0);
 });
 
+test("an incremental audit preserves old findings of a unit that was not reviewed", () => {
+  const repo = repoWith(FILES);
+
+  const first = run(repo, {
+    u001: { findings: [finding("src/a.py", 1)] },
+    u002: { findings: [] },
+    u003: { findings: [] },
+  });
+
+  const baselineFile = path.join(first.out, "baseline.json");
+  first.baseline.commit = "1111111";
+  fs.writeFileSync(baselineFile, JSON.stringify(first.baseline));
+
+  fs.writeFileSync(path.join(repo, "src/a.py"), "def a():\n    return 20\n");
+
+  const malformed = {
+    coverage_summary: "read 1 file",
+    findings: [{ title: "Token kept", severity: "medium", description: "d" }],
+    reviewed_paths: ["src/a.py"],
+  };
+
+  const second = run(
+    repo,
+    { u001: malformed },
+    {
+      planArgs: ["--baseline", baselineFile, "--stale-only"],
+      opts: { baseline: baselineFile },
+    }
+  );
+
+  const previous = first.result.findings.find((f) => f.file === "src/a.py");
+  const preserved = second.result.findings.find((f) => f.id === previous.id);
+
+  assert.equal(second.result.units.failed.length, 1);
+  assert.equal(second.result.units.failed[0].id, "u001");
+
+  assert.ok(preserved, "the previous finding must remain in the report");
+  assert.equal(preserved.carried, true);
+
+  assert.ok(second.baseline.findings.some((f) => f.id === previous.id));
+  assert.equal(second.baseline.files["src/a.py"], undefined);
+
+  const report = renderReport(second.result);
+  assert.ok(report.includes(previous.title));
+  assert.match(report, /not reviewed/i);
+});
 test("a finding that a reviewer saw again keeps its id, and the others of the last audit are listed", () => {
   const repo = repoWith(FILES);
   const first = run(repo, {
