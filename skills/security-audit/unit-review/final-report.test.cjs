@@ -453,7 +453,7 @@ test("incomplete report with zero reviewed source units leads with coverage, not
     findings: [],
   }));
   fs.mkdirSync(path.join(dir, "deps"));
-  fs.writeFileSync(path.join(dir, "deps", "deps.json"), JSON.stringify({ packages: [{ name: "lodash" }], lockfiles: [{ file: "package-lock.json", packages: 1 }] }));
+  fs.writeFileSync(path.join(dir, "deps", "deps.json"), JSON.stringify({ packages: [{ name: "lodash" }], lockfiles: [{ file: "package-lock.json", packages: 1 }], advisories: [] }));
   fs.mkdirSync(path.join(dir, "report", "round1"), { recursive: true });
   fs.writeFileSync(path.join(dir, "report", "round1", "cross-unit.json"), JSON.stringify({ kind: "round1", findings: [], resolutions: [], missing: [] }));
 
@@ -474,6 +474,30 @@ test("incomplete report with zero reviewed source units leads with coverage, not
   const findingsSection = text.slice(text.indexOf("## Findings\n"));
   assert.doesNotMatch(findingsSection, /\bNo finding\./);
   assert.match(findingsSection, /No source unit was reviewed; source findings are unavailable\./);
+});
+
+test("the report says that the advisory lookup completed only when a deps.json holds its result, not when it failed or was not asked for", () => {
+  const withDeps = (...files) => {
+    const dir = audit();
+    files.forEach((deps, i) => {
+      fs.mkdirSync(path.join(dir, "deps", String(i)), { recursive: true });
+      fs.writeFileSync(path.join(dir, "deps", String(i), "deps.json"), JSON.stringify({ packages: [], lockfiles: [{ file: "package-lock.json", packages: 1 }], ...deps }));
+    });
+    return dir;
+  };
+  const DONE = /^- Dependency advisory lookup completed\.$/m;
+  const failed = { advisories: null, errors: ["advisories: fetch failed"] };
+  const done = { advisories: [], errors: [] };
+  const report = render(build({ out: withDeps(failed) }));
+  assert.match(report, /The dependency check is incomplete: advisories: fetch failed\./);
+  assert.doesNotMatch(report, DONE);
+  assert.doesNotMatch(render(build({ out: withDeps({ advisories: null, errors: [] }) })), DONE, "scan-deps.cjs without --advisories");
+  // A later run of scan-deps.cjs for the sizes or the sources has no lookup: the result of the first run counts.
+  assert.match(render(build({ out: withDeps(done, { advisories: null, sizes: {} }) })), DONE);
+  // A merged report needs the lookup of each run.
+  const merged = (one, two) => { assert.equal(run(["--out", one, "--also", two]).status, 3); return fs.readFileSync(path.join(one, "FINAL-REPORT.md"), "utf8"); };
+  assert.match(merged(withDeps(done), withDeps(done)), DONE);
+  assert.doesNotMatch(merged(withDeps(done), withDeps(failed)), DONE);
 });
 
 test("--also: merged report with zero reviewed source units keeps status incomplete and omits '0 findings' headline", () => {
