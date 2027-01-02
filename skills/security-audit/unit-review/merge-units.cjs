@@ -323,7 +323,7 @@ function merge(opts) {
     for (const entry of old.findings) {
       const now = entry !== null && typeof entry === "object" && typeof entry.file === "string"
         && Object.prototype.hasOwnProperty.call(plan.files, entry.file) ? plan.files[entry.file] : null;
-      if (!now || !carried.has(now.unit)) continue;
+      if (!now || (!carried.has(now.unit) && !failed.has(now.unit))) continue;
       const f = carriedFinding(entry, now.unit);
       if (f) findings.push(f);
       else rejected += 1;
