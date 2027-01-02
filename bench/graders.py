@@ -36,6 +36,26 @@ def select_dirs(root, names):
     return out
 
 
+def compare_diff_records(cell, tags, findings, noted, fixed):
+    """judge.py can write noted without findings and writes fixed instead of judge."""
+    def values(stem, field):
+        for tag in tags:
+            record = read(cell / caselib.verdict_file(stem, tag))
+            yield record.get(field) if isinstance(record, dict) else None
+
+    a, b = values("noted", "noted")
+    if isinstance(a, bool) and isinstance(b, bool):
+        noted["both" if a and b else "first only" if a else "second only" if b else "neither"] += 1
+    if not findings:
+        return
+    a, b = values("fixed", "verdicts")
+    if not all(isinstance(v, list) and len(v) == len(findings) for v in (a, b)):
+        return
+    for x, y in zip(a, b):
+        if all(isinstance(v, dict) and v.get("verdict") in VERDICTS for v in (x, y)):
+            fixed[(x["verdict"], y["verdict"])] += 1
+
+
 def compare(run, tags, wanted, reps, audits):
     matrix = {(a, b): 0 for a in VERDICTS for b in VERDICTS}
     detected = {"both": 0, "first only": 0, "second only": 0, "neither": 0}
@@ -50,6 +70,8 @@ def compare(run, tags, wanted, reps, audits):
         if wanted is not None and key not in wanted:
             continue
         findings = r.get("findings") or []
+        if not audits and r.get("status") == "ok":
+            compare_diff_records(path.parent, tags, findings, noted, fixed)
         if not findings:
             continue
         cells += 1
@@ -63,14 +85,6 @@ def compare(run, tags, wanted, reps, audits):
                 matrix[(x, y)] += 1
         da, db = "full" in va, "full" in vb
         detected["both" if da and db else "first only" if da else "second only" if db else "neither"] += 1
-        na, nb = (read(path.parent / caselib.verdict_file("noted", t)) for t in tags)
-        if na and nb and isinstance(na.get("noted"), bool) and isinstance(nb.get("noted"), bool):
-            noted["both" if na["noted"] and nb["noted"] else "first only" if na["noted"] else "second only" if nb["noted"] else "neither"] += 1
-        fa, fb = (read(path.parent / caselib.verdict_file("fixed", t)) for t in tags)
-        if fa and fb and len(fa.get("verdicts") or []) == len(findings) == len(fb.get("verdicts") or []):
-            for x, y in zip(fa["verdicts"], fb["verdicts"]):
-                if x.get("verdict") in VERDICTS and y.get("verdict") in VERDICTS:
-                    fixed[(x["verdict"], y["verdict"])] += 1
     return cells, graded, matrix, detected, noted, fixed
 
 
