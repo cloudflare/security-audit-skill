@@ -775,7 +775,8 @@ function collect(opts) {
     }
   }
   // The Go of the build is the image of the Dockerfile when one names it: go.mod names only the lowest version.
-  const images = files.filter((f) => /(^|\/)Dockerfile[^/]*$/.test(f)).flatMap((f) => [...read(src, f).matchAll(/^\s*FROM\s+\S*golang:(\d+\.\d+(?:\.\d+)?)/gim)].map((m) => m[1]));
+  // FROM can have flags before the image (`FROM --platform=$BUILDPLATFORM golang:1.24.1`).
+  const images = files.filter((f) => /(^|\/)Dockerfile[^/]*$/.test(f)).flatMap((f) => [...read(src, f).matchAll(/^\s*FROM\s+(?:--\S+\s+)*\S*golang:(\d+\.\d+(?:\.\d+)?)/gim)].map((m) => m[1]));
   if (images.length) {
     const newest = images.sort((x, y) => y.localeCompare(x, undefined, { numeric: true }))[0];
     for (const p of seen.values()) if (p.ecosystem === "go" && p.name === "stdlib") { p.go_mod = p.version; p.version = newest; p.from = "Dockerfile"; delete p.minimum; }
