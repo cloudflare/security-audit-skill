@@ -218,10 +218,9 @@ test("each prompt file gets every placeholder filled, and each JSON example of i
 test("each shared text has one source: no fragment of a prompt part or of the candidate rules is in another file, and each data marker is in one script", () => {
   const fs = require("node:fs");
   const path = require("node:path");
-  const { execFileSync } = require("node:child_process");
   const { promptParts } = require("./attack-classes.cjs");
-  const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "*.md", "*.cjs"], { cwd: __dirname, encoding: "utf8" })
-    .split("\n").filter((f) => f && !f.endsWith(".test.cjs") && !GENERATED.has(f) && fs.existsSync(path.join(__dirname, f)));
+  const files = fs.readdirSync(__dirname, { recursive: true }).map((f) => f.split(path.sep).join("/"))
+    .filter((f) => /\.(md|cjs)$/.test(f) && !f.endsWith(".test.cjs") && !GENERATED.has(f) && fs.existsSync(path.join(__dirname, f)));
   // A fragment is one sentence or one JSON value of 30 or more characters.
   const fragments = (text) => new Set(text.split("\n")
     .map((l) => l.trim().replace(/^- /, "").replace(/^\{?"[a-z_]+": "?/, "").replace(/"?,?\}?$/, ""))
